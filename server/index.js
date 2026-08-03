@@ -109,32 +109,9 @@ app.post('/api/game/choice', (req, res) => {
     // Deep copy state to keep server stateless and avoid mutating incoming payload directly
     const currentGameState = JSON.parse(JSON.stringify(gameState));
 
-    // Apply node effects
+    // Apply node effects using DRY helper
     if (node.effects) {
-      if (node.effects.player) {
-        Object.entries(node.effects.player).forEach(([key, val]) => {
-          const attrDef = story.globalAttributes.find(a => a.key === key);
-          let curVal = currentGameState.playerAttributes[key] !== undefined 
-            ? currentGameState.playerAttributes[key] 
-            : (attrDef ? attrDef.default : 0);
-          curVal += val;
-          if (attrDef) {
-            if (attrDef.min !== undefined) curVal = Math.max(attrDef.min, curVal);
-            if (attrDef.max !== undefined) curVal = Math.min(attrDef.max, curVal);
-          }
-          currentGameState.playerAttributes[key] = curVal;
-        });
-      }
-
-      Object.entries(node.effects).forEach(([target, updates]) => {
-        if (target !== 'player' && currentGameState.npcs[target]) {
-          Object.entries(updates).forEach(([key, val]) => {
-            let curVal = currentGameState.npcs[target].status[key] || 0;
-            curVal += val;
-            currentGameState.npcs[target].status[key] = curVal;
-          });
-        }
-      });
+      applyAttributeChanges(currentGameState, story, node.effects);
     }
 
     currentGameState.currentNodeId = nextNodeId;
@@ -167,15 +144,34 @@ export const applyAttributeChanges = (currentGameState, story, attributeChanges)
 
   const updatePlayerAttr = (key, delta) => {
     const attrDef = globalAttrs.find(a => a.key === key);
+    if (!attrDef) return; // Guard clause: never write undeclared properties
+
     let curVal = currentGameState.playerAttributes[key] !== undefined
       ? currentGameState.playerAttributes[key]
-      : (attrDef ? attrDef.default : 0);
+      : (attrDef.default !== undefined ? attrDef.default : 0);
     curVal += (Number(delta) || 0);
-    if (attrDef) {
+    if (attrDef.min !== undefined) curVal = Math.max(attrDef.min, curVal);
+    if (attrDef.max !== undefined) curVal = Math.min(attrDef.max, curVal);
+    currentGameState.playerAttributes[key] = curVal;
+  };
+
+  const updateNpcStatus = (npcId, key, delta) => {
+    if (!Object.prototype.hasOwnProperty.call(currentGameState.npcs, npcId)) return;
+    const npcObj = currentGameState.npcs[npcId];
+    if (!npcObj || !npcObj.status) return;
+
+    let curVal = npcObj.status[key] !== undefined ? npcObj.status[key] : 0;
+    curVal += (Number(delta) || 0);
+
+    const npcTemplates = story.npcTemplates || [];
+    const template = npcTemplates.find(t => t.id === npcId);
+    if (template && template.attributes && template.attributes[key]) {
+      const attrDef = template.attributes[key];
       if (attrDef.min !== undefined) curVal = Math.max(attrDef.min, curVal);
       if (attrDef.max !== undefined) curVal = Math.min(attrDef.max, curVal);
     }
-    currentGameState.playerAttributes[key] = curVal;
+
+    npcObj.status[key] = curVal;
   };
 
   if (attributeChanges.player && typeof attributeChanges.player === 'object') {
@@ -187,12 +183,11 @@ export const applyAttributeChanges = (currentGameState, story, attributeChanges)
   Object.entries(attributeChanges).forEach(([target, updates]) => {
     if (target === 'player') return;
 
-    if (currentGameState.npcs && currentGameState.npcs[target] && typeof updates === 'object' && updates !== null) {
+    if (Object.prototype.hasOwnProperty.call(currentGameState.npcs, target) && typeof updates === 'object' && updates !== null) {
       Object.entries(updates).forEach(([key, delta]) => {
-        const curVal = currentGameState.npcs[target].status[key] || 0;
-        currentGameState.npcs[target].status[key] = curVal + (Number(delta) || 0);
+        updateNpcStatus(target, key, delta);
       });
-    } else if (globalAttrs.some(a => a.key === target) && typeof updates === 'number') {
+    } else if (globalAttrs.some(a => a.key === target) && !isNaN(Number(updates))) {
       updatePlayerAttr(target, updates);
     }
   });
@@ -235,8 +230,14 @@ const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl
 }`;
 
   const historyMessages = (gameState.history || []).map(item => {
-    let role = item.role;
-    if (role === 'player') role = 'user';
+    let role = 'user';
+    if (item.role === 'player') {
+      role = 'user';
+    } else if (item.role === 'system' || item.role === 'director') {
+      role = 'assistant';
+    } else if (item.role === 'assistant' || item.role === 'user') {
+      role = item.role;
+    }
     return { role, content: item.content };
   });
 
@@ -316,13 +317,14 @@ app.post('/api/game/action', async (req, res) => {
       currentGameState.history.push({ role: 'player', content: inputStr });
       currentGameState.history.push({ role: 'system', content: parsed.storyText });
 
-      const choices = (parsed.nextSuggestedChoices || []).map(c => typeof c === 'string' ? { text: c } : c);
+      const rawChoices = Array.isArray(parsed.nextSuggestedChoices) ? parsed.nextSuggestedChoices : [];
+      const choices = rawChoices.map(c => typeof c === 'string' ? { text: c } : c);
 
       return res.json({
         gameState: currentGameState,
         storyText: parsed.storyText,
         choices,
-        nextSuggestedChoices: parsed.nextSuggestedChoices || choices.map(c => c.text),
+        nextSuggestedChoices: rawChoices.map(c => typeof c === 'string' ? c : (c.text || '')),
         attributeChanges: parsed.attributeChanges || {},
         newNpc: parsed.newNpc || null
       });
@@ -357,4 +359,5 @@ if (isDirectRun && process.env.NODE_ENV !== 'test') {
 }
 
 export default app;
+
 

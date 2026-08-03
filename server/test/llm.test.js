@@ -1,4 +1,4 @@
-import test, { before, after, beforeEach, afterEach } from 'node:test';
+import test, { before, after } from 'node:test';
 import assert from 'node:assert';
 import app, { extractJson, applyAttributeChanges } from '../index.js';
 
@@ -57,6 +57,15 @@ test('applyAttributeChanges clamps player attributes and updates NPCs', () => {
     globalAttributes: [
       { key: 'sanity', name: '理智', default: 100, min: 0, max: 100 },
       { key: 'implants', name: '义体负荷', default: 10, min: 0, max: 100 }
+    ],
+    npcTemplates: [
+      {
+        id: 'npc-k',
+        name: '老K',
+        attributes: {
+          relation: { default: 50, min: 0, max: 100 }
+        }
+      }
     ]
   };
 
@@ -70,12 +79,108 @@ test('applyAttributeChanges clamps player attributes and updates NPCs', () => {
   // Test underflow min clamp and overflow max clamp
   applyAttributeChanges(gameState, story, {
     player: { sanity: -50, implants: 30 },
-    'npc-k': { relation: 15 }
+    'npc-k': { relation: 100 }
   });
 
   assert.strictEqual(gameState.playerAttributes.sanity, 0); // clamped at min 0
   assert.strictEqual(gameState.playerAttributes.implants, 100); // clamped at max 100
-  assert.strictEqual(gameState.npcs['npc-k'].status.relation, 65);
+  assert.strictEqual(gameState.npcs['npc-k'].status.relation, 100); // clamped at max 100
+});
+
+test('applyAttributeChanges guards against undeclared attributes and prototype property access', () => {
+  const story = {
+    globalAttributes: [
+      { key: 'sanity', name: '理智', default: 100, min: 0, max: 100 }
+    ]
+  };
+
+  const gameState = {
+    playerAttributes: { sanity: 50 },
+    npcs: {
+      'npc-k': { name: '老K', status: { relation: 50 } }
+    }
+  };
+
+  // Attempt prototype pollution / undeclared key injection
+  applyAttributeChanges(gameState, story, {
+    player: { sanity: 10, hackedAdminKey: 999, __proto__: { evil: true } },
+    toString: { relation: 10 },
+    '__proto__': { evil: true }
+  });
+
+  assert.strictEqual(gameState.playerAttributes.sanity, 60);
+  assert.strictEqual(gameState.playerAttributes.hackedAdminKey, undefined);
+  assert.strictEqual(Object.prototype.evil, undefined);
+});
+
+test('/api/game/action maps history roles correctly and handles non-array choices defensively', async () => {
+  const originalFetch = globalThis.fetch;
+  let lastCapturedMessages = null;
+
+  globalThis.fetch = async (url, options) => {
+    if (typeof url === 'string' && url.includes('/chat/completions')) {
+      const body = JSON.parse(options.body);
+      lastCapturedMessages = body.messages;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  storyText: "Valid response with string choice output",
+                  nextSuggestedChoices: "Single choice string fallback"
+                })
+              }
+            }
+          ]
+        })
+      };
+    }
+    return originalFetch(url, options);
+  };
+
+  try {
+    const gameState = {
+      storyId: 'cyberpunk',
+      playerAttributes: { sanity: 100, implants: 10 },
+      npcs: {},
+      history: [
+        { role: 'system', content: 'Initial narrative' },
+        { role: 'player', content: 'Player move' },
+        { role: 'director', content: 'Director narrative' }
+      ]
+    };
+
+    const actionRes = await fetch(`${baseUrl}/api/game/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerInput: "Test action",
+        gameState,
+        apiKey: "fake-test-key"
+      })
+    });
+
+    assert.strictEqual(actionRes.status, 200);
+    const data = await actionRes.json();
+
+    // Defensive array check handled string nextSuggestedChoices without crashing
+    assert.deepStrictEqual(data.choices, []);
+
+    // Verify role mapping sent to LLM
+    // 0: system prompt, 1: assistant (mapped from system), 2: user (mapped from player), 3: assistant (mapped from director), 4: user (current playerInput)
+    assert.strictEqual(lastCapturedMessages[0].role, 'system');
+    assert.strictEqual(lastCapturedMessages[1].role, 'assistant');
+    assert.strictEqual(lastCapturedMessages[2].role, 'user');
+    assert.strictEqual(lastCapturedMessages[3].role, 'assistant');
+    assert.strictEqual(lastCapturedMessages[4].role, 'user');
+    assert.strictEqual(lastCapturedMessages[4].content, 'Test action');
+
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('/api/game/action handles successful LLM response with state updates', async () => {
