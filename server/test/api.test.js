@@ -89,7 +89,7 @@ test('POST /api/game/choice updates game state based on provided payload', async
   });
   const { gameState } = await initRes.json();
 
-  // Make choice passing state
+  // Make choice passing state without choiceText
   const choiceRes = await fetch(`${baseUrl}/api/game/choice`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -102,6 +102,16 @@ test('POST /api/game/choice updates game state based on provided payload', async
   assert.strictEqual(choiceData.gameState.playerAttributes.implants, 25);
   assert.strictEqual(choiceData.gameState.playerAttributes.sanity, 90);
   assert.strictEqual(choiceData.gameState.history.length, 3);
+  assert.strictEqual(choiceData.gameState.history[1].content, '👉 选择分支：accept');
+
+  // Make choice passing choiceText
+  const choiceWithTextRes = await fetch(`${baseUrl}/api/game/choice`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ gameState, nextNodeId: 'accept', choiceText: '接受芯片植入' })
+  });
+  const choiceWithTextData = await choiceWithTextRes.json();
+  assert.strictEqual(choiceWithTextData.gameState.history[1].content, '👉 选择：接受芯片植入');
 });
 
 test('POST /api/game/choice rejects request without gameState', async () => {

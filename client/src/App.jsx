@@ -66,19 +66,27 @@ function App() {
       if (!res.ok) throw new Error('获取故事列表失败');
       const stories = await res.json();
       setAvailableStories(stories);
-      if (stories.length > 0 && !gameState) {
-        initGame(stories[0].id);
-      }
+      return stories;
     } catch (err) {
       console.error('Fetch stories error:', err);
       setErrorMsg('无法连接服务器获取故事列表');
+      return [];
     }
-  }, [gameState, initGame]);
+  }, []);
 
   // Fetch stories & initialize default story on mount
   useEffect(() => {
-    fetchStories();
-  }, [fetchStories]);
+    let isMounted = true;
+    (async () => {
+      const stories = await fetchStories();
+      if (isMounted && stories && stories.length > 0) {
+        initGame(stories[0].id);
+      }
+    })();
+    return () => {
+      isMounted = false;
+    };
+  }, [fetchStories, initGame]);
 
   const handleMakeChoice = async (choice) => {
     if (isSubmitting || !gameState) return;
@@ -90,7 +98,8 @@ function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           gameState,
-          nextNodeId: choice.nextNodeId
+          nextNodeId: choice.nextNodeId,
+          choiceText: choice.text
         })
       });
       if (!res.ok) throw new Error('无法执行选择');

@@ -97,7 +97,7 @@ app.post('/api/game/init', (req, res) => {
 // API: Make predefined choice
 app.post('/api/game/choice', (req, res) => {
   try {
-    const { gameState, nextNodeId } = req.body;
+    const { gameState, nextNodeId, choiceText } = req.body;
     if (!gameState || !gameState.storyId) return res.status(400).json({ error: 'Game state not provided or invalid' });
 
     const story = loadStoryFile(gameState.storyId);
@@ -115,7 +115,10 @@ app.post('/api/game/choice', (req, res) => {
     }
 
     currentGameState.currentNodeId = nextNodeId;
-    currentGameState.history.push({ role: 'player', content: `👉 选择分支：${nextNodeId}` });
+    currentGameState.history.push({
+      role: 'player',
+      content: choiceText ? `👉 选择：${choiceText}` : `👉 选择分支：${nextNodeId}`
+    });
     currentGameState.history.push({ role: 'system', content: node.text });
 
     res.json({ gameState: currentGameState, nodeText: node.text });
