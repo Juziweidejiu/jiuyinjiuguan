@@ -1,0 +1,41 @@
+{
+  "id": "cyberpunk",
+  "title": "赛博朋克：霓虹深处",
+  "description": "你在不夜城的下层街区，展开一场关于生存与义体改造的私家侦探探险。",
+  "globalAttributes": [
+    {"key": "sanity", "name": "理智", "default": 100, "min": 0, "max": 100},
+    {"key": "implants", "name": "义体负荷", "default": 10, "min": 0, "max": 100}
+  ],
+  "npcTemplates": [
+    {
+      "id": "npc-k",
+      "name": "老K",
+      "description": "黑市义体医生",
+      "attributes": {
+        "relation": {"name": "好感度", "default": 60, "min": 0, "max": 100},
+        "is_alive": {"name": "存活状态", "default": true}
+      }
+    }
+  ],
+  "startNode": {
+    "text": "老K递给你一个未知芯片，低声说：'这里有件关乎你命门的好差事，敢接吗？'",
+    "choices": [
+      {"text": "插进脑机接口", "nextNodeId": "accept"},
+      {"text": "警惕地推开芯片", "nextNodeId": "reject"}
+    ]
+  },
+  "storyNodes": {
+    "accept": {
+      "text": "芯片载入的瞬间，过载警报响起。老K咧嘴笑了：'很好，荒坂派了莉莉丝来追回它，我们得快跑！'",
+      "effects": {
+        "player": {"implants": 15, "sanity": -10}
+      }
+    },
+    "reject": {
+      "text": "你拒绝了。老K叹了口气收起芯片，但此时门外突然传来了脚步声...",
+      "effects": {
+        "player": {"sanity": -5}
+      }
+    }
+  }
+}

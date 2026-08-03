@@ -1,0 +1,40 @@
+{
+  "id": "wuxia",
+  "title": "武侠：寒江夜雨",
+  "description": "烟雨朦胧的寒江孤舟，你是一名背负家仇的浪客。",
+  "globalAttributes": [
+    {"key": "hp", "name": "气血值", "default": 100, "min": 0, "max": 100},
+    {"key": "force", "name": "内力值", "default": 50, "min": 0, "max": 200}
+  ],
+  "npcTemplates": [
+    {
+      "id": "npc-boatman",
+      "name": "神秘船夫",
+      "description": "江上摆渡人，斗笠下露出一双锐利的眼睛",
+      "attributes": {
+        "trust": {"name": "信任度", "default": 30, "min": 0, "max": 100}
+      }
+    }
+  ],
+  "startNode": {
+    "text": "扁舟破浪前行，蒙蒙细雨里，船夫突然停下桨，指着水面：'少侠，有客到了。'江面水花翻滚，似有刺客潜行。",
+    "choices": [
+      {"text": "按住剑柄，沉声发问", "nextNodeId": "hold-sword"},
+      {"text": "运起内功，准备迎敌", "nextNodeId": "use-force"}
+    ]
+  },
+  "storyNodes": {
+    "hold-sword": {
+      "text": "你按住剑柄，利刃微微出鞘。船夫见你气定神闲，微微点头，对你的信任度提升了。",
+      "effects": {
+        "npc-boatman": {"trust": 10}
+      }
+    },
+    "use-force": {
+      "text": "你运起真气，浑身气脉暴涨。内力运转之下，你做好了万全准备，但内力有所消耗。",
+      "effects": {
+        "player": {"force": -10}
+      }
+    }
+  }
+}
