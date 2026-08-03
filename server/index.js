@@ -147,6 +147,208 @@ app.post('/api/game/choice', (req, res) => {
   }
 });
 
+// Helper to extract JSON block defensively from LLM response (supporting raw JSON and markdown codeblock format)
+export const extractJson = (text) => {
+  if (!text || typeof text !== 'string') return null;
+  const match = text.match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  try {
+    return JSON.parse(match[0]);
+  } catch (err) {
+    return null;
+  }
+};
+
+// Helper to apply attribute updates and clamp player attributes within script bounds
+export const applyAttributeChanges = (currentGameState, story, attributeChanges) => {
+  if (!attributeChanges || typeof attributeChanges !== 'object') return;
+
+  const globalAttrs = story.globalAttributes || [];
+
+  const updatePlayerAttr = (key, delta) => {
+    const attrDef = globalAttrs.find(a => a.key === key);
+    let curVal = currentGameState.playerAttributes[key] !== undefined
+      ? currentGameState.playerAttributes[key]
+      : (attrDef ? attrDef.default : 0);
+    curVal += (Number(delta) || 0);
+    if (attrDef) {
+      if (attrDef.min !== undefined) curVal = Math.max(attrDef.min, curVal);
+      if (attrDef.max !== undefined) curVal = Math.min(attrDef.max, curVal);
+    }
+    currentGameState.playerAttributes[key] = curVal;
+  };
+
+  if (attributeChanges.player && typeof attributeChanges.player === 'object') {
+    Object.entries(attributeChanges.player).forEach(([key, delta]) => {
+      updatePlayerAttr(key, delta);
+    });
+  }
+
+  Object.entries(attributeChanges).forEach(([target, updates]) => {
+    if (target === 'player') return;
+
+    if (currentGameState.npcs && currentGameState.npcs[target] && typeof updates === 'object' && updates !== null) {
+      Object.entries(updates).forEach(([key, delta]) => {
+        const curVal = currentGameState.npcs[target].status[key] || 0;
+        currentGameState.npcs[target].status[key] = curVal + (Number(delta) || 0);
+      });
+    } else if (globalAttrs.some(a => a.key === target) && typeof updates === 'number') {
+      updatePlayerAttr(target, updates);
+    }
+  });
+};
+
+const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl, modelName }) => {
+  const systemPrompt = `你是一个文字RPG游戏的AI游戏导演（Game Director）。
+故事标题：${story.title}
+故事背景描述：${story.description}
+全局属性规则定义：${JSON.stringify(story.globalAttributes)}
+
+当前玩家属性：${JSON.stringify(gameState.playerAttributes)}
+当前NPC列表及状态：${JSON.stringify(gameState.npcs)}
+
+请扮演游戏导演，根据当前故事背景、玩家属性、NPC状态、历史记录以及玩家最新的输入，推动故事剧情发展。
+要求：
+1. 生成接下来的故事叙述 (storyText)。
+2. 如有必要，修改玩家属性或NPC状态 (attributeChanges)。
+3. 如果引入了新NPC，可以通过 newNpc (包含 id, name, description, status) 注册新角色，否则为 null。
+4. 推荐3个后续行动选项 (nextSuggestedChoices)。
+
+你必须仅输出格式规范的JSON对象，不要有任何多余文字或markdown包裹之外的解释：
+{
+  "storyText": "故事后续段落...",
+  "attributeChanges": {
+    "player": { "属性名": 增量数值 },
+    "npcId": { "状态名": 增量数值 }
+  },
+  "newNpc": {
+    "id": "npc-id",
+    "name": "名字",
+    "description": "描述",
+    "status": { "好感度": 50 }
+  },
+  "nextSuggestedChoices": [
+    "选项一",
+    "选项二",
+    "选项三"
+  ]
+}`;
+
+  const historyMessages = (gameState.history || []).map(item => {
+    let role = item.role;
+    if (role === 'player') role = 'user';
+    return { role, content: item.content };
+  });
+
+  const cleanBaseUrl = (baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  const endpoint = `${cleanBaseUrl}/chat/completions`;
+
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`
+    },
+    body: JSON.stringify({
+      model: modelName || 'gpt-4o',
+      messages: [
+        { role: 'system', content: systemPrompt },
+        ...historyMessages,
+        { role: 'user', content: playerInput }
+      ],
+      temperature: 0.7
+    })
+  });
+
+  if (!response.ok) {
+    throw new Error(`LLM API error: ${response.status} ${response.statusText}`);
+  }
+
+  const data = await response.json();
+  return data.choices?.[0]?.message?.content || '';
+};
+
+// API: LLM Push and Pull game action
+app.post('/api/game/action', async (req, res) => {
+  try {
+    const { playerInput, gameState, apiKey, baseUrl, modelName } = req.body;
+    if (!gameState || !gameState.storyId) {
+      return res.status(400).json({ error: 'Game state not provided or invalid' });
+    }
+
+    const story = loadStoryFile(gameState.storyId);
+    if (!story) {
+      return res.status(404).json({ error: 'Story not found' });
+    }
+
+    const currentGameState = JSON.parse(JSON.stringify(gameState));
+    const inputStr = playerInput || '';
+
+    let parsed = null;
+    if (apiKey) {
+      try {
+        const rawOutput = await fetchLLMDirector({
+          playerInput: inputStr,
+          gameState: currentGameState,
+          story,
+          apiKey,
+          baseUrl,
+          modelName
+        });
+        parsed = extractJson(rawOutput);
+      } catch (err) {
+        parsed = null;
+      }
+    }
+
+    if (parsed && typeof parsed.storyText === 'string' && parsed.storyText.trim().length > 0) {
+      applyAttributeChanges(currentGameState, story, parsed.attributeChanges);
+
+      if (parsed.newNpc && typeof parsed.newNpc === 'object' && parsed.newNpc.id && parsed.newNpc.name) {
+        const { id, name, description, status } = parsed.newNpc;
+        currentGameState.npcs[id] = {
+          name,
+          description: description || '',
+          status: status || {}
+        };
+      }
+
+      currentGameState.history.push({ role: 'player', content: inputStr });
+      currentGameState.history.push({ role: 'system', content: parsed.storyText });
+
+      const choices = (parsed.nextSuggestedChoices || []).map(c => typeof c === 'string' ? { text: c } : c);
+
+      return res.json({
+        gameState: currentGameState,
+        storyText: parsed.storyText,
+        choices,
+        nextSuggestedChoices: parsed.nextSuggestedChoices || choices.map(c => c.text),
+        attributeChanges: parsed.attributeChanges || {},
+        newNpc: parsed.newNpc || null
+      });
+    }
+
+    // Fallback block if network fails, apiKey missing, or JSON is invalid
+    const FALLBACK_TEXT = "（你的这一步行动没有得到清晰的后续反馈，但世界依然在前行。周围的人似乎都警惕起来。）";
+    currentGameState.history.push({ role: 'player', content: inputStr });
+    currentGameState.history.push({ role: 'system', content: FALLBACK_TEXT });
+
+    const safeChoices = [
+      { text: "观察四周环境" },
+      { text: "小心警惕地前行" }
+    ];
+
+    return res.json({
+      gameState: currentGameState,
+      storyText: FALLBACK_TEXT,
+      choices: safeChoices,
+      isFallback: true
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 const isDirectRun = Boolean(process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url));
 if (isDirectRun && process.env.NODE_ENV !== 'test') {
   app.listen(PORT, () => {
@@ -155,3 +357,4 @@ if (isDirectRun && process.env.NODE_ENV !== 'test') {
 }
 
 export default app;
+
