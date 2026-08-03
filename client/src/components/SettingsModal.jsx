@@ -1,37 +1,5 @@
-import React, { useState, useEffect } from 'react';
-
-export const STORAGE_KEY = 'trpg_llm_config';
-
-export const getStoredLLMConfig = () => {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      return {
-        apiKey: parsed.apiKey || '',
-        baseUrl: parsed.baseUrl || '',
-        modelName: parsed.modelName || '',
-      };
-    }
-  } catch (err) {
-    console.error('Failed to parse trpg_llm_config from localStorage:', err);
-  }
-  return {
-    apiKey: '',
-    baseUrl: 'https://api.openai.com/v1',
-    modelName: 'gpt-4o',
-  };
-};
-
-export const saveLLMConfig = (config) => {
-  const data = {
-    apiKey: config.apiKey || '',
-    baseUrl: config.baseUrl || '',
-    modelName: config.modelName || '',
-  };
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  return data;
-};
+import React, { useState, useEffect, useRef } from 'react';
+import { getStoredLLMConfig, saveLLMConfig } from '../utils/storage';
 
 export function SettingsModal({ isOpen, onClose, onSave }) {
   const [apiKey, setApiKey] = useState('');
@@ -39,6 +7,16 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
   const [modelName, setModelName] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const timerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -47,6 +25,11 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
       setBaseUrl(config.baseUrl);
       setModelName(config.modelName);
       setSaveSuccess(false);
+      setIsSaving(false);
+    } else {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+      }
     }
   }, [isOpen]);
 
@@ -54,19 +37,25 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
 
   const handleSave = (e) => {
     e.preventDefault();
+    if (isSaving) return;
+    setIsSaving(true);
     const updated = saveLLMConfig({ apiKey, baseUrl, modelName });
     setSaveSuccess(true);
     if (onSave) {
       onSave(updated);
     }
-    setTimeout(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+    }
+    timerRef.current = setTimeout(() => {
       setSaveSuccess(false);
+      setIsSaving(false);
       if (onClose) onClose();
     }, 600);
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay">
       <div className="modal-content" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h3>LLM Configuration</h3>
@@ -131,11 +120,11 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
           </div>
 
           <div className="modal-footer">
-            <button type="button" className="hud-button" onClick={onClose}>
+            <button type="button" className="hud-button" onClick={onClose} disabled={isSaving}>
               Cancel
             </button>
-            <button type="submit" className="hud-button hud-button-primary">
-              Save Settings
+            <button type="submit" className="hud-button hud-button-primary" disabled={isSaving}>
+              {isSaving ? 'Saving...' : 'Save Settings'}
             </button>
           </div>
         </form>

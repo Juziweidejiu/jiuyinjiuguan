@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import SettingsModal, { getStoredLLMConfig } from './components/SettingsModal';
+import SettingsModal from './components/SettingsModal';
+import { getStoredLLMConfig } from './utils/storage';
 
 function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
