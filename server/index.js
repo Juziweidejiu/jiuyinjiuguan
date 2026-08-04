@@ -425,6 +425,8 @@ app.post('/api/game/action', async (req, res) => {
         });
         parsed = extractJson(rawOutput);
         if (!parsed) {
+          console.error('--- LLM rawOutput Parse Failed ---');
+          console.error(rawOutput);
           fallbackReason = '大模型未按规范返回JSON格式';
         }
       } catch (err) {
