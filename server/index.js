@@ -287,6 +287,104 @@ const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl
   return data.choices?.[0]?.message?.content || '';
 };
 
+// Helper to progressive summary rollup (compress long history)
+export const compressHistory = async (currentGameState, apiKey, baseUrl, modelName) => {
+  const history = currentGameState.history || [];
+  
+  // Trigger threshold: 21 items (1 initial + 10 rounds of interactions)
+  if (history.length <= 21 || !apiKey) return;
+  
+  const keepCount = 6; // Keep the last 3 rounds (6 messages) untouched
+  const startIdx = 1;
+  const endIdx = history.length - keepCount;
+  
+  if (endIdx <= startIdx) return;
+  
+  const sliceToCompress = history.slice(startIdx, endIdx);
+  
+  let oldSummary = '';
+  const newActions = [];
+  
+  sliceToCompress.forEach(item => {
+    if (item.content && item.content.startsWith('🎬 [前情提要]')) {
+      oldSummary += item.content.replace('🎬 [前情提要]', '').trim() + '\n';
+    } else {
+      const roleLabel = item.role === 'player' ? '玩家行动' : '剧情/导演';
+      newActions.push(`${roleLabel}: ${item.content}`);
+    }
+  });
+  
+  let prompt = '';
+  if (oldSummary) {
+    prompt = `你是一个小说整理师。目前已发生剧情的【前情提要】如下：
+${oldSummary}
+
+最新发生的一段【追加剧情历史】如下：
+${newActions.join('\n')}
+
+请将旧的【前情提要】与新发生的【追加剧情历史】进行信息合并与重新梳理，整理提炼出最新、最完整的剧情大纲、关键抉择与主角和NPC的关系状态。
+要求：字数限制在300字以内，客观精炼，不要有任何闲聊。`;
+  } else {
+    prompt = `你是一个小说整理师。目前发生的【剧情历史】如下：
+${newActions.join('\n')}
+
+请根据这些历史，提炼出目前的剧情大纲摘要、关键抉择与主角和NPC的关系状态。
+要求：字数限制在300字以内，客观精炼，不要有任何闲聊。`;
+  }
+  
+  try {
+    const cleanBaseUrl = (baseUrl || 'https://openrouter.ai/api/v1').trim().replace(/\/+$/, '');
+    let resolvedBaseUrl = cleanBaseUrl;
+    if (resolvedBaseUrl.endsWith('/chat/completions')) {
+      resolvedBaseUrl = resolvedBaseUrl.slice(0, -'/chat/completions'.length).replace(/\/+$/, '');
+    }
+    if (resolvedBaseUrl === 'https://openrouter.ai' || resolvedBaseUrl === 'http://openrouter.ai') {
+      resolvedBaseUrl = 'https://openrouter.ai/api/v1';
+    } else if (resolvedBaseUrl === 'https://openrouter.ai/api' || resolvedBaseUrl === 'http://openrouter.ai/api') {
+      resolvedBaseUrl = 'https://openrouter.ai/api/v1';
+    }
+    const endpoint = `${resolvedBaseUrl}/chat/completions`;
+    
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`,
+        'HTTP-Referer': 'https://github.com/google/trpg-frame',
+        'X-Title': 'L-TRPG Engine'
+      },
+      body: JSON.stringify({
+        model: modelName || 'google/gemini-2.5-flash',
+        messages: [
+          { role: 'system', content: '你是一个小说大纲总结助手。你必须仅输出总结后的剧情大纲，不要有任何其他解释。' },
+          { role: 'user', content: prompt }
+        ],
+        temperature: 0.5
+      })
+    });
+    
+    if (response.ok) {
+      const resData = await response.json();
+      const summary = resData.choices?.[0]?.message?.content?.trim();
+      if (summary) {
+        const initialNode = history[0];
+        const recentNodes = history.slice(endIdx);
+        
+        currentGameState.history = [
+          initialNode,
+          { role: 'system', content: `🎬 [前情提要] ${summary}` },
+          ...recentNodes
+        ];
+        console.log('--- History Rolled Up & Compressed Successfully ---');
+      }
+    } else {
+      console.error('History compress fetch non-ok response:', response.status);
+    }
+  } catch (err) {
+    console.error('History compress failed:', err);
+  }
+};
+
 // API: LLM Push and Pull game action
 app.post('/api/game/action', async (req, res) => {
   try {
@@ -308,6 +406,9 @@ app.post('/api/game/action', async (req, res) => {
 
     const currentGameState = JSON.parse(JSON.stringify(gameState));
     const inputStr = playerInput || '';
+
+    // Run progressive summary rollup if history grows too long
+    await compressHistory(currentGameState, apiKey, baseUrl, modelName);
 
     let parsed = null;
     let fallbackReason = '';

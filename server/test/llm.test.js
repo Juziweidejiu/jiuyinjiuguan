@@ -1,6 +1,6 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert';
-import app, { extractJson, applyAttributeChanges } from '../index.js';
+import app, { extractJson, applyAttributeChanges, compressHistory } from '../index.js';
 
 let server;
 let baseUrl;
@@ -370,4 +370,47 @@ test('/api/game/action returns 400 when gameState is missing', async () => {
     body: JSON.stringify({ playerInput: "Hello" })
   });
   assert.strictEqual(actionRes.status, 400);
+});
+
+test('compressHistory does not compress if history length <= 21', async () => {
+  const shortGameState = {
+    history: [
+      { role: 'system', content: 'Initial text' },
+      { role: 'player', content: 'Action 1' },
+      { role: 'system', content: 'Story 1' }
+    ]
+  };
+  await compressHistory(shortGameState, 'fake-key', 'https://openrouter.ai/api/v1', 'model');
+  assert.strictEqual(shortGameState.history.length, 3);
+});
+
+test('compressHistory triggers progressive summary rollup when history is long', async () => {
+  const history = [{ role: 'system', content: 'Initial startup context' }];
+  for (let i = 0; i < 11; i++) {
+    history.push({ role: 'player', content: `Player action ${i}` });
+    history.push({ role: 'system', content: `Story response ${i}` });
+  }
+
+  const longGameState = { history };
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    return {
+      ok: true,
+      json: async () => ({
+        choices: [{ message: { content: "这是整理出来的大纲提要" } }]
+      })
+    };
+  };
+
+  try {
+    await compressHistory(longGameState, 'fake-key', 'https://openrouter.ai/api/v1', 'model');
+    assert.strictEqual(longGameState.history.length, 8);
+    assert.strictEqual(longGameState.history[0].content, 'Initial startup context');
+    assert.match(longGameState.history[1].content, /🎬 \[前情提要\]/);
+    assert.strictEqual(longGameState.history[2].content, 'Player action 8');
+    assert.strictEqual(longGameState.history[7].content, 'Story response 10');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
