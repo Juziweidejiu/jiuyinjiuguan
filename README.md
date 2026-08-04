@@ -1,134 +1,232 @@
 # L-TRPG Engine (大模型驱动文字 RPG 引擎框架)
 
-这是一个完全解耦、无状态（Stateless）设计、由大模型扮演“游戏导演 (Game Director)”驱动剧情推演的文字 RPG（TRPG）游戏框架。该项目集成了静态脚本模板、动态 AI 抉择、超长上下文滚动提要压缩、Markdown 剧本编译导入、以及针对思考推理型模型（如 DeepSeek-R1）的专属净化自愈机制。
+L-TRPG 是一款完全解耦、无状态（Stateless）设计、由大模型扮演 **Game Master (GM)** 驱动剧情推演的文字 RPG 游戏引擎。该框架融合了“静态脚本走向”与“动态 AI 自由演绎”，并集成了状态 HUD 追踪面板、存档读档、Silly Tavern 风格的突发事件软触发系统、超长上下文对话摘要压缩、以及针对思考推理型模型（如 DeepSeek-R1）的专属净化自愈机制。
 
 ---
 
-## 1. 系统架构与目录结构
+## 1. 核心功能特性
 
-整个项目分为 `server` (Node.js 后端) 和 `client` (React Vite 前端) 两部分，采用无状态的数据流设计，彻底杜绝了并发冲突。
+- **🎭 GM 剧情推演 (AI GM Deduction)**：整合剧本走向与玩家的即兴行动，由 AI 扮演 GM 实时输出包含新剧情叙述、属性改变建议、临时新 NPC 登场、以及推荐行动分支的规范结构化 JSON。
+- **⚡️ Silly Tavern 风格“软触发”（Context Injection）**：告别传统的硬性逻辑跳转，当玩家属性越界、提到特定词汇或处于特定时空时，系统会自动捕获对应的剧情片段与演绎指示，作为**隐藏上下文**注入 GM 的 Context 中，由大模型在文字叙述与属性变动中进行最自然的剧情编织。
+- **⏱️ 世界状态追踪器 (World State Tracker)**：配有独立的轻量状态提取器，实时对剧情中发生的时间流逝、地点变迁、任务状态以及 NPC 在场状态（绿点角标 HUD）进行同步提取并渲染在仪表盘上。支持独立模型配置（例如主模型使用 DeepSeek/Gemini，追踪器使用更快速便宜的 Flash 模型）。
+- **🧬 推理模型自适应 (Self-Correction & Self-Healing)**：自动识别 DeepSeek-R1 或 o1/o3-mini 等思维链模型，自动剔除可能导致接口 400 报错的 `response_format` 字段，并在提取时利用强力正则自动剥离 `<think>` 思考过程，对残缺 JSON 实施专有补齐自愈。
+- **📂 多剧本独立存档与自动保存**：前端具备自动保存机制，在退出或切换剧本时，自动在浏览器 `localStorage` 中将玩家血量、背包、剧情历史、触发历史进行多剧本隔离存档，支持一键保存与读取。
+
+---
+
+## 2. 目录结构
 
 ```
 trpg_frame/
 ├── package.json               # 根目录配置：集成 concurrently 一键联调启动命令
+├── README.md                  # 本使用说明文档与剧本编写指南
 ├── server/                    # Node.js Express 后端服务
 │   ├── package.json           
-│   ├── index.js               # 后端主控逻辑：提供无状态路由、属性更新器及 LLM 拼装
-│   ├── stories/               # 静态 JSON 剧本库 (如 cyberpunk.json, wuxia.json)
+│   ├── index.js               # 后端主控逻辑：路由分发、属性更新与 LLM 拼装
+│   ├── stories/               # 静态剧本库 (支持 .json)
 │   ├── utils/
 │   │   └── storyParser.js     # Markdown 剧本编译器 (YAML + 多分支语法解析)
-│   └── test/                  # 原生集成与单元测试 (story.test.js, llm.test.js, api.test.js)
+│   └── test/                  # 自动化测试 (story.test.js, llm.test.js)
 └── client/                    # Vite React 前端客户端 (HUD 终端风格)
     ├── package.json           
-    ├── vite.config.js         # 前端代理配置 (将 /api 转发至 3001 端口，消除 CORS 限制)
-    ├── src/
-    │   ├── App.jsx            # 游戏主界面与核心状态调度控制台
-    │   ├── index.css          # 全局 Cyberpunk 暗色调 HUD 终端 CSS 变量与动画系统
-    │   ├── components/
-    │   │   ├── StatusPanel.jsx   # 侧边栏主角属性进度条与 NPC 监控面板
-    │   │   └── SettingsModal.jsx # API Key 密钥与模型设置面板
-    │   └── utils/
-    │       └── storage.js     # 本地 localStorage 固化助手 (抽离以保护 Vite HMR 热重载)
+    ├── vite.config.js         # 前端代理配置 (转发 /api 转发至 3001 端口)
+    └── src/
+        ├── App.jsx            # 游戏主界面与核心状态调度控制台
+        ├── index.css          # 全局 Cyberpunk 暗色调 HUD 终端 CSS 变量与动画系统
+        ├── components/
+        │   ├── StatusPanel.jsx   # 侧边栏主角属性进度条与 NPC 监控面板
+        │   └── SettingsModal.jsx # API 密钥、主模型与状态追踪模型设置面板
 ```
 
 ---
 
-## 2. 核心调用逻辑与数据流
+## 3. 📖 故事剧本编写指南
 
-本引擎采用 **无状态设计 (Stateless Architecture)**。后端不在内存中保持任何玩家状态 (`gameState`)。前端在游玩时维护最新的 state 副本，并在每次交互时通过 JSON Body 发送给后端，后端计算/推演并返回修改后的全新 `gameState` 给前端覆盖渲染。
+引擎支持 **JSON** 格式剧本以及 **Markdown** 格式剧本的导入与读取。
 
-### 2.1 剧情推演核心数据流 (LLM Action Sequence)
+### 3.1 JSON 剧本编写规范（推荐）
 
-以下是玩家输入即兴行动（Custom Action）时，系统的完整推演时序：
+JSON 格式是引擎的核心标准，适用于定义包含复杂属性、预设 NPC 状态以及突发事件软触发器的深度剧本。
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Player as 玩家 (Browser)
-    participant Client as React 客户端
-    participant Server as Express 后端
-    participant LLM as AI 导演 (OpenRouter)
+#### 完整字段解析
 
-    Player->>Client: 输入即兴行动文本 (e.g. "拔出飞刀")
-    Client->>Client: 校验 localStorage 中是否已配置 API Key
-    Client->>Server: POST /api/game/action (携带 playerInput, gameState, LLM配置)
-    Note over Server: 进入无状态计算流程
-    Server->>Server: 1. 执行自动滚动摘要压缩 (compressHistory)
-    Server->>Server: 2. 组装 System Prompt (注入剧本大纲、主角属性、NPC态度、历史上下文)
-    Server->>Server: 3. 判断是否为推理模型 (R1/o1) 动态调整参数 (response_format / temp)
-    Server->>LLM: 发送 Chat Completion 请求 (Payload)
-    LLM-->>Server: 返回剧情推演原文字符串 (含思维链或 JSON 块)
-    Note over Server: 进入健壮性防御与自愈提取流程
-    Server->>Server: 4. 强力净化 <think> 标签 (剥除思考推演段落)
-    Server->>Server: 5. 正则提取 JSON 块并执行解析
-    Server->>Server: 6. 执行属性修改器 (applyAttributeChanges) 进行 min/max 阀值限幅
-    Server->>Server: 7. 注册/登记大模型临时编造出的新 NPC
-    Server-->>Client: 返回全新的 gameState (含剧情、修改后的属性、最新推荐分支)
-    Client->>Client: 渲染剧情气泡，更新左侧 StatusPanel 的进度条及 NPC 好感
+```json
+{
+  "id": "cyberpunk_template",            // 剧本唯一标识 (英文字母/下划线)
+  "title": "剧本名称",
+  "description": "剧本的背景描述，大模型会基于它理解当前世界的画风和格调",
+  "globalAttributes": [
+    // 定义主角的初始属性、上下限，以及在侧边栏 HUD 的展示名称
+    {"key": "sanity", "name": "理智", "default": 100, "min": 0, "max": 100},
+    {"key": "implants", "name": "义体负荷", "default": 10, "min": 0, "max": 100}
+  ],
+  "npcTemplates": [
+    // 预设的 NPC 列表
+    {
+      "id": "npc-k",
+      "name": "老K",
+      "description": "黑市义体医生",
+      "attributes": {
+        // NPC 的自定义好感度或存活属性
+        "relation": {"name": "好感度", "default": 60, "min": 0, "max": 100}
+      }
+    }
+  ],
+  "startNode": {
+    // 游戏开局的第一幕内容
+    "text": "你睁开眼，霓虹光穿过破窗，老K正抽着合成烟看着你...",
+    "choices": [
+      // 玩家可以选择的静态剧情分支 (触发后跳转到对应的 storyNodes 键)
+      {"text": "接过老K递来的义体芯片", "nextNodeId": "accept_chip"},
+      {"text": "警惕地推开芯片", "nextNodeId": "reject_chip"}
+    ]
+  },
+  
+  // 🎭 Silly Tavern 风格软触发器 (重要，详见第 4 节)
+  "triggers": [
+    {
+      "id": "insanity_event",
+      "once": true,
+      "conditions": {
+        "attributes": {
+          "sanity": { "<": 30 }
+        }
+      },
+      "prompt": "主角由于理智低于30，产生严重幻觉。请GM在推演中展示耳鸣与视野乱码，并扣减其5点理智度。"
+    }
+  ],
+
+  // 固定的剧本分叉故事树 (当走向这些固定节点时会强制执行其 effects 修改属性)
+  "storyNodes": {
+    "accept_chip": {
+      "text": "芯片插进脖颈，一阵火辣的痛楚传来，系统自检度提升。",
+      "effects": {
+        "player": { "implants": 15, "sanity": -10 }
+      }
+    },
+    "reject_chip": {
+      "text": "老K耸了耸肩，把芯片塞回了口袋：'随便你，但追杀你的荒坂特工已经快到后巷了。'",
+      "effects": {
+        "player": { "sanity": -5 }
+      }
+    }
+  }
+}
 ```
 
 ---
 
-### 2.2 关键机制细节
+### 3.2 Markdown 剧本编写规范
 
-#### 2.2.1 思考推理模型自适应与思维链剥离
-为兼容 **DeepSeek-R1** 类型的推理思考模型，系统设计了双重机制：
-1. **参数自适应**：在 `fetchLLMDirector` 中，若模型名包含 `r1` / `thinking` / `o1` / `o3` 等，后端会**自动剔除** `response_format` 参数并将 `temperature` 设为 `1`，规避因协议冲突引发的 `400 Bad Request` 报错。对于常规模型（如 `gemini` 或 `deepseek-chat`），则强制开启 JSON Mode，保证 100% 格式规范率。
-2. **`<think>` 标签净化**：在解析返回时，通过正则：
-   `text.replace(/<think>[\s\S]*?<\/think>/g, '').replace(/<think>[\s\S]*/g, '')`
-   强力剔除思维链（包括被强行截断未闭合的 `<think>`），防止思维链内部的花括号干扰正文 JSON 块正则提取。
-3. **残缺 JSON 自愈**：若模型生成因长度受限被突然掐断，自愈逻辑会自动补齐末尾缺失的 `}` 闭合花括号，实现最大程度的容错解析。
+如果您希望快速搭建剧本框架，也可以使用 Markdown 编写，再由引擎的 `storyParser.js` 编译器一键转化并导入系统。
 
-#### 2.2.2 累进式对话摘要压缩 (Progressive Summary Rollup)
-当历史对话轮次超过 **21 条**（约 10 轮交互）时，系统会自动在后台触发提要压缩：
-- **记忆缓冲**：强力保留最近的 **3 轮（6条）** 对话不做压缩，维护大模型当前的细节“短时记忆”。
-- **累进式大纲合并**：提取 3 轮之前的所有历史对话。若之前已存在 `🎬 [前情提要]`，则将其与这 10 轮对话打包成“老提要+新历史”，命令大模型整合为一段 300 字以内的“新前情提要”。
-- **无状态覆盖**：将压缩后的 history 随 gameState 返给前端，自动在聊天区顶部收缩为一条 `🎬 [前情提要] ...` 大气泡，极大释放了 Context Token 和浏览器 DOM 渲染压力。
+#### Markdown 语法模板格式
 
-#### 2.2.3 Markdown 剧本编译器与导入规范
-为让创作者和大模型能一键生成剧本，系统设计了 **Markdown 剧本导入规范**：
-- **YAML Frontmatter**：用来配置故事标题、描述、可自定义属性区间以及预设 NPC 初始阵容。
-- **Markdown Headings**：使用 `## [节点ID]` 来分割不同的剧情节点、分支选项（`- [选择描述](--> 目标NodeId)`）以及属性修正（`+ qi: 10` 或 `- mana: 5`）。
-- **导入端点 `/api/stories/import`**：通过 `storyParser.js` 对上述格式执行零依赖解析、词法切割，并在校验 `storyId` 符合安全正则后写入 `server/stories/` json 文件库中，前端加载后即可立刻游玩。
+```markdown
+---
+title: "修仙大劫"
+description: "天道崩塌，魔劫降临，你作为宗门弟子需要作出生死选择。"
+attributes:
+  - key: "qi"
+    name: "气血"
+    default: 100
+    min: 0
+    max: 100
+  - key: "mana"
+    name: "内力"
+    default: 50
+    min: 0
+    max: 100
+npcs:
+  - id: "master"
+    name: "清虚仙子"
+    description: "冷若冰霜的年轻师尊。"
+    favorability: 20
+triggers:
+  - id: "low_mana_alert"
+    once: true
+    attr_mana_<: 15                      // 👈 支持通过 [attr]_[key]_[操作符] 声明属性阈值条件
+    prompt: "主角气海枯竭，请GM在本次推演中特别描述主角的虚弱，并扣除10点气血。"
+  - id: "backdoor_alert"
+    once: true
+    contains: "藏经阁"                   // 👈 支持使用 contains 声明包含特定文字时触发
+    prompt: "主角走近了藏经阁，触发了荒废的守护阵法。请GM推演法阵激活动作。"
+---
+
+## start
+天空中裂开一道血红色的缝隙，无数魔物蜂拥而至。师尊飞剑横空，对你疾呼：“徒儿，随我御敌还是去藏经阁？！”
+- [前往藏经阁](--> library)            // 👈 - [选项文本](--> 目标节点ID) 表示选择分支
+- [与师尊并肩作战](--> fight)
+
+## library
+你跑进藏经阁，四周静悄悄的，魔物的嘶吼逐渐逼近。
+- qi: -10                              // 👈 - [属性名]: [值] 表示该节点运送扣减
+- [翻找秘籍](--> find_scroll)
+- [反悔折返](--> start)
+
+## fight
+你御起飞剑冲上云霄！清虚仙子大吃了一惊。
+- mana: -15
++ npcs: master: favorability: 15       // 👈 + npcs: [id]: [属性]: [值] 表示修改NPC属性
+```
 
 ---
 
-## 3. 本地部署与开发联调
+## 4. 🎭 Silly Tavern 风格软触发器机制
 
-### 3.1 环境要求
-- Node.js (推荐 v18 或更高版本，以支持原生内置 `fetch` 请求)
+所谓**“软触发” (Context Injection)**，指的是当玩家的当前属性、文字输入、位置或时间符合设定阈值时，不强制劫持游戏或生硬跳转节点，而是将配置好的 `prompt`（剧情细节和额外要求）**隐式且自然地融入到大模型 GM 的系统提示词中**，交由大模型的演义大脑自动消化并推演。
 
-### 3.2 一键部署
-1. **拉取源码并安装全部依赖**：
-   在项目根目录下运行以下命令，系统会自动前往前端和后端目录分别安装所需的全部依赖包（包括 express, cors, concurrently 等）：
-   ```bash
-   npm run install:all
-   ```
+### 4.1 属性触发条件 (Attributes Comparison)
+支持以下最直观的数学操作符对玩家当前的某项全球属性进行判断：
+- **`<`**：小于（例如 `{"sanity": { "<": 30 }}`）
+- **`>`**：大于（例如 `{"qi": { ">": 80 }}`）
+- **`<=`**：小于等于（例如 `{"mana": { "<=": 10 }}`）
+- **`>=`**：大于等于（例如 `{"implants": { ">=": 80 }}`）
+- **`=`** / **`==`**：等于（例如 `{"level": { "=": 5 }}`）
 
-2. **一键并行启动前后端**：
-   运行以下命令，将通过 `concurrently` 同时拉起 Node.js 后端服务 (3001 端口) 和 Vite 前端服务 (5173 端口)，前端热重载 HMR 保持完美可用：
-   ```bash
-   npm run dev
-   ```
-   *启动后在浏览器中打开 [http://localhost:5173](http://localhost:5173) 即可进入游戏界面！*
+### 4.2 包含词触发条件 (Keyword / Phrase Matching)
+支持检查玩家输入的动作或对话内容中，是否包含特定的某段敏感文字：
+- **单关键词包含**：
+  ```json
+  "conditions": { "contains": "荒坂" }
+  ```
+- **多关键词 OR 匹配（包含其中任意一个即触发）**：
+  ```json
+  "conditions": { "contains": ["后巷", "死胡同", "胡同", "小巷"] }
+  ```
+
+### 4.3 once 条件约束
+- `once: true`：事件一旦被注入大模型并写入 triggered 记录，以后即使条件依然满足，也绝对不会重复注入大模型，通常用于偶发性的剧情大转折。
+- `once: false`（默认）：只要玩家一直维持着低理智或处在特定词的触发中，大模型就会反复收到隐式提示（例如“在脑海中不断听到奇怪的支配者耳鸣”），直到玩家摆脱了低属性区间。
 
 ---
 
-## 4. 自动化测试
+## 5. 本地开发与启动联调
 
-后端配备了极轻量、高可信度且不带冗余依赖的 Node.js 内置原生测试框架 `node:test` 进行质量验证。
+### 5.1 环境要求
+- **Node.js**：推荐使用 v18 或更高版本（因为包含原生内置 `fetch` 和测试套件）。
 
-### 4.1 运行测试
-在根目录下运行：
+### 5.2 依赖部署
+在项目根目录下运行一键安装脚本，即可自动前往 `client` 和 `server` 完成各自全部依赖的拉取：
+```bash
+npm run install:all
+```
+
+### 5.3 启动开发服务器
+运行以下命令，将通过 `concurrently` 同时启动前端 dev（Vite，默认 [http://localhost:5173](http://localhost:5173)）和后端服务器（Express，默认 [http://localhost:3001](http://localhost:3001)）。
+```bash
+npm run dev
+```
+
+### 5.4 自动化单元测试
+本框架在后端配备了极轻量、免除冗余依赖的 Node.js 原生测试框架 `node:test`，验证属性更新、大模型 fallback 触发、摘要合并等逻辑。在根目录下运行即可执行测试：
 ```bash
 npm run test --prefix server
 ```
 
-### 4.2 覆盖的测试场景 (共 18 个测试用例，100% Passed)
-- 故事剧本配置文件的读取与错误 JSON 忽略。
-- 玩家属性 Clamping 限幅与越界 Clamping 拦截。
-- `gameState` 初始化与路径穿越攻击过滤防御。
-- 包含 Markdown 包裹和 `<think>` 标签的 JSON 正则容错提取。
-- 大模型接口连接超时/未配置 Key 时的 Fallback 剧情生成。
-- 大纲整理切片和 Progressive 摘要合并重组逻辑。
-- Markdown 剧本的 YAML 前置以及 Heading 分支提取与编译。
+---
+
+## 6. 🏆 跑团与创作建议
+
+- **给 AI 注入灵魂**：大模型 GM 在生成剧情时会严格遵守您在 JSON/Markdown 剧本里设定的 `description`（背景描述）以及突发事件里的 `prompt`，想要写出高质量、有厚重感的故事，建议在此处把环境、NPC 的说话风格以及要表现的意境写得尽可能丰满。
+- **让状态追踪器分工**：在游戏界面侧边栏顶部，有时空与任务 HUD，您可以在“⚙️ 设置”面板里单独为追踪器（Tracker）配置更小、响应更快的模型（如 `gemini-2.5-flash` 或 `gpt-4o-mini`），因为追踪器只需要结构化提取状态，不需要文学创作，这样可以大幅提升提取的速率和准确度。
