@@ -1,8 +1,41 @@
 import React from 'react';
 
-export function StatusPanel({ playerAttributes = {}, globalAttributes = [], npcs = {} }) {
+export function StatusPanel({
+  playerAttributes = {},
+  globalAttributes = [],
+  npcs = {},
+  currentTime = '第1天 开始',
+  currentLocation = '未知地点',
+  questStatus = '探索世界',
+  activeNpcs = []
+}) {
+  const activeNpcList = Array.isArray(activeNpcs) ? activeNpcs : [];
+
   return (
     <div className="status-panel hud-panel">
+      {/* World State Section */}
+      <div className="status-section" style={{ marginBottom: '1.25rem', borderBottom: '1px dashed rgba(255, 255, 255, 0.08)', paddingBottom: '1.25rem' }}>
+        <div className="hud-header" style={{ marginBottom: '0.75rem' }}>
+          <h3 className="hud-title" style={{ fontSize: '1rem', color: 'var(--hud-blue)' }}>
+            🌐 世界状态
+          </h3>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.82rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ color: 'var(--text-muted)' }}>🕒 游戏时间:</span>
+            <span style={{ color: 'var(--hud-yellow)', fontFamily: 'var(--font-mono)', fontWeight: '600' }}>{currentTime}</span>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ color: 'var(--text-muted)' }}>📍 当前位置:</span>
+            <span style={{ color: '#38bdf8', fontWeight: '600' }}>{currentLocation}</span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', marginTop: '0.25rem', borderTop: '1px solid rgba(255, 255, 255, 0.03)', paddingTop: '0.5rem' }}>
+            <span style={{ color: 'var(--hud-orange)', fontSize: '0.78rem', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.5px' }}>🎯 核心目标:</span>
+            <span style={{ color: 'var(--text-main)', lineHeight: '1.4' }}>{questStatus}</span>
+          </div>
+        </div>
+      </div>
+
       {/* Player Attributes Section */}
       <div className="status-section">
         <div className="hud-header" style={{ marginBottom: '0.75rem' }}>
@@ -55,11 +88,28 @@ export function StatusPanel({ playerAttributes = {}, globalAttributes = [], npcs
           ) : (
             Object.entries(npcs).map(([npcId, npc]) => {
               const isTemp = npcId.startsWith('npc-temp');
+              const isActive = activeNpcList.includes(npcId);
+
               return (
                 <div key={npcId} className="npc-card">
                   <div className="npc-title-row">
                     <span className="npc-name">{npc.name || npcId}</span>
-                    {isTemp && <span className="npc-badge">[导演创造]</span>}
+                    <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+                      {isActive && (
+                        <span
+                          className="npc-badge"
+                          style={{
+                            background: 'rgba(34, 197, 94, 0.15)',
+                            color: '#4ade80',
+                            borderColor: 'rgba(34, 197, 94, 0.4)',
+                            boxShadow: '0 0 4px rgba(34, 197, 94, 0.2)'
+                          }}
+                        >
+                          🟢 在场
+                        </span>
+                      )}
+                      {isTemp && <span className="npc-badge">[AI创造]</span>}
+                    </div>
                   </div>
                   {npc.description && (
                     <p className="npc-desc">{npc.description}</p>

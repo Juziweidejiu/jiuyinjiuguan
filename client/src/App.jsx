@@ -190,7 +190,8 @@ function App() {
           gameState,
           apiKey: currentConfig.apiKey,
           baseUrl: currentConfig.baseUrl,
-          modelName: currentConfig.modelName
+          modelName: currentConfig.modelName,
+          trackerConfig: currentConfig.trackerConfig || null
         })
       });
 
@@ -379,6 +380,10 @@ function App() {
             playerAttributes={gameState?.playerAttributes || {}}
             globalAttributes={globalAttributes}
             npcs={gameState?.npcs || {}}
+            currentTime={gameState?.currentTime}
+            currentLocation={gameState?.currentLocation}
+            questStatus={gameState?.questStatus}
+            activeNpcs={gameState?.activeNpcs}
           />
         </aside>
 

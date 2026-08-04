@@ -133,6 +133,25 @@ test('/api/game/action maps history roles correctly and handles non-array choice
   globalThis.fetch = async (url, options) => {
     if (typeof url === 'string' && url.includes('/chat/completions')) {
       const body = JSON.parse(options.body);
+      const isTracker = body.messages?.[0]?.content?.includes('TRPG 游戏世界状态追踪器');
+      if (isTracker) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [{
+              message: {
+                content: JSON.stringify({
+                  currentTime: "第1天 下午",
+                  currentLocation: "诊所后巷",
+                  activeNpcs: ["npc-k"],
+                  questStatus: "寻找被盗芯片"
+                })
+              }
+            }]
+          })
+        };
+      }
       lastCapturedMessages = body.messages;
       return {
         ok: true,

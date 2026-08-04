@@ -355,6 +355,101 @@ const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl
   return data.choices?.[0]?.message?.content || '';
 };
 
+// Helper to update world state tracking (time, location, npcs, quests) using independent config
+export const fetchWorldStateTracker = async ({
+  playerInput,
+  storyText,
+  currentGameState,
+  trackerConfig,
+  mainConfig
+}) => {
+  const resolvedApiKey = (trackerConfig?.apiKey || mainConfig.apiKey || '').trim();
+  if (!resolvedApiKey) return null;
+
+  let resolvedBaseUrl = (trackerConfig?.baseUrl || mainConfig.baseUrl || 'https://openrouter.ai/api/v1').trim();
+  let resolvedModel = (trackerConfig?.modelName || mainConfig.modelName || 'google/gemini-2.5-flash').trim();
+
+  resolvedBaseUrl = resolvedBaseUrl.replace(/\/+$/, '');
+  if (resolvedBaseUrl.endsWith('/chat/completions')) {
+    resolvedBaseUrl = resolvedBaseUrl.slice(0, -'/chat/completions'.length).replace(/\/+$/, '');
+  }
+  if (resolvedBaseUrl === 'https://openrouter.ai' || resolvedBaseUrl === 'http://openrouter.ai' ||
+      resolvedBaseUrl === 'https://openrouter.ai/api' || resolvedBaseUrl === 'http://openrouter.ai/api') {
+    resolvedBaseUrl = 'https://openrouter.ai/api/v1';
+  }
+  const endpoint = `${resolvedBaseUrl}/chat/completions`;
+
+  const oldTime = currentGameState.currentTime || '第1天 开始';
+  const oldLoc = currentGameState.currentLocation || '未知地点';
+  const oldQuest = currentGameState.questStatus || '暂无核心目标';
+  const availableNpcIds = Object.keys(currentGameState.npcs || {});
+
+  const systemPrompt = `你是一个高精度的 TRPG 游戏世界状态追踪器。你的唯一职责是阅读游戏最新一轮的发展（玩家做出的选择行动与导演推演出的最新一幕剧情），并精准提取更新后的世界状态。
+
+系统上一轮的状态如下：
+- 当前时间 (currentTime): "${oldTime}"
+- 当前地点 (currentLocation): "${oldLoc}"
+- 全局核心目标/任务监控 (questStatus): "${oldQuest}"
+- 系统已注册的所有 NPC ID 列表: ${JSON.stringify(availableNpcIds)}
+
+请结合上一轮状态，阅读最新发生的这一幕，提取更新这 4 个状态：
+1. "currentTime" (当前时间): 经过这一轮剧情后，时间是否有明显的推移？（若是历经了一场战斗、长途跋涉或大段的场景切换，请按常理顺延天数或修改时段；若是极短暂或一瞬间的谈话，时间可维持原状不变。字数在 10 字以内）。
+2. "currentLocation" (当前地点): 经过这一轮剧情后，主角是否走动或移动到了新的地点？如果是，请精准提取该新地点；若没有移动，请严格维持原样。字数在 10 字以内。
+3. "activeNpcs" (当前在场的 NPC 列表): 请分析在最新的这一轮剧情中，有哪些 NPC（必须从已注册的 NPC ID 列表中匹配，或者是本轮最新出现的 NPC ID，通常是英文字母/数字格式，如 'npc-temp-xxx' 或 'npc-k'）在当前场景中同主角共处一室、正与主角对话或参与在场互动？请以字符串数组的形式返回这些 NPC ID。
+4. "questStatus" (核心目标/任务): 请分析当前的情势发展，用最客观的字句精简归纳当下的核心目标（字数控制在 25 字以内）。
+
+你必须只输出如下格式的 JSON 块，不要有任何 Markdown 包裹，不要有任何其他多余文本：
+{
+  "currentTime": "...",
+  "currentLocation": "...",
+  "activeNpcs": ["...", "..."],
+  "questStatus": "..."
+}`;
+
+  const promptContent = `最新发生的剧情如下：
+[玩家选择/行动]: "${playerInput}"
+[导演演义剧情]: "${storyText}"`;
+
+  const modelLower = resolvedModel.toLowerCase();
+  const isReasoning = modelLower.includes('r1') || modelLower.includes('thinking') || modelLower.includes('o1') || modelLower.includes('o3');
+
+  const requestParams = {
+    model: resolvedModel,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: promptContent }
+    ]
+  };
+
+  if (isReasoning) {
+    requestParams.temperature = 1;
+  } else {
+    requestParams.temperature = 0.3;
+    requestParams.response_format = { type: "json_object" };
+  }
+
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${resolvedApiKey}`,
+        'HTTP-Referer': 'https://github.com/google/trpg-frame',
+        'X-Title': 'L-TRPG Engine Tracker'
+      },
+      body: JSON.stringify(requestParams)
+    });
+
+    if (!response.ok) return null;
+    const resData = await response.json();
+    const rawText = resData.choices?.[0]?.message?.content || '';
+    return extractJson(rawText);
+  } catch (err) {
+    console.error('Tracker LLM call failed:', err);
+    return null;
+  }
+};
+
 // Helper to progressive summary rollup (compress long history)
 export const compressHistory = async (currentGameState, apiKey, baseUrl, modelName) => {
   const history = currentGameState.history || [];
@@ -456,7 +551,7 @@ ${newActions.join('\n')}
 // API: LLM Push and Pull game action
 app.post('/api/game/action', async (req, res) => {
   try {
-    const { playerInput, gameState, apiKey, baseUrl, modelName } = req.body;
+    const { playerInput, gameState, apiKey, baseUrl, modelName, trackerConfig } = req.body;
     console.log('--- Action API Triggered ---');
     console.log('playerInput:', playerInput);
     console.log('Payload apiKey length:', apiKey ? apiKey.length : 0);
@@ -526,6 +621,20 @@ app.post('/api/game/action', async (req, res) => {
 
       currentGameState.history.push({ role: 'player', content: inputStr });
       currentGameState.history.push({ role: 'director', content: parsed.storyText });
+
+      const trackerState = await fetchWorldStateTracker({
+        playerInput: inputStr,
+        storyText: parsed.storyText,
+        currentGameState,
+        trackerConfig,
+        mainConfig: { apiKey, baseUrl, modelName }
+      });
+      if (trackerState) {
+        if (trackerState.currentTime) currentGameState.currentTime = trackerState.currentTime;
+        if (trackerState.currentLocation) currentGameState.currentLocation = trackerState.currentLocation;
+        if (trackerState.questStatus) currentGameState.questStatus = trackerState.questStatus;
+        if (Array.isArray(trackerState.activeNpcs)) currentGameState.activeNpcs = trackerState.activeNpcs;
+      }
 
       const rawChoices = Array.isArray(parsed.nextSuggestedChoices) ? parsed.nextSuggestedChoices : [];
       const choices = rawChoices.map(c => typeof c === 'string' ? { text: c } : c);
