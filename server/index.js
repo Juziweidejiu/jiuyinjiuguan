@@ -377,11 +377,17 @@ export const checkAndCollectActiveTriggers = (currentGameState, story, playerInp
         const val = playerAttrs[attrKey] !== undefined ? playerAttrs[attrKey] : 0;
 
         if (typeof rules === 'object' && rules !== null) {
-          if (rules.gt !== undefined && !(val > rules.gt)) allSatisfied = false;
-          if (rules.lt !== undefined && !(val < rules.lt)) allSatisfied = false;
-          if (rules.gte !== undefined && !(val >= rules.gte)) allSatisfied = false;
-          if (rules.lte !== undefined && !(val <= rules.lte)) allSatisfied = false;
-          if (rules.eq !== undefined && !(val === rules.eq)) allSatisfied = false;
+          const gt = rules['>'] !== undefined ? rules['>'] : rules.gt;
+          const lt = rules['<'] !== undefined ? rules['<'] : rules.lt;
+          const gte = rules['>='] !== undefined ? rules['>='] : rules.gte;
+          const lte = rules['<='] !== undefined ? rules['<='] : rules.lte;
+          const eq = rules['='] !== undefined ? rules['='] : (rules['=='] !== undefined ? rules['=='] : rules.eq);
+
+          if (gt !== undefined && !(val > gt)) allSatisfied = false;
+          if (lt !== undefined && !(val < lt)) allSatisfied = false;
+          if (gte !== undefined && !(val >= gte)) allSatisfied = false;
+          if (lte !== undefined && !(val <= lte)) allSatisfied = false;
+          if (eq !== undefined && !(val === eq)) allSatisfied = false;
         } else {
           if (val !== rules) allSatisfied = false;
         }

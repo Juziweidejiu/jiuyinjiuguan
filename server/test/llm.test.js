@@ -457,7 +457,7 @@ test('checkAndCollectActiveTriggers aggregates active prompts upon satisfying co
         id: "low_sanity_test",
         once: true,
         conditions: {
-          attributes: { sanity: { lt: 30 } }
+          attributes: { sanity: { "<": 30 } }  // 使用符号语法
         },
         prompt: "你开始有些疯狂。"
       },
@@ -478,17 +478,51 @@ test('checkAndCollectActiveTriggers aggregates active prompts upon satisfying co
     history: []
   };
 
-  // Test 1: attributes trigger match
+  // Test 1: 属性符号条件 (<) 匹配
   const res1 = checkAndCollectActiveTriggers(gameState, story, "进行普通探索");
   assert.match(res1, /你开始有些疯狂/);
   assert.deepStrictEqual(gameState.triggeredEvents, ["low_sanity_test"]);
 
-  // Test 2: triggers with once: true shouldn't trigger again
+  // Test 2: once: true 不应重复触发
   const res2 = checkAndCollectActiveTriggers(gameState, story, "进行普通探索");
   assert.strictEqual(res2, '');
 
-  // Test 3: keyword trigger match
+  // Test 3: 关键词触发
   const res3 = checkAndCollectActiveTriggers(gameState, story, "我说出暗号");
   assert.match(res3, /你发现了一扇暗门/);
   assert.deepStrictEqual(gameState.triggeredEvents, ["low_sanity_test", "backdoor_keyword_test"]);
+});
+
+test('checkAndCollectActiveTriggers supports all symbol operators: >, <, >=, <=, =', () => {
+  const story = {
+    globalAttributes: [],
+    triggers: [
+      {
+        id: "gt_test",
+        conditions: { attributes: { hp: { ">": 80 } } },
+        prompt: "hp大于80触发。"
+      },
+      {
+        id: "lte_test",
+        conditions: { attributes: { mp: { "<=": 10 } } },
+        prompt: "mp小于等于10触发。"
+      },
+      {
+        id: "eq_test",
+        conditions: { attributes: { level: { "=": 5 } } },
+        prompt: "level等于5触发。"
+      }
+    ]
+  };
+
+  const gameState = {
+    playerAttributes: { hp: 90, mp: 10, level: 5 },
+    triggeredEvents: [],
+    history: []
+  };
+
+  const res = checkAndCollectActiveTriggers(gameState, story, "");
+  assert.match(res, /hp大于80触发/);
+  assert.match(res, /mp小于等于10触发/);
+  assert.match(res, /level等于5触发/);
 });
