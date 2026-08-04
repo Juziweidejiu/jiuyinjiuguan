@@ -23,6 +23,18 @@
       {"text": "运起内功，准备迎敌", "nextNodeId": "use-force"}
     ]
   },
+  "triggers": [
+    {
+      "id": "low_force_event",
+      "once": true,
+      "conditions": {
+        "attributes": {
+          "force": { "lt": 20 }
+        }
+      },
+      "prompt": "主角内力枯竭导致真气回流，经脉剧烈震荡。请GM在剧情中描写其气喘吁吁、体力透支的虚弱表现，并扣减其10点气血值。"
+    }
+  ],
   "storyNodes": {
     "hold-sword": {
       "text": "你按住剑柄，利刃微微出鞘。船夫见你气定神闲，微微点头，对你的信任度提升了。",
