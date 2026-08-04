@@ -291,6 +291,12 @@ const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl
 app.post('/api/game/action', async (req, res) => {
   try {
     const { playerInput, gameState, apiKey, baseUrl, modelName } = req.body;
+    console.log('--- Action API Triggered ---');
+    console.log('playerInput:', playerInput);
+    console.log('Payload apiKey length:', apiKey ? apiKey.length : 0);
+    console.log('Payload baseUrl:', baseUrl);
+    console.log('Payload modelName:', modelName);
+
     if (!gameState || !gameState.storyId) {
       return res.status(400).json({ error: 'Game state not provided or invalid' });
     }
