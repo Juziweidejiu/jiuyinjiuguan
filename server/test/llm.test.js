@@ -46,6 +46,19 @@ test('extractJson parses standard and markdown-wrapped JSON text', () => {
     storyText: "Mixed text"
   });
 
+  // Thinking wrapped block (Scrubbing <think>...</think>)
+  const thinkingJson = `<think>I need to think carefully.
+I must output a JSON object.
+</think>
+{
+  "storyText": "Thinking finished",
+  "attributeChanges": { "player": { "sanity": 10 } }
+}`;
+  assert.deepStrictEqual(extractJson(thinkingJson), {
+    storyText: "Thinking finished",
+    attributeChanges: { player: { sanity: 10 } }
+  });
+
   // Invalid JSON
   assert.strictEqual(extractJson('Not a JSON string'), null);
   assert.strictEqual(extractJson('{"incomplete": true'), null);
