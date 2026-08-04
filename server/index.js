@@ -412,27 +412,33 @@ app.post('/api/game/action', async (req, res) => {
 
     let parsed = null;
     let fallbackReason = '';
+    const maxRetries = 3;
 
     if (apiKey) {
-      try {
-        const rawOutput = await fetchLLMDirector({
-          playerInput: inputStr,
-          gameState: currentGameState,
-          story,
-          apiKey,
-          baseUrl,
-          modelName
-        });
-        parsed = extractJson(rawOutput);
-        if (!parsed) {
-          console.error('--- LLM rawOutput Parse Failed ---');
-          console.error(rawOutput);
-          fallbackReason = '大模型未按规范返回JSON格式';
+      for (let attempt = 1; attempt <= maxRetries; attempt++) {
+        try {
+          console.log(`--- LLM Fetch Attempt ${attempt}/${maxRetries} ---`);
+          const rawOutput = await fetchLLMDirector({
+            playerInput: inputStr,
+            gameState: currentGameState,
+            story,
+            apiKey,
+            baseUrl,
+            modelName
+          });
+          parsed = extractJson(rawOutput);
+          if (parsed) {
+            console.log(`--- LLM Fetch Succeed on Attempt ${attempt} ---`);
+            break;
+          } else {
+            console.error(`--- LLM Fetch Succeed but JSON extraction failed on Attempt ${attempt} ---`);
+            console.error(rawOutput);
+            fallbackReason = '大模型未按规范返回JSON格式';
+          }
+        } catch (err) {
+          console.error(`--- LLM Fetch Failed on Attempt ${attempt} ---`, err);
+          fallbackReason = err.message || String(err);
         }
-      } catch (err) {
-        console.error('LLM Fetch Error Detail:', err);
-        fallbackReason = err.message || String(err);
-        parsed = null;
       }
     } else {
       fallbackReason = '未配置 API Key';
