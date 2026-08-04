@@ -320,7 +320,7 @@ export const applyAttributeChanges = (currentGameState, story, attributeChanges)
 };
 
 const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl, modelName }) => {
-  const systemPrompt = `你是一个文字RPG游戏的AI游戏导演（Game Director）。
+  const systemPrompt = `你是一个文字RPG游戏的AI游戏主持人（Game Master，简称 GM）。
 故事标题：${story.title}
 故事背景描述：${story.description}
 全局属性规则定义：${JSON.stringify(story.globalAttributes)}
@@ -328,7 +328,7 @@ const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl
 当前玩家属性：${JSON.stringify(gameState.playerAttributes)}
 当前NPC列表及状态：${JSON.stringify(gameState.npcs)}
 
-请扮演游戏导演，根据当前故事背景、玩家属性、NPC状态、历史记录以及玩家最新的输入，推动故事剧情发展。
+请扮演游戏 GM，根据当前故事背景、玩家属性、NPC状态、历史记录以及玩家最新的输入，推动故事剧情发展。
 要求：
 1. 生成接下来的故事叙述 (storyText)。
 2. 如有必要，修改玩家属性或NPC状态 (attributeChanges)。

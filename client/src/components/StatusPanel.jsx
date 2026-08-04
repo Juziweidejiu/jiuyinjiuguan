@@ -108,7 +108,7 @@ export function StatusPanel({
                           🟢 在场
                         </span>
                       )}
-                      {isTemp && <span className="npc-badge">[AI创造]</span>}
+                      {isTemp && <span className="npc-badge">[GM创造]</span>}
                     </div>
                   </div>
                   {npc.description && (

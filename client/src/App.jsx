@@ -322,7 +322,7 @@ function App() {
 
   const renderBubbleHeader = (role) => {
     if (role === 'player') return '👤 你的行动';
-    if (role === 'director') return '🎭 导演演义';
+    if (role === 'director') return '🎭 GM剧情推演';
     return '🎬 剧本';
   };
 
