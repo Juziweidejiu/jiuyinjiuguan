@@ -153,7 +153,8 @@ app.post('/api/game/choice', (req, res) => {
     });
     currentGameState.history.push({ role: 'system', content: node.text });
 
-    res.json({ gameState: currentGameState, nodeText: node.text });
+    const choices = Array.isArray(node.choices) ? node.choices : [];
+    res.json({ gameState: currentGameState, nodeText: node.text, choices });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

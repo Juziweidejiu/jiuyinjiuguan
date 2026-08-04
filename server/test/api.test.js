@@ -103,6 +103,8 @@ test('POST /api/game/choice updates game state based on provided payload', async
   assert.strictEqual(choiceData.gameState.playerAttributes.sanity, 90);
   assert.strictEqual(choiceData.gameState.history.length, 3);
   assert.strictEqual(choiceData.gameState.history[1].content, '👉 选择分支：accept');
+  assert.ok(Array.isArray(choiceData.choices));
+  assert.strictEqual(choiceData.choices.length, 0);
 
   // Make choice passing choiceText
   const choiceWithTextRes = await fetch(`${baseUrl}/api/game/choice`, {
