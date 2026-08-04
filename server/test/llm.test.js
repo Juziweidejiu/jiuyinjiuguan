@@ -1,6 +1,6 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert';
-import app, { extractJson, applyAttributeChanges, compressHistory } from '../index.js';
+import app, { extractJson, applyAttributeChanges, compressHistory, checkAndApplyTriggers } from '../index.js';
 
 let server;
 let baseUrl;
@@ -445,4 +445,62 @@ test('compressHistory triggers progressive summary rollup when history is long',
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('checkAndApplyTriggers transitions game states upon satisfying conditions', () => {
+  const story = {
+    globalAttributes: [
+      { key: "sanity", name: "理智", min: 0, max: 100 }
+    ],
+    triggers: [
+      {
+        id: "low_sanity_test",
+        once: true,
+        conditions: {
+          attributes: { sanity: { lt: 30 } }
+        },
+        targetNodeId: "madness"
+      },
+      {
+        id: "backdoor_keyword_test",
+        once: true,
+        conditions: {
+          keyword: "暗号"
+        },
+        targetNodeId: "secret_door"
+      }
+    ],
+    storyNodes: {
+      madness: {
+        text: "疯狂发作！",
+        effects: { player: { sanity: -10 } }
+      },
+      secret_door: {
+        text: "暗门开启！",
+        effects: null
+      }
+    }
+  };
+
+  const gameState = {
+    playerAttributes: { sanity: 25 },
+    triggeredEvents: [],
+    history: []
+  };
+
+  const res1 = checkAndApplyTriggers(gameState, story, "进行普通探索");
+  assert.ok(res1);
+  assert.strictEqual(res1.triggerId, "low_sanity_test");
+  assert.strictEqual(gameState.currentNodeId, "madness");
+  assert.strictEqual(gameState.playerAttributes.sanity, 15);
+  assert.deepStrictEqual(gameState.triggeredEvents, ["low_sanity_test"]);
+
+  const res2 = checkAndApplyTriggers(gameState, story, "进行普通探索");
+  assert.strictEqual(res2, null);
+
+  const res3 = checkAndApplyTriggers(gameState, story, "我说出暗号");
+  assert.ok(res3);
+  assert.strictEqual(res3.triggerId, "backdoor_keyword_test");
+  assert.strictEqual(gameState.currentNodeId, "secret_door");
+  assert.deepStrictEqual(gameState.triggeredEvents, ["low_sanity_test", "backdoor_keyword_test"]);
 });

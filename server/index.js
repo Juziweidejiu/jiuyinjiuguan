@@ -110,6 +110,11 @@ app.post('/api/game/init', (req, res) => {
       currentNodeId: 'start',
       playerAttributes,
       npcs,
+      triggeredEvents: [],
+      currentTime: story.startNode.currentTime || "第1天 开始",
+      currentLocation: story.startNode.currentLocation || "诊所前大厅",
+      questStatus: story.startNode.questStatus || "探索世界",
+      activeNpcs: story.startNode.activeNpcs || [],
       history: [
         { role: 'system', content: story.startNode.text }
       ]
@@ -153,17 +158,24 @@ app.post('/api/game/choice', async (req, res) => {
     });
     currentGameState.history.push({ role: 'system', content: node.text });
 
-    const staticChoices = Array.isArray(node.choices) ? node.choices : [];
+    const triggered = checkAndApplyTriggers(currentGameState, story, choiceText);
+    const activeNode = triggered ? triggered.targetNode : node;
+    const staticChoices = Array.isArray(activeNode.choices) ? activeNode.choices : [];
 
     // If API Key is configured, automatically trigger Director deduction to chain AI narrative onto static node
     if (apiKey) {
       let parsed = null;
       const maxRetries = 3;
 
+      let promptInput = choiceText ? `（剧本分支发展：主角做出了抉择《${choiceText}》，触发剧情这一幕）` : `（剧本跳转到节点：${nextNodeId}）`;
+      if (triggered) {
+        promptInput = `（世界事件触发：触发了《${triggered.triggerId}》事件线并跳转至剧情《${triggered.targetNode.text}》）`;
+      }
+
       for (let attempt = 1; attempt <= maxRetries; attempt++) {
         try {
           const rawOutput = await fetchLLMDirector({
-            playerInput: choiceText ? `（剧本分支发展：主角做出了抉择《${choiceText}》，触发剧情这一幕）` : `（剧本跳转到节点：${nextNodeId}）`,
+            playerInput: promptInput,
             gameState: currentGameState,
             story,
             apiKey,
@@ -214,13 +226,13 @@ app.post('/api/game/choice', async (req, res) => {
 
         return res.json({
           gameState: currentGameState,
-          nodeText: node.text,
+          nodeText: activeNode.text,
           choices: mixedChoices
         });
       }
     }
 
-    res.json({ gameState: currentGameState, nodeText: node.text, choices: staticChoices });
+    res.json({ gameState: currentGameState, nodeText: activeNode.text, choices: staticChoices });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -317,6 +329,97 @@ export const applyAttributeChanges = (currentGameState, story, attributeChanges)
       updatePlayerAttr(target, updates);
     }
   });
+};
+
+// Check for all world triggers (location, time, keyword, attributes) and apply transitions
+export const checkAndApplyTriggers = (currentGameState, story, playerInput) => {
+  const triggers = story.triggers || [];
+  if (triggers.length === 0) return null;
+
+  if (!Array.isArray(currentGameState.triggeredEvents)) {
+    currentGameState.triggeredEvents = [];
+  }
+
+  const storyNodes = story.storyNodes || {};
+
+  for (const trigger of triggers) {
+    if (trigger.once && currentGameState.triggeredEvents.includes(trigger.id)) {
+      continue;
+    }
+
+    const cond = trigger.conditions || {};
+    let allSatisfied = true;
+
+    // 1. Location Condition Check
+    if (cond.location) {
+      const curLoc = currentGameState.currentLocation || '';
+      if (curLoc !== cond.location && !curLoc.includes(cond.location)) {
+        allSatisfied = false;
+      }
+    }
+
+    // 2. Time Condition Check
+    if (cond.time && allSatisfied) {
+      const curTime = currentGameState.currentTime || '';
+      if (curTime !== cond.time && !curTime.includes(cond.time)) {
+        allSatisfied = false;
+      }
+    }
+
+    // 3. Keyword Condition Check
+    if (cond.keyword && allSatisfied) {
+      const inputVal = (playerInput || '').toLowerCase();
+      const targetKw = cond.keyword.toLowerCase();
+      if (!inputVal.includes(targetKw)) {
+        allSatisfied = false;
+      }
+    }
+
+    // 4. Attributes Condition Check
+    if (cond.attributes && allSatisfied) {
+      const playerAttrs = currentGameState.playerAttributes || {};
+      for (const [attrKey, rules] of Object.entries(cond.attributes)) {
+        const val = playerAttrs[attrKey] !== undefined ? playerAttrs[attrKey] : 0;
+
+        if (typeof rules === 'object' && rules !== null) {
+          if (rules.gt !== undefined && !(val > rules.gt)) allSatisfied = false;
+          if (rules.lt !== undefined && !(val < rules.lt)) allSatisfied = false;
+          if (rules.gte !== undefined && !(val >= rules.gte)) allSatisfied = false;
+          if (rules.lte !== undefined && !(val <= rules.lte)) allSatisfied = false;
+          if (rules.eq !== undefined && !(val === rules.eq)) allSatisfied = false;
+        } else {
+          if (val !== rules) allSatisfied = false;
+        }
+      }
+    }
+
+    if (allSatisfied) {
+      const targetNodeId = trigger.targetNodeId;
+      const targetNode = storyNodes[targetNodeId];
+
+      if (targetNode) {
+        currentGameState.currentNodeId = targetNodeId;
+        currentGameState.history.push({
+          role: 'system',
+          content: `🎬 [世界事件触发: ${trigger.id}] ${targetNode.text}`
+        });
+
+        if (targetNode.effects) {
+          applyAttributeChanges(currentGameState, story, targetNode.effects);
+        }
+
+        currentGameState.triggeredEvents.push(trigger.id);
+
+        return {
+          triggerId: trigger.id,
+          targetNodeId,
+          targetNode
+        };
+      }
+    }
+  }
+
+  return null;
 };
 
 const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl, modelName }) => {
@@ -702,8 +805,14 @@ app.post('/api/game/action', async (req, res) => {
         if (Array.isArray(trackerState.activeNpcs)) currentGameState.activeNpcs = trackerState.activeNpcs;
       }
 
+      const triggered = checkAndApplyTriggers(currentGameState, story, inputStr);
+
       const rawChoices = Array.isArray(parsed.nextSuggestedChoices) ? parsed.nextSuggestedChoices : [];
-      const choices = rawChoices.map(c => typeof c === 'string' ? { text: c } : c);
+      let choices = rawChoices.map(c => typeof c === 'string' ? { text: c } : c);
+      if (triggered && triggered.targetNode) {
+        const triggerChoices = Array.isArray(triggered.targetNode.choices) ? triggered.targetNode.choices : [];
+        choices = [...triggerChoices, ...choices];
+      }
 
       return res.json({
         gameState: currentGameState,

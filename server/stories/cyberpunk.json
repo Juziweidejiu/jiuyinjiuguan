@@ -24,6 +24,26 @@
       {"text": "警惕地推开芯片", "nextNodeId": "reject"}
     ]
   },
+  "triggers": [
+    {
+      "id": "low_sanity_event",
+      "once": true,
+      "conditions": {
+        "attributes": {
+          "sanity": { "lt": 30 }
+        }
+      },
+      "targetNodeId": "hallucination"
+    },
+    {
+      "id": "backdoor_event",
+      "once": true,
+      "conditions": {
+        "keyword": "后巷"
+      },
+      "targetNodeId": "backdoor_ambush"
+    }
+  ],
   "storyNodes": {
     "accept": {
       "text": "芯片载入的瞬间，过载警报响起。老K咧嘴笑了：'很好，荒坂派了莉莉丝来追回它，我们得快跑！'",
@@ -36,6 +56,24 @@
       "effects": {
         "player": {"sanity": -5}
       }
+    },
+    "hallucination": {
+      "text": "你的视野里突然亮起一排霓虹故障码，空气中似乎回荡着刺耳的机械低语。这是由于理智值过低（低于92）导致的义体幻觉发作！",
+      "effects": {
+        "player": {"sanity": -5}
+      },
+      "choices": [
+        {"text": "强打精神抵御幻象", "nextNodeId": "accept"}
+      ]
+    },
+    "backdoor_ambush": {
+      "text": "当你提及或踏入后巷的瞬间，几个打扮粗暴的帮派分子围了上来：‘就是他身上带着那个货，做掉他！’你遭遇了突袭！",
+      "effects": {
+        "player": {"implants": 10}
+      },
+      "choices": [
+        {"text": "寻找掩体交火", "nextNodeId": "accept"}
+      ]
     }
   }
 }

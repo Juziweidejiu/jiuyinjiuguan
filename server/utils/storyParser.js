@@ -4,11 +4,12 @@ const parseYamlFrontmatter = (yamlText) => {
     title: '',
     description: '',
     globalAttributes: [],
-    npcTemplates: []
+    npcTemplates: [],
+    triggers: []
   };
 
   const lines = yamlText.split('\n');
-  let currentSection = null; // 'attributes' | 'npcs'
+  let currentSection = null; // 'attributes' | 'npcs' | 'triggers'
   let currentItem = null;
 
   for (const line of lines) {
@@ -28,6 +29,9 @@ const parseYamlFrontmatter = (yamlText) => {
     } else if (line.startsWith('npcs:')) {
       currentSection = 'npcs';
       currentItem = null;
+    } else if (line.startsWith('triggers:')) {
+      currentSection = 'triggers';
+      currentItem = null;
     } else if (line.startsWith('  -') || line.startsWith('    -') || trimmed.startsWith('-')) {
       if (currentSection === 'attributes') {
         currentItem = { key: '', name: '', default: 0, min: 0, max: 100 };
@@ -42,6 +46,14 @@ const parseYamlFrontmatter = (yamlText) => {
           }
         };
         config.npcTemplates.push(currentItem);
+      } else if (currentSection === 'triggers') {
+        currentItem = {
+          id: '',
+          once: false,
+          conditions: { attributes: {} },
+          targetNodeId: ''
+        };
+        config.triggers.push(currentItem);
       }
     }
 
@@ -62,6 +74,25 @@ const parseYamlFrontmatter = (yamlText) => {
         else if (key === 'description') currentItem.description = val;
         else if (key === 'favorability') {
           currentItem.attributes.favorability.default = Number(val) || 50;
+        }
+      } else if (currentSection === 'triggers') {
+        if (key === 'id') currentItem.id = val;
+        else if (key === 'once') currentItem.once = (val === 'true');
+        else if (key === 'targetNodeId') currentItem.targetNodeId = val;
+        else if (key === 'location') currentItem.conditions.location = val;
+        else if (key === 'time') currentItem.conditions.time = val;
+        else if (key === 'keyword') currentItem.conditions.keyword = val;
+        else if (key.startsWith('attr_')) {
+          const subparts = key.split('_');
+          if (subparts.length >= 3) {
+            const attrName = subparts[1];
+            const op = subparts[2];
+            currentItem.conditions.attributes[attrName] = currentItem.conditions.attributes[attrName] || {};
+            currentItem.conditions.attributes[attrName][op] = Number(val);
+          } else if (subparts.length === 2) {
+            const attrName = subparts[1];
+            currentItem.conditions.attributes[attrName] = Number(val);
+          }
         }
       }
     }

@@ -40,6 +40,13 @@ npcs:
     name: "清虚道长"
     description: "领路师父"
     favorability: 40
+triggers:
+  - id: "low_qi_hallucination"
+    once: true
+    attr_qi_lt: 20
+    location: "幻境"
+    keyword: "迷雾"
+    targetNodeId: "hallucination_node"
 ---
 ## start
 这是第一幕。
@@ -59,6 +66,16 @@ npcs:
   assert.strictEqual(parsed.globalAttributes[0].default, 10);
   assert.strictEqual(parsed.npcTemplates[0].id, "master");
   assert.strictEqual(parsed.npcTemplates[0].attributes.favorability.default, 40);
+  
+  // Triggers assertion
+  assert.strictEqual(parsed.triggers.length, 1);
+  assert.strictEqual(parsed.triggers[0].id, "low_qi_hallucination");
+  assert.strictEqual(parsed.triggers[0].once, true);
+  assert.strictEqual(parsed.triggers[0].conditions.location, "幻境");
+  assert.strictEqual(parsed.triggers[0].conditions.keyword, "迷雾");
+  assert.strictEqual(parsed.triggers[0].conditions.attributes.qi.lt, 20);
+  assert.strictEqual(parsed.triggers[0].targetNodeId, "hallucination_node");
+
   assert.strictEqual(parsed.startNode.text, "这是第一幕。");
   assert.deepStrictEqual(parsed.startNode.effects, { player: { qi: 10 } });
   assert.strictEqual(parsed.startNode.choices[0].text, "进入大殿");
