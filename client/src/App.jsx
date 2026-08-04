@@ -153,6 +153,12 @@ function App() {
       const data = await res.json();
       setGameState(data.gameState);
       setCurrentChoices(data.choices || []);
+      if (data.gameState) {
+        localStorage.setItem(`trpg_save_${data.gameState.storyId}`, JSON.stringify({
+          gameState: data.gameState,
+          currentChoices: data.choices || []
+        }));
+      }
     } catch (err) {
       console.error('Choice error:', err);
       setErrorMsg(err.message || '选择处理失败');
@@ -204,12 +210,21 @@ function App() {
       setActionInput('');
 
       // Update choices from response
+      let nextChoices = [];
       if (data.choices && data.choices.length > 0) {
-        setCurrentChoices(data.choices);
+        nextChoices = data.choices;
       } else if (data.nextSuggestedChoices && data.nextSuggestedChoices.length > 0) {
-        setCurrentChoices(data.nextSuggestedChoices.map(c => (typeof c === 'string' ? { text: c } : c)));
+        nextChoices = data.nextSuggestedChoices.map(c => (typeof c === 'string' ? { text: c } : c));
       } else {
-        setCurrentChoices([]);
+        nextChoices = [];
+      }
+      setCurrentChoices(nextChoices);
+
+      if (updatedGameState) {
+        localStorage.setItem(`trpg_save_${updatedGameState.storyId}`, JSON.stringify({
+          gameState: updatedGameState,
+          currentChoices: nextChoices
+        }));
       }
     } catch (err) {
       console.error('Action error:', err);
@@ -266,6 +281,38 @@ function App() {
     }
   };
 
+  const saveGameProgress = () => {
+    if (!gameState) return;
+    const savePayload = {
+      gameState,
+      currentChoices
+    };
+    localStorage.setItem(`trpg_save_${gameState.storyId}`, JSON.stringify(savePayload));
+    alert(`💾 剧本《${activeStoryTitle}》的手动存档已保存成功！下次点击切换剧本时，可选择恢复进度。`);
+  };
+
+  const loadGameProgress = (storyId) => {
+    const raw = localStorage.getItem(`trpg_save_${storyId}`);
+    if (!raw) return;
+    try {
+      const { gameState: savedState, currentChoices: savedChoices } = JSON.parse(raw);
+      setGameState(savedState);
+      setCurrentChoices(savedChoices);
+      const targetStory = availableStories.find(s => s.id === storyId);
+      setActiveStoryTitle(targetStory ? targetStory.title : '未知剧本');
+      
+      if (targetStory && targetStory.globalAttributes) {
+        setGlobalAttributes(targetStory.globalAttributes);
+      }
+      
+      setIsStoryModalOpen(false);
+      setImportError('');
+      setImportSuccess(false);
+    } catch (err) {
+      alert('读取存档失败：数据已损坏！');
+    }
+  };
+
   const renderBubbleHeader = (role) => {
     if (role === 'player') return '👤 你的行动';
     if (role === 'director') return '🎭 导演演义';
@@ -293,6 +340,16 @@ function App() {
           )}
         </div>
         <div className="top-navbar-right">
+          {gameState && (
+            <button
+              type="button"
+              className="hud-button"
+              onClick={saveGameProgress}
+              style={{ borderColor: 'var(--hud-orange)', color: '#ffedd5', background: 'rgba(249, 115, 22, 0.12)' }}
+            >
+              💾 存档 (Save)
+            </button>
+          )}
           <button
             type="button"
             className="hud-button hud-button-blue"
@@ -606,14 +663,27 @@ function App() {
                     {isSubmitting ? '编译中...' : '🚀 编译并导入'}
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    className="hud-button hud-button-primary"
-                    disabled={!selectedStoryId || isSubmitting}
-                    onClick={() => selectedStoryId && initGame(selectedStoryId)}
-                  >
-                    {isSubmitting ? '加载中...' : '🚀 开始该剧本'}
-                  </button>
+                  <>
+                    {selectedStoryId && localStorage.getItem(`trpg_save_${selectedStoryId}`) && (
+                      <button
+                        type="button"
+                        className="hud-button"
+                        style={{ borderColor: 'var(--hud-orange)', color: '#ffedd5', background: 'rgba(249, 115, 22, 0.12)', marginRight: 'auto' }}
+                        disabled={isSubmitting}
+                        onClick={() => loadGameProgress(selectedStoryId)}
+                      >
+                        ⏳ 恢复上次进度 (Load)
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="hud-button hud-button-primary"
+                      disabled={!selectedStoryId || isSubmitting}
+                      onClick={() => selectedStoryId && initGame(selectedStoryId)}
+                    >
+                      {isSubmitting ? '加载中...' : '🚀 全新开局'}
+                    </button>
+                  </>
                 )}
               </div>
             </div>
