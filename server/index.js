@@ -54,18 +54,31 @@ app.get('/api/stories', (req, res) => {
   }
 });
 
-// API: Import a story from Markdown text
+// API: Import a story from Markdown text or JSON text
 app.post('/api/stories/import', (req, res) => {
   try {
-    const { storyId, markdown } = req.body;
+    const { storyId, content } = req.body;
+    const scriptText = content || req.body.markdown;
+
     if (!storyId || !/^[a-zA-Z0-9_-]+$/.test(storyId)) {
       return res.status(400).json({ error: '剧本ID不合法，必须由英文字母、数字和下划线组成！' });
     }
-    if (!markdown || typeof markdown !== 'string') {
-      return res.status(400).json({ error: '请提供剧本的 Markdown 文本内容！' });
+    if (!scriptText || typeof scriptText !== 'string') {
+      return res.status(400).json({ error: '请提供剧本的 JSON 或 Markdown 文本内容！' });
     }
 
-    const parsedStory = parseMarkdownStory(markdown);
+    let parsedStory;
+    const trimmed = scriptText.trim();
+    if (trimmed.startsWith('{')) {
+      try {
+        parsedStory = JSON.parse(trimmed);
+      } catch (err) {
+        return res.status(400).json({ error: 'JSON 格式解析错误：' + err.message });
+      }
+    } else {
+      parsedStory = parseMarkdownStory(scriptText);
+    }
+
     parsedStory.id = storyId;
 
     // Securely write parsed JSON story back to server/stories/

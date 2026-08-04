@@ -3,45 +3,58 @@ import SettingsModal from './components/SettingsModal';
 import StatusPanel from './components/StatusPanel';
 import { getStoredLLMConfig } from './utils/storage';
 
-const DEFAULT_MD_TEMPLATE = `---
-title: "修真大劫"
-description: "天道崩塌，魔劫降临，你作为宗门弟子需要作出生死选择。"
-attributes:
-  - key: "qi"
-    name: "气血"
-    default: 100
-    min: 0
-    max: 100
-  - key: "mana"
-    name: "内力"
-    default: 50
-    min: 0
-    max: 100
-npcs:
-  - id: "master"
-    name: "清虚仙子"
-    description: "容颜冷若冰霜的年轻师尊，对你寄予厚望。"
-    favorability: 20
----
-## start
-天空中裂开一道血红色的缝隙，无数魔物蜂拥而至。师尊清虚仙子飞剑横空，回首对你疾呼：“徒儿，魔劫已至，速去藏经阁带走神功，或是随我一同御敌？！”
-
-- [前往藏经阁](--> library)
-- [与师尊并肩作战](--> fight)
-
-## library
-你孤身跑进藏经阁，四周静悄悄的，只听见魔物的嘶吼逐渐逼近。你感觉心潮澎湃，决定速战速决。
-- qi: -10
-- [翻找秘籍](--> find_scroll)
-- [反悔折返](--> start)
-
-## fight
-你御起飞剑冲上云霄！清虚仙子吃了一惊，清冷的面庞上闪过一丝动容：“胡闹！不过...有胆量！”
-- mana: -15
-+ npcs: master: favorability: 15
-这注定是一场血战...
-- [掩护师尊撤退](--> escape)
-`;
+const DEFAULT_JSON_TEMPLATE = `{
+  "title": "修真大劫",
+  "description": "天道崩塌，魔劫降临，你作为宗门弟子需要作出生死选择。",
+  "globalAttributes": [
+    {"key": "qi", "name": "气血", "default": 100, "min": 0, "max": 100},
+    {"key": "mana", "name": "内力", "default": 50, "min": 0, "max": 100}
+  ],
+  "npcTemplates": [
+    {
+      "id": "master",
+      "name": "清虚仙子",
+      "description": "容颜冷若冰霜的年轻师尊，对你寄予厚望。",
+      "attributes": {
+        "favorability": {"name": "好感度", "default": 20, "min": 0, "max": 100}
+      }
+    }
+  ],
+  "startNode": {
+    "text": "天空中裂开一道血红色的缝隙，无数魔物蜂拥而至。师尊清虚仙子飞剑横空，回首对你疾呼：“徒儿，魔劫已至，速去藏经阁带走神功，或是随我一同御敌？！”",
+    "choices": [
+      {"text": "前往藏经阁", "nextNodeId": "library"},
+      {"text": "与师尊并肩作战", "nextNodeId": "fight"}
+    ]
+  },
+  "triggers": [
+    {
+      "id": "low_mana_alert",
+      "once": true,
+      "conditions": {
+        "attributes": {
+          "mana": { "<": 10 }
+        }
+      },
+      "prompt": "主角内功见底，面色惨白，身体剧烈摇晃。请GM在推导中描写主角这一脱力惨状，并扣减其10点气血。"
+    }
+  ],
+  "storyNodes": {
+    "library": {
+      "text": "你孤身跑进藏经阁，四周静悄悄的，只听见魔物的嘶吼逐渐逼近。你感觉心潮澎湃，决定速战速决。",
+      "effects": {
+        "player": {"qi": -10}
+      }
+    },
+    "fight": {
+      "text": "你御起飞剑冲上云霄！清虚仙子吃了一惊，清冷的面庞上闪过一丝动容：“胡闹！不过...有胆量！”",
+      "effects": {
+        "player": {"mana": -15},
+        "npc-master": {"favorability": 15}
+      }
+    }
+  }
+}`;
 
 function App() {
   // Modal states
@@ -268,7 +281,7 @@ function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           storyId: importId.trim(),
-          markdown: importMd
+          content: importMd
         })
       });
       const data = await res.json();
@@ -531,9 +544,9 @@ function App() {
                 <div className="story-detail-panel">
                   {selectedStoryId === '__import__' ? (
                     <div className="story-preview-container" style={{ width: '100%' }}>
-                      <h4 className="preview-section-title" style={{ color: 'var(--hud-blue)' }}>➕ 导入新剧本 (Markdown)</h4>
+                      <h4 className="preview-section-title" style={{ color: 'var(--hud-blue)' }}>➕ 导入新剧本 (JSON)</h4>
                       <p className="preview-desc">
-                        粘贴一份符合规范的 Markdown 剧本配置，系统将自动编译并加载为新的可切换剧本。
+                        粘贴一份符合规范的 JSON (或 Markdown) 剧本配置，系统将自动编译并加载为新的可切换剧本。
                       </p>
 
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '0.5rem' }}>
@@ -552,11 +565,11 @@ function App() {
 
                         <div className="form-group" style={{ margin: 0, display: 'flex', flexDirection: 'column', flex: 1 }}>
                           <label className="hud-label" htmlFor="import-story-md" style={{ fontSize: '0.8rem', display: 'flex', justifyContent: 'space-between' }}>
-                            <span>Markdown 剧情文本</span>
+                            <span>剧本配置文本 (JSON / Markdown)</span>
                             <button
                               type="button"
                               onClick={() => {
-                                setImportMd(DEFAULT_MD_TEMPLATE);
+                                setImportMd(DEFAULT_JSON_TEMPLATE);
                                 setImportError('');
                               }}
                               style={{ background: 'none', border: 'none', color: 'var(--hud-blue)', cursor: 'pointer', padding: 0, fontSize: '0.75rem', textDecoration: 'underline' }}
@@ -568,7 +581,7 @@ function App() {
                             id="import-story-md"
                             className="hud-input"
                             rows={12}
-                            placeholder="请在这里编写或粘贴 Markdown 剧本..."
+                            placeholder="请在这里编写或粘贴 JSON 或 Markdown 剧本配置..."
                             value={importMd}
                             onChange={(e) => setImportMd(e.target.value)}
                             style={{
