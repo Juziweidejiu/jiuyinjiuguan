@@ -139,6 +139,8 @@ function App() {
     if (isSubmitting || !gameState) return;
     setIsSubmitting(true);
     setErrorMsg('');
+    const currentConfig = (llmConfig.apiKey && llmConfig.apiKey.trim()) ? llmConfig : getStoredLLMConfig();
+
     try {
       const res = await fetch('/api/game/choice', {
         method: 'POST',
@@ -146,7 +148,11 @@ function App() {
         body: JSON.stringify({
           gameState,
           nextNodeId: choice.nextNodeId,
-          choiceText: choice.text
+          choiceText: choice.text,
+          apiKey: currentConfig.apiKey || null,
+          baseUrl: currentConfig.baseUrl || null,
+          modelName: currentConfig.modelName || null,
+          trackerConfig: currentConfig.trackerConfig || null
         })
       });
       if (!res.ok) throw new Error('无法执行选择');

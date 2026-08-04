@@ -127,9 +127,9 @@ app.post('/api/game/init', (req, res) => {
 });
 
 // API: Make predefined choice
-app.post('/api/game/choice', (req, res) => {
+app.post('/api/game/choice', async (req, res) => {
   try {
-    const { gameState, nextNodeId, choiceText } = req.body;
+    const { gameState, nextNodeId, choiceText, apiKey, baseUrl, modelName, trackerConfig } = req.body;
     if (!gameState || !gameState.storyId) return res.status(400).json({ error: 'Game state not provided or invalid' });
 
     const story = loadStoryFile(gameState.storyId);
@@ -153,8 +153,74 @@ app.post('/api/game/choice', (req, res) => {
     });
     currentGameState.history.push({ role: 'system', content: node.text });
 
-    const choices = Array.isArray(node.choices) ? node.choices : [];
-    res.json({ gameState: currentGameState, nodeText: node.text, choices });
+    const staticChoices = Array.isArray(node.choices) ? node.choices : [];
+
+    // If API Key is configured, automatically trigger Director deduction to chain AI narrative onto static node
+    if (apiKey) {
+      let parsed = null;
+      const maxRetries = 3;
+
+      for (let attempt = 1; attempt <= maxRetries; attempt++) {
+        try {
+          const rawOutput = await fetchLLMDirector({
+            playerInput: choiceText ? `（剧本分支发展：主角做出了抉择《${choiceText}》，触发剧情这一幕）` : `（剧本跳转到节点：${nextNodeId}）`,
+            gameState: currentGameState,
+            story,
+            apiKey,
+            baseUrl,
+            modelName
+          });
+          parsed = extractJson(rawOutput);
+          if (parsed) break;
+        } catch (err) {
+          console.error(`--- Choice LLM Fetch Failed on Attempt ${attempt} ---`, err);
+        }
+      }
+
+      if (parsed && typeof parsed.storyText === 'string' && parsed.storyText.trim().length > 0) {
+        applyAttributeChanges(currentGameState, story, parsed.attributeChanges);
+
+        if (parsed.newNpc && typeof parsed.newNpc === 'object' && parsed.newNpc.id && parsed.newNpc.name) {
+          const { id, name, description, status } = parsed.newNpc;
+          currentGameState.npcs[id] = {
+            name,
+            description: description || '',
+            status: status || {}
+          };
+        }
+
+        currentGameState.history.push({ role: 'director', content: parsed.storyText });
+
+        // Synchronize state tracker
+        const trackerState = await fetchWorldStateTracker({
+          playerInput: choiceText || nextNodeId,
+          storyText: parsed.storyText,
+          currentGameState,
+          trackerConfig,
+          mainConfig: { apiKey, baseUrl, modelName }
+        });
+        if (trackerState) {
+          if (trackerState.currentTime) currentGameState.currentTime = trackerState.currentTime;
+          if (trackerState.currentLocation) currentGameState.currentLocation = trackerState.currentLocation;
+          if (trackerState.questStatus) currentGameState.questStatus = trackerState.questStatus;
+          if (Array.isArray(trackerState.activeNpcs)) currentGameState.activeNpcs = trackerState.activeNpcs;
+        }
+
+        const rawChoices = Array.isArray(parsed.nextSuggestedChoices) ? parsed.nextSuggestedChoices : [];
+        const dynamicChoices = rawChoices.map(c => typeof c === 'string' ? { text: c } : c);
+
+        // Merge static nodes and dynamic AI choices together
+        const mixedChoices = [...staticChoices, ...dynamicChoices];
+
+        return res.json({
+          gameState: currentGameState,
+          nodeText: node.text,
+          choices: mixedChoices
+        });
+      }
+    }
+
+    res.json({ gameState: currentGameState, nodeText: node.text, choices: staticChoices });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
