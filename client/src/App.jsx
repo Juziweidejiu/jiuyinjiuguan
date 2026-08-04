@@ -3,6 +3,46 @@ import SettingsModal from './components/SettingsModal';
 import StatusPanel from './components/StatusPanel';
 import { getStoredLLMConfig } from './utils/storage';
 
+const DEFAULT_MD_TEMPLATE = `---
+title: "修真大劫"
+description: "天道崩塌，魔劫降临，你作为宗门弟子需要作出生死选择。"
+attributes:
+  - key: "qi"
+    name: "气血"
+    default: 100
+    min: 0
+    max: 100
+  - key: "mana"
+    name: "内力"
+    default: 50
+    min: 0
+    max: 100
+npcs:
+  - id: "master"
+    name: "清虚仙子"
+    description: "容颜冷若冰霜的年轻师尊，对你寄予厚望。"
+    favorability: 20
+---
+## start
+天空中裂开一道血红色的缝隙，无数魔物蜂拥而至。师尊清虚仙子飞剑横空，回首对你疾呼：“徒儿，魔劫已至，速去藏经阁带走神功，或是随我一同御敌？！”
+
+- [前往藏经阁](--> library)
+- [与师尊并肩作战](--> fight)
+
+## library
+你孤身跑进藏经阁，四周静悄悄的，只听见魔物的嘶吼逐渐逼近。你感觉心潮澎湃，决定速战速决。
+- qi: -10
+- [翻找秘籍](--> find_scroll)
+- [反悔折返](--> start)
+
+## fight
+你御起飞剑冲上云霄！清虚仙子吃了一惊，清冷的面庞上闪过一丝动容：“胡闹！不过...有胆量！”
+- mana: -15
++ npcs: master: favorability: 15
+这注定是一场血战...
+- [掩护师尊撤退](--> escape)
+`;
+
 function App() {
   // Modal states
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -23,6 +63,12 @@ function App() {
   const [actionInput, setActionInput] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Import story states
+  const [importId, setImportId] = useState('');
+  const [importMd, setImportMd] = useState('');
+  const [importError, setImportError] = useState('');
+  const [importSuccess, setImportSuccess] = useState(false);
 
   // Ref for auto-scrolling
   const messagesEndRef = useRef(null);
@@ -180,6 +226,44 @@ function App() {
 
   const handleSaveSettings = (newConfig) => {
     setLlmConfig(newConfig);
+  };
+
+  const handleImportStory = async () => {
+    if (!importId.trim()) {
+      setImportError('请输入合法的剧本 ID！');
+      return;
+    }
+    if (!importMd.trim()) {
+      setImportError('剧本内容不能为空！');
+      return;
+    }
+    setImportError('');
+    setImportSuccess(false);
+    setIsSubmitting(true);
+    try {
+      const res = await fetch('/api/stories/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          storyId: importId.trim(),
+          markdown: importMd
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || '编译失败');
+      }
+      setImportSuccess(true);
+      setImportId('');
+      setImportMd('');
+      await fetchStories();
+      setSelectedStoryId(importId.trim());
+    } catch (err) {
+      console.error('Import error:', err);
+      setImportError(err.message || '编译导入失败，请检查语法');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const renderBubbleHeader = (role) => {
@@ -357,11 +441,94 @@ function App() {
                       </div>
                     </div>
                   ))}
+                  <div
+                    className={`story-select-card ${selectedStoryId === '__import__' ? 'active' : ''}`}
+                    onClick={() => {
+                      setSelectedStoryId('__import__');
+                      setImportError('');
+                      setImportSuccess(false);
+                    }}
+                    style={{ borderColor: 'var(--hud-blue)', borderStyle: 'dashed', background: 'rgba(14, 165, 233, 0.02)' }}
+                  >
+                    <div className="story-select-title" style={{ color: 'var(--hud-blue)' }}>
+                      ➕ 导入新故事剧本
+                    </div>
+                    <div className="story-select-desc">
+                      通过编写 Markdown 文本一键生成/导入游戏。
+                    </div>
+                  </div>
                 </div>
 
                 {/* Right side: details preview */}
                 <div className="story-detail-panel">
-                  {selectedStory ? (
+                  {selectedStoryId === '__import__' ? (
+                    <div className="story-preview-container" style={{ width: '100%' }}>
+                      <h4 className="preview-section-title" style={{ color: 'var(--hud-blue)' }}>➕ 导入新剧本 (Markdown)</h4>
+                      <p className="preview-desc">
+                        粘贴一份符合规范的 Markdown 剧本配置，系统将自动编译并加载为新的可切换剧本。
+                      </p>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '0.5rem' }}>
+                        <div className="form-group" style={{ margin: 0 }}>
+                          <label className="hud-label" htmlFor="import-story-id" style={{ fontSize: '0.8rem' }}>剧本 ID (英文字母/数字/下划线)</label>
+                          <input
+                            id="import-story-id"
+                            type="text"
+                            className="hud-input"
+                            placeholder="e.g. wuxia_journey, darkness_palace"
+                            value={importId}
+                            onChange={(e) => setImportId(e.target.value.replace(/[^a-zA-Z0-9_-]/g, ''))}
+                            style={{ padding: '0.5rem 0.75rem', fontSize: '0.85rem' }}
+                          />
+                        </div>
+
+                        <div className="form-group" style={{ margin: 0, display: 'flex', flexDirection: 'column', flex: 1 }}>
+                          <label className="hud-label" htmlFor="import-story-md" style={{ fontSize: '0.8rem', display: 'flex', justifyContent: 'space-between' }}>
+                            <span>Markdown 剧情文本</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setImportMd(DEFAULT_MD_TEMPLATE);
+                                setImportError('');
+                              }}
+                              style={{ background: 'none', border: 'none', color: 'var(--hud-blue)', cursor: 'pointer', padding: 0, fontSize: '0.75rem', textDecoration: 'underline' }}
+                            >
+                              载入模版示例
+                            </button>
+                          </label>
+                          <textarea
+                            id="import-story-md"
+                            className="hud-input"
+                            rows={12}
+                            placeholder="请在这里编写或粘贴 Markdown 剧本..."
+                            value={importMd}
+                            onChange={(e) => setImportMd(e.target.value)}
+                            style={{
+                              fontFamily: 'var(--font-mono)',
+                              fontSize: '0.78rem',
+                              lineHeight: '1.4',
+                              resize: 'vertical',
+                              background: '#070a0f',
+                              borderColor: '#1e293b',
+                              padding: '0.75rem'
+                            }}
+                          />
+                        </div>
+
+                        {importError && (
+                          <div style={{ color: 'var(--hud-red)', fontSize: '0.8rem', marginTop: '0.25rem' }}>
+                            ✕ 导入失败: {importError}
+                          </div>
+                        )}
+
+                        {importSuccess && (
+                          <div style={{ color: 'var(--hud-green)', fontSize: '0.85rem', marginTop: '0.25rem', fontWeight: '500' }}>
+                            ✓ 剧本编译并导入成功！已添加到您的剧本库中。
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ) : selectedStory ? (
                     <div className="story-preview-container">
                       <h4 className="preview-section-title">📖 剧本：{selectedStory.title}</h4>
                       <p className="preview-desc">{selectedStory.description}</p>
@@ -429,14 +596,25 @@ function App() {
                 >
                   关闭
                 </button>
-                <button
-                  type="button"
-                  className="hud-button hud-button-primary"
-                  disabled={!selectedStoryId || isSubmitting}
-                  onClick={() => selectedStoryId && initGame(selectedStoryId)}
-                >
-                  {isSubmitting ? '加载中...' : '🚀 开始该剧本'}
-                </button>
+                {selectedStoryId === '__import__' ? (
+                  <button
+                    type="button"
+                    className="hud-button hud-button-blue"
+                    disabled={isSubmitting || !importId.trim() || !importMd.trim()}
+                    onClick={handleImportStory}
+                  >
+                    {isSubmitting ? '编译中...' : '🚀 编译并导入'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="hud-button hud-button-primary"
+                    disabled={!selectedStoryId || isSubmitting}
+                    onClick={() => selectedStoryId && initGame(selectedStoryId)}
+                  >
+                    {isSubmitting ? '加载中...' : '🚀 开始该剧本'}
+                  </button>
+                )}
               </div>
             </div>
           </div>
