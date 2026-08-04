@@ -33,7 +33,14 @@ app.get('/api/stories', (req, res) => {
         try {
           const data = JSON.parse(fs.readFileSync(path.join(STORIES_DIR, file), 'utf-8'));
           if (data && data.id && data.title && data.description) {
-            list.push({ id: data.id, title: data.title, description: data.description });
+            list.push({
+              id: data.id,
+              title: data.title,
+              description: data.description,
+              globalAttributes: data.globalAttributes || [],
+              npcTemplates: data.npcTemplates || [],
+              startNode: data.startNode || null
+            });
           }
         } catch {
           // Skip corrupted or invalid JSON files
@@ -127,15 +134,39 @@ app.post('/api/game/choice', (req, res) => {
   }
 });
 
-// Helper to extract JSON block defensively from LLM response (supporting raw JSON and markdown codeblock format)
 export const extractJson = (text) => {
   if (!text || typeof text !== 'string') return null;
-  const match = text.match(/\{[\s\S]*\}/);
+
+  // 1. Scrub thinking tags aggressively (including unclosed <think> blocks)
+  let cleaned = text.replace(/<think>[\s\S]*?<\/think>/g, '');
+  cleaned = cleaned.replace(/<think>[\s\S]*/g, '');
+  cleaned = cleaned.trim();
+
+  const match = cleaned.match(/\{[\s\S]*\}/);
   if (!match) return null;
+
+  const jsonStr = match[0];
   try {
-    return JSON.parse(match[0]);
+    return JSON.parse(jsonStr);
   } catch (err) {
-    return null;
+    // 2. Fallback fix: try to patch missing trailing braces due to mid-token truncation
+    let fixedStr = jsonStr;
+    const openBraces = (fixedStr.match(/\{/g) || []).length;
+    const closeBraces = (fixedStr.match(/\}/g) || []).length;
+    if (openBraces > closeBraces) {
+      fixedStr += '}'.repeat(openBraces - closeBraces);
+    }
+    try {
+      return JSON.parse(fixedStr);
+    } catch (innerErr) {
+      // 3. Fallback fix: strip non-printable ASCII control characters
+      try {
+        const sanitized = jsonStr.replace(/[\u0000-\u0019]+/g, "").trim();
+        return JSON.parse(sanitized);
+      } catch (e) {
+        return null;
+      }
+    }
   }
 };
 
@@ -259,6 +290,25 @@ const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl
   }
   
   const endpoint = `${cleanBaseUrl}/chat/completions`;
+  const modelLower = (modelName || 'deepseek/deepseek-r1:free').toLowerCase();
+  const isReasoning = modelLower.includes('r1') || modelLower.includes('thinking') || modelLower.includes('o1') || modelLower.includes('o3');
+
+  const requestParams = {
+    model: modelName || 'deepseek/deepseek-r1:free',
+    messages: [
+      { role: 'system', content: systemPrompt },
+      ...historyMessages,
+      { role: 'user', content: playerInput }
+    ]
+  };
+
+  if (isReasoning) {
+    // Omit response_format for reasoning models and use temperature 1 to avoid endpoint rejection
+    requestParams.temperature = 1;
+  } else {
+    requestParams.temperature = 0.7;
+    requestParams.response_format = { type: "json_object" };
+  }
 
   const response = await fetch(endpoint, {
     method: 'POST',
@@ -268,15 +318,7 @@ const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl
       'HTTP-Referer': 'https://github.com/google/trpg-frame',
       'X-Title': 'L-TRPG Engine'
     },
-    body: JSON.stringify({
-      model: modelName || 'google/gemini-2.5-flash',
-      messages: [
-        { role: 'system', content: systemPrompt },
-        ...historyMessages,
-        { role: 'user', content: playerInput }
-      ],
-      temperature: 0.7
-    })
+    body: JSON.stringify(requestParams)
   });
 
   if (!response.ok) {

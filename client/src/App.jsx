@@ -17,6 +17,7 @@ function App() {
   const [globalAttributes, setGlobalAttributes] = useState([]);
   const [gameState, setGameState] = useState(null);
   const [currentChoices, setCurrentChoices] = useState([]);
+  const [selectedStoryId, setSelectedStoryId] = useState(null);
 
   // Form & Action states
   const [actionInput, setActionInput] = useState('');
@@ -213,6 +214,7 @@ function App() {
             className="hud-button hud-button-blue"
             onClick={() => {
               fetchStories();
+              setSelectedStoryId(gameState?.storyId || null);
               setIsStoryModalOpen(true);
             }}
           >
@@ -323,49 +325,123 @@ function App() {
       </div>
 
       {/* Story Switcher Modal */}
-      {isStoryModalOpen && (
-        <div className="modal-overlay">
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3>📂 选择故事剧本</h3>
-              <button
-                type="button"
-                className="modal-close"
-                onClick={() => setIsStoryModalOpen(false)}
-              >
-                ✕
-              </button>
-            </div>
-            <div className="modal-body">
-              <div className="story-select-grid">
-                {availableStories.map((story) => (
-                  <div
-                    key={story.id}
-                    className={`story-select-card ${gameState?.storyId === story.id ? 'active' : ''}`}
-                    onClick={() => initGame(story.id)}
-                  >
-                    <div className="story-select-title">
-                      📖 {story.title}
+      {isStoryModalOpen && (() => {
+        const selectedStory = availableStories.find(s => s.id === selectedStoryId) || availableStories[0];
+        return (
+          <div className="modal-overlay">
+            <div className="modal-content modal-content-large" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-header">
+                <h3>📂 选择故事剧本</h3>
+                <button
+                  type="button"
+                  className="modal-close"
+                  onClick={() => setIsStoryModalOpen(false)}
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="modal-body modal-body-split">
+                {/* Left side: list of stories */}
+                <div className="story-list-panel">
+                  {availableStories.map((story) => (
+                    <div
+                      key={story.id}
+                      className={`story-select-card ${selectedStoryId === story.id ? 'active' : ''}`}
+                      onClick={() => setSelectedStoryId(story.id)}
+                    >
+                      <div className="story-select-title">
+                        📖 {story.title}
+                      </div>
+                      <div className="story-select-desc">
+                        {story.description}
+                      </div>
                     </div>
-                    <div className="story-select-desc">
-                      {story.description}
+                  ))}
+                </div>
+
+                {/* Right side: details preview */}
+                <div className="story-detail-panel">
+                  {selectedStory ? (
+                    <div className="story-preview-container">
+                      <h4 className="preview-section-title">📖 剧本：{selectedStory.title}</h4>
+                      <p className="preview-desc">{selectedStory.description}</p>
+                      
+                      <div className="preview-grid">
+                        {/* Global Attributes */}
+                        <div className="preview-item">
+                          <span className="preview-label">👤 主角属性定义:</span>
+                          <div className="preview-tags">
+                            {selectedStory.globalAttributes?.map(attr => (
+                              <span key={attr.key} className="preview-tag-badge">
+                                {attr.name} ({attr.min}-{attr.max})
+                              </span>
+                            )) || '无'}
+                          </div>
+                        </div>
+
+                        {/* NPCs */}
+                        <div className="preview-item">
+                          <span className="preview-label">🎭 预设 NPC 阵容:</span>
+                          <div className="preview-tags">
+                            {selectedStory.npcTemplates?.map(npc => (
+                              <span key={npc.id} className="preview-tag-badge npc-tag">
+                                👤 {npc.name}
+                              </span>
+                            )) || '无'}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Start Node Preview (What story triggers) */}
+                      {selectedStory.startNode && (
+                        <div className="preview-start-node">
+                          <span className="preview-label">🎬 开局第一幕剧情:</span>
+                          <div className="preview-node-text text-bubble bubble-system">
+                            {selectedStory.startNode.text}
+                          </div>
+                          {selectedStory.startNode.choices && selectedStory.startNode.choices.length > 0 && (
+                            <div className="preview-choices">
+                              <span className="preview-label">👉 初始可触发分支:</span>
+                              <div className="preview-choices-list">
+                                {selectedStory.startNode.choices.map((choice, i) => (
+                                  <button key={i} className="hud-button preview-choice-btn" disabled>
+                                    {choice.text}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  ) : (
+                    <div className="story-preview-empty">
+                      请选择左侧的故事剧本以预览详细信息。
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="hud-button"
+                  onClick={() => setIsStoryModalOpen(false)}
+                >
+                  关闭
+                </button>
+                <button
+                  type="button"
+                  className="hud-button hud-button-primary"
+                  disabled={!selectedStoryId || isSubmitting}
+                  onClick={() => selectedStoryId && initGame(selectedStoryId)}
+                >
+                  {isSubmitting ? '加载中...' : '🚀 开始该剧本'}
+                </button>
               </div>
             </div>
-            <div className="modal-footer">
-              <button
-                type="button"
-                className="hud-button"
-                onClick={() => setIsStoryModalOpen(false)}
-              >
-                关闭
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Settings Modal */}
       <SettingsModal
