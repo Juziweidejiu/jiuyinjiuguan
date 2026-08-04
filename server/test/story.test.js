@@ -3,6 +3,7 @@ import assert from 'node:assert';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { parseMarkdownStory } from '../utils/storyParser.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -22,4 +23,46 @@ test('Verify script files exist and parse correctly', (t) => {
     assert.ok(parsed.startNode, 'Start node should exist');
     assert.ok(parsed.storyNodes, 'Story nodes should exist');
   });
+});
+
+test('parseMarkdownStory compiles Markdown script into compliant JSON', () => {
+  const md = `---
+title: "修仙路"
+description: "凡人修仙之旅"
+attributes:
+  - key: "qi"
+    name: "真气"
+    default: 10
+    min: 0
+    max: 100
+npcs:
+  - id: "master"
+    name: "清虚道长"
+    description: "领路师父"
+    favorability: 40
+---
+## start
+这是第一幕。
++ qi: 10
+- [进入大殿](--> temple)
+- [下山历练](--> mountain)
+
+## temple
+大殿空无一人。
+- [折返](--> start)
+`;
+
+  const parsed = parseMarkdownStory(md);
+  assert.strictEqual(parsed.title, "修仙路");
+  assert.strictEqual(parsed.description, "凡人修仙之旅");
+  assert.strictEqual(parsed.globalAttributes[0].key, "qi");
+  assert.strictEqual(parsed.globalAttributes[0].default, 10);
+  assert.strictEqual(parsed.npcTemplates[0].id, "master");
+  assert.strictEqual(parsed.npcTemplates[0].attributes.favorability.default, 40);
+  assert.strictEqual(parsed.startNode.text, "这是第一幕。");
+  assert.deepStrictEqual(parsed.startNode.effects, { player: { qi: 10 } });
+  assert.strictEqual(parsed.startNode.choices[0].text, "进入大殿");
+  assert.strictEqual(parsed.startNode.choices[0].nextNodeId, "temple");
+  assert.strictEqual(parsed.storyNodes.temple.text, "大殿空无一人。");
+  assert.strictEqual(parsed.storyNodes.temple.choices[0].nextNodeId, "start");
 });
