@@ -526,3 +526,35 @@ test('checkAndCollectActiveTriggers supports all symbol operators: >, <, >=, <=,
   assert.match(res, /mp小于等于10触发/);
   assert.match(res, /level等于5触发/);
 });
+
+test('checkAndCollectActiveTriggers supports contains (keyword) check for both array and string', () => {
+  const story = {
+    globalAttributes: [],
+    triggers: [
+      {
+        id: "contains_string_test",
+        conditions: { contains: "荒坂" },
+        prompt: "提及荒坂触发。"
+      },
+      {
+        id: "contains_array_test",
+        conditions: { contains: ["后巷", "死胡同", "胡同"] },
+        prompt: "提及后巷相关区域触发。"
+      }
+    ]
+  };
+
+  const gameState = {
+    playerAttributes: {},
+    triggeredEvents: [],
+    history: []
+  };
+
+  // Test string match
+  const res1 = checkAndCollectActiveTriggers(gameState, story, "荒坂公司的追兵来了");
+  assert.match(res1, /提及荒坂触发/);
+
+  // Test array match
+  const res2 = checkAndCollectActiveTriggers(gameState, story, "我躲进了旁边的死胡同里");
+  assert.match(res2, /提及后巷相关区域触发/);
+});

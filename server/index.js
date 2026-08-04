@@ -361,12 +361,20 @@ export const checkAndCollectActiveTriggers = (currentGameState, story, playerInp
       }
     }
 
-    // 3. Keyword Condition Check
-    if (cond.keyword && allSatisfied) {
+    // 3. Keyword / Contains Condition Check (supports both string and array of strings)
+    const rawKeyword = cond.contains !== undefined ? cond.contains : cond.keyword;
+    if (rawKeyword && allSatisfied) {
       const inputVal = (playerInput || '').toLowerCase();
-      const targetKw = cond.keyword.toLowerCase();
-      if (!inputVal.includes(targetKw)) {
-        allSatisfied = false;
+      if (Array.isArray(rawKeyword)) {
+        const matched = rawKeyword.some(kw => inputVal.includes((kw || '').toLowerCase()));
+        if (!matched) {
+          allSatisfied = false;
+        }
+      } else {
+        const targetKw = String(rawKeyword).toLowerCase();
+        if (!inputVal.includes(targetKw)) {
+          allSatisfied = false;
+        }
       }
     }
 
