@@ -3,6 +3,7 @@ import cors from 'cors';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { parseMarkdownStory } from './utils/storyParser.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -48,6 +49,30 @@ app.get('/api/stories', (req, res) => {
       }
     }
     res.json(list);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// API: Import a story from Markdown text
+app.post('/api/stories/import', (req, res) => {
+  try {
+    const { storyId, markdown } = req.body;
+    if (!storyId || !/^[a-zA-Z0-9_-]+$/.test(storyId)) {
+      return res.status(400).json({ error: '剧本ID不合法，必须由英文字母、数字和下划线组成！' });
+    }
+    if (!markdown || typeof markdown !== 'string') {
+      return res.status(400).json({ error: '请提供剧本的 Markdown 文本内容！' });
+    }
+
+    const parsedStory = parseMarkdownStory(markdown);
+    parsedStory.id = storyId;
+
+    // Securely write parsed JSON story back to server/stories/
+    const targetPath = path.join(STORIES_DIR, `${storyId}.json`);
+    fs.writeFileSync(targetPath, JSON.stringify(parsedStory, null, 2), 'utf-8');
+
+    res.json({ success: true, storyId, title: parsedStory.title });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

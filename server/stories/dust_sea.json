@@ -1,0 +1,98 @@
+{
+  "title": "尘埃之海",
+  "description": "狂沙卷过废土，电磁风暴撕裂天空。你作为一个拾荒者，在废弃的核反应堆边缘作出了抉择。",
+  "globalAttributes": [
+    {
+      "key": "radiation",
+      "name": "辐射度",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "key": "credits",
+      "name": "信用点",
+      "default": 150,
+      "min": 0,
+      "max": 9999
+    }
+  ],
+  "npcTemplates": [
+    {
+      "id": "merchant",
+      "name": "独眼巴克",
+      "description": "废车场的机械义肢商人，贪婪但知道很多废土秘密。",
+      "attributes": {
+        "favorability": {
+          "name": "好感度",
+          "default": 30,
+          "min": 0,
+          "max": 100
+        }
+      }
+    }
+  ],
+  "storyNodes": {
+    "start": {
+      "text": "狂风卷着刺鼻的黄沙，核废墟的废铁在风中哀鸣。独眼巴克用那只蓝色的电子眼盯着你，敲了敲身后的动力装甲残骸：“嘿，拾荒的小子！反应堆深处传出了求救信号。你是想跟我平分里面的核心，还是拿了我的信用点，装作什么都不知道？”",
+      "choices": [
+        {
+          "text": "深入反应堆调查",
+          "nextNodeId": "reactor"
+        },
+        {
+          "text": "拿钱走人",
+          "nextNodeId": "take_money"
+        }
+      ],
+      "effects": null
+    },
+    "reactor": {
+      "text": "你顶着越来越刺耳的辐射警报器冲进了混凝土废墟。废气熏得你睁不开眼，警报器上的辐射指示红光大盛！",
+      "choices": [
+        {
+          "text": "寻找控制终端",
+          "nextNodeId": "terminal"
+        },
+        {
+          "text": "感到不适，立刻折返",
+          "nextNodeId": "start"
+        }
+      ],
+      "effects": {
+        "player": {
+          "radiation": -15
+        }
+      }
+    },
+    "take_money": {
+      "text": "巴克冷笑了一声，从怀里摸出一小袋叮当作响的废土铜币丢在地上。你捡起来，但巴克对你的胆小感到十分鄙视。\n- npcs: merchant: favorability: -15\n你拿着钱，看着风沙中的废墟渐行渐远...",
+      "choices": [
+        {
+          "text": "反悔折返",
+          "nextNodeId": "start"
+        }
+      ],
+      "effects": {
+        "player": {
+          "credits": -50
+        }
+      }
+    }
+  },
+  "startNode": {
+    "text": "狂风卷着刺鼻的黄沙，核废墟的废铁在风中哀鸣。独眼巴克用那只蓝色的电子眼盯着你，敲了敲身后的动力装甲残骸：“嘿，拾荒的小子！反应堆深处传出了求救信号。你是想跟我平分里面的核心，还是拿了我的信用点，装作什么都不知道？”",
+    "choices": [
+      {
+        "text": "深入反应堆调查",
+        "nextNodeId": "reactor"
+      },
+      {
+        "text": "拿钱走人",
+        "nextNodeId": "take_money"
+      }
+    ],
+    "effects": null
+  },
+  "id": "dust_sea"
+}
