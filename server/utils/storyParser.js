@@ -82,6 +82,7 @@ const parseYamlFrontmatter = (yamlText) => {
         else if (key === 'location') currentItem.conditions.location = val;
         else if (key === 'time') currentItem.conditions.time = val;
         else if (key === 'keyword') currentItem.conditions.keyword = val;
+        else if (key === 'prompt') currentItem.prompt = val;
         else if (key.startsWith('attr_')) {
           const subparts = key.split('_');
           if (subparts.length >= 3) {

@@ -158,29 +158,24 @@ app.post('/api/game/choice', async (req, res) => {
     });
     currentGameState.history.push({ role: 'system', content: node.text });
 
-    const triggered = checkAndApplyTriggers(currentGameState, story, choiceText);
-    const activeNode = triggered ? triggered.targetNode : node;
-    const staticChoices = Array.isArray(activeNode.choices) ? activeNode.choices : [];
+    const activeTriggersText = checkAndCollectActiveTriggers(currentGameState, story, choiceText);
+    const staticChoices = Array.isArray(node.choices) ? node.choices : [];
 
     // If API Key is configured, automatically trigger Director deduction to chain AI narrative onto static node
     if (apiKey) {
       let parsed = null;
       const maxRetries = 3;
 
-      let promptInput = choiceText ? `（剧本分支发展：主角做出了抉择《${choiceText}》，触发剧情这一幕）` : `（剧本跳转到节点：${nextNodeId}）`;
-      if (triggered) {
-        promptInput = `（世界事件触发：触发了《${triggered.triggerId}》事件线并跳转至剧情《${triggered.targetNode.text}》）`;
-      }
-
       for (let attempt = 1; attempt <= maxRetries; attempt++) {
         try {
           const rawOutput = await fetchLLMDirector({
-            playerInput: promptInput,
+            playerInput: choiceText ? `（剧本分支发展：主角做出了抉择《${choiceText}》，触发剧情这一幕）` : `（剧本跳转到节点：${nextNodeId}）`,
             gameState: currentGameState,
             story,
             apiKey,
             baseUrl,
-            modelName
+            modelName,
+            activeTriggersText
           });
           parsed = extractJson(rawOutput);
           if (parsed) break;
@@ -226,13 +221,13 @@ app.post('/api/game/choice', async (req, res) => {
 
         return res.json({
           gameState: currentGameState,
-          nodeText: activeNode.text,
+          nodeText: node.text,
           choices: mixedChoices
         });
       }
     }
 
-    res.json({ gameState: currentGameState, nodeText: activeNode.text, choices: staticChoices });
+    res.json({ gameState: currentGameState, nodeText: node.text, choices: staticChoices });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -331,16 +326,16 @@ export const applyAttributeChanges = (currentGameState, story, attributeChanges)
   });
 };
 
-// Check for all world triggers (location, time, keyword, attributes) and apply transitions
-export const checkAndApplyTriggers = (currentGameState, story, playerInput) => {
+// Check for all active triggers (location, time, keyword, attributes) and collect prompts for LLM context
+export const checkAndCollectActiveTriggers = (currentGameState, story, playerInput) => {
   const triggers = story.triggers || [];
-  if (triggers.length === 0) return null;
+  if (triggers.length === 0) return '';
 
   if (!Array.isArray(currentGameState.triggeredEvents)) {
     currentGameState.triggeredEvents = [];
   }
 
-  const storyNodes = story.storyNodes || {};
+  const activePrompts = [];
 
   for (const trigger of triggers) {
     if (trigger.once && currentGameState.triggeredEvents.includes(trigger.id)) {
@@ -394,35 +389,22 @@ export const checkAndApplyTriggers = (currentGameState, story, playerInput) => {
     }
 
     if (allSatisfied) {
-      const targetNodeId = trigger.targetNodeId;
-      const targetNode = storyNodes[targetNodeId];
-
-      if (targetNode) {
-        currentGameState.currentNodeId = targetNodeId;
-        currentGameState.history.push({
-          role: 'system',
-          content: `🎬 [世界事件触发: ${trigger.id}] ${targetNode.text}`
-        });
-
-        if (targetNode.effects) {
-          applyAttributeChanges(currentGameState, story, targetNode.effects);
-        }
-
-        currentGameState.triggeredEvents.push(trigger.id);
-
-        return {
-          triggerId: trigger.id,
-          targetNodeId,
-          targetNode
-        };
+      currentGameState.triggeredEvents.push(trigger.id);
+      if (trigger.prompt) {
+        activePrompts.push(`- [事件: ${trigger.id}] ${trigger.prompt}`);
       }
     }
   }
 
-  return null;
+  if (activePrompts.length > 0) {
+    return `\n【⚠️ 世界突发事件/环境设定已激活。请务必在本次推演中将其非常自然、逻辑合理地融入到剧情发展中，并在 attributeChanges 里体现对应属性扣减与角色状态影响，在新选项中增加后续行为】：\n${activePrompts.join('\n')}\n`;
+  }
+
+  return '';
 };
 
-const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl, modelName }) => {
+const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl, modelName, activeTriggersText }) => {
+  const triggersNotice = activeTriggersText || '';
   const systemPrompt = `你是一个文字RPG游戏的AI游戏主持人（Game Master，简称 GM）。
 故事标题：${story.title}
 故事背景描述：${story.description}
@@ -430,7 +412,7 @@ const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl
 
 当前玩家属性：${JSON.stringify(gameState.playerAttributes)}
 当前NPC列表及状态：${JSON.stringify(gameState.npcs)}
-
+${triggersNotice}
 请扮演游戏 GM，根据当前故事背景、玩家属性、NPC状态、历史记录以及玩家最新的输入，推动故事剧情发展。
 要求：
 1. 生成接下来的故事叙述 (storyText)。
@@ -742,6 +724,8 @@ app.post('/api/game/action', async (req, res) => {
     // Run progressive summary rollup if history grows too long
     await compressHistory(currentGameState, apiKey, baseUrl, modelName);
 
+    const activeTriggersText = checkAndCollectActiveTriggers(currentGameState, story, inputStr);
+
     let parsed = null;
     let fallbackReason = '';
     const maxRetries = 3;
@@ -756,7 +740,8 @@ app.post('/api/game/action', async (req, res) => {
             story,
             apiKey,
             baseUrl,
-            modelName
+            modelName,
+            activeTriggersText
           });
           parsed = extractJson(rawOutput);
           if (parsed) {
@@ -805,14 +790,8 @@ app.post('/api/game/action', async (req, res) => {
         if (Array.isArray(trackerState.activeNpcs)) currentGameState.activeNpcs = trackerState.activeNpcs;
       }
 
-      const triggered = checkAndApplyTriggers(currentGameState, story, inputStr);
-
       const rawChoices = Array.isArray(parsed.nextSuggestedChoices) ? parsed.nextSuggestedChoices : [];
-      let choices = rawChoices.map(c => typeof c === 'string' ? { text: c } : c);
-      if (triggered && triggered.targetNode) {
-        const triggerChoices = Array.isArray(triggered.targetNode.choices) ? triggered.targetNode.choices : [];
-        choices = [...triggerChoices, ...choices];
-      }
+      const choices = rawChoices.map(c => typeof c === 'string' ? { text: c } : c);
 
       return res.json({
         gameState: currentGameState,

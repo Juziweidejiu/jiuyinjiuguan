@@ -46,7 +46,7 @@ triggers:
     attr_qi_lt: 20
     location: "幻境"
     keyword: "迷雾"
-    targetNodeId: "hallucination_node"
+    prompt: "触发幻觉"
 ---
 ## start
 这是第一幕。
@@ -74,7 +74,7 @@ triggers:
   assert.strictEqual(parsed.triggers[0].conditions.location, "幻境");
   assert.strictEqual(parsed.triggers[0].conditions.keyword, "迷雾");
   assert.strictEqual(parsed.triggers[0].conditions.attributes.qi.lt, 20);
-  assert.strictEqual(parsed.triggers[0].targetNodeId, "hallucination_node");
+  assert.strictEqual(parsed.triggers[0].prompt, "触发幻觉");
 
   assert.strictEqual(parsed.startNode.text, "这是第一幕。");
   assert.deepStrictEqual(parsed.startNode.effects, { player: { qi: 10 } });

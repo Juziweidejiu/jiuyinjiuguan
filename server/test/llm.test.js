@@ -1,6 +1,6 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert';
-import app, { extractJson, applyAttributeChanges, compressHistory, checkAndApplyTriggers } from '../index.js';
+import app, { extractJson, applyAttributeChanges, compressHistory, checkAndCollectActiveTriggers } from '../index.js';
 
 let server;
 let baseUrl;
@@ -447,7 +447,7 @@ test('compressHistory triggers progressive summary rollup when history is long',
   }
 });
 
-test('checkAndApplyTriggers transitions game states upon satisfying conditions', () => {
+test('checkAndCollectActiveTriggers aggregates active prompts upon satisfying conditions', () => {
   const story = {
     globalAttributes: [
       { key: "sanity", name: "理智", min: 0, max: 100 }
@@ -459,7 +459,7 @@ test('checkAndApplyTriggers transitions game states upon satisfying conditions',
         conditions: {
           attributes: { sanity: { lt: 30 } }
         },
-        targetNodeId: "madness"
+        prompt: "你开始有些疯狂。"
       },
       {
         id: "backdoor_keyword_test",
@@ -467,19 +467,9 @@ test('checkAndApplyTriggers transitions game states upon satisfying conditions',
         conditions: {
           keyword: "暗号"
         },
-        targetNodeId: "secret_door"
+        prompt: "你发现了一扇暗门。"
       }
-    ],
-    storyNodes: {
-      madness: {
-        text: "疯狂发作！",
-        effects: { player: { sanity: -10 } }
-      },
-      secret_door: {
-        text: "暗门开启！",
-        effects: null
-      }
-    }
+    ]
   };
 
   const gameState = {
@@ -488,19 +478,17 @@ test('checkAndApplyTriggers transitions game states upon satisfying conditions',
     history: []
   };
 
-  const res1 = checkAndApplyTriggers(gameState, story, "进行普通探索");
-  assert.ok(res1);
-  assert.strictEqual(res1.triggerId, "low_sanity_test");
-  assert.strictEqual(gameState.currentNodeId, "madness");
-  assert.strictEqual(gameState.playerAttributes.sanity, 15);
+  // Test 1: attributes trigger match
+  const res1 = checkAndCollectActiveTriggers(gameState, story, "进行普通探索");
+  assert.match(res1, /你开始有些疯狂/);
   assert.deepStrictEqual(gameState.triggeredEvents, ["low_sanity_test"]);
 
-  const res2 = checkAndApplyTriggers(gameState, story, "进行普通探索");
-  assert.strictEqual(res2, null);
+  // Test 2: triggers with once: true shouldn't trigger again
+  const res2 = checkAndCollectActiveTriggers(gameState, story, "进行普通探索");
+  assert.strictEqual(res2, '');
 
-  const res3 = checkAndApplyTriggers(gameState, story, "我说出暗号");
-  assert.ok(res3);
-  assert.strictEqual(res3.triggerId, "backdoor_keyword_test");
-  assert.strictEqual(gameState.currentNodeId, "secret_door");
+  // Test 3: keyword trigger match
+  const res3 = checkAndCollectActiveTriggers(gameState, story, "我说出暗号");
+  assert.match(res3, /你发现了一扇暗门/);
   assert.deepStrictEqual(gameState.triggeredEvents, ["low_sanity_test", "backdoor_keyword_test"]);
 });

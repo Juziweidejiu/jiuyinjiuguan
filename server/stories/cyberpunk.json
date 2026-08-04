@@ -33,7 +33,7 @@
           "sanity": { "lt": 30 }
         }
       },
-      "targetNodeId": "hallucination"
+      "prompt": "主角的视野里突然亮起一排霓虹故障码，空气中回荡着刺耳的机械低语。这是由于理智值过低导致的义体幻觉发作，请你以此为背景自然推演并描述这段幻觉经历，同时扣减其5点理智度。"
     },
     {
       "id": "backdoor_event",
@@ -41,7 +41,7 @@
       "conditions": {
         "keyword": "后巷"
       },
-      "targetNodeId": "backdoor_ambush"
+      "prompt": "几个打扮粗暴的帮派分子在阴暗后巷里突然围了上来，厉声高喝并动手。请你自然推演并描写这场突袭，并增加主角10点义体负荷。"
     }
   ],
   "storyNodes": {
@@ -56,24 +56,6 @@
       "effects": {
         "player": {"sanity": -5}
       }
-    },
-    "hallucination": {
-      "text": "你的视野里突然亮起一排霓虹故障码，空气中似乎回荡着刺耳的机械低语。这是由于理智值过低（低于92）导致的义体幻觉发作！",
-      "effects": {
-        "player": {"sanity": -5}
-      },
-      "choices": [
-        {"text": "强打精神抵御幻象", "nextNodeId": "accept"}
-      ]
-    },
-    "backdoor_ambush": {
-      "text": "当你提及或踏入后巷的瞬间，几个打扮粗暴的帮派分子围了上来：‘就是他身上带着那个货，做掉他！’你遭遇了突袭！",
-      "effects": {
-        "player": {"implants": 10}
-      },
-      "choices": [
-        {"text": "寻找掩体交火", "nextNodeId": "accept"}
-      ]
     }
   }
 }
