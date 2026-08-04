@@ -310,6 +310,8 @@ app.post('/api/game/action', async (req, res) => {
     const inputStr = playerInput || '';
 
     let parsed = null;
+    let fallbackReason = '';
+
     if (apiKey) {
       try {
         const rawOutput = await fetchLLMDirector({
@@ -321,10 +323,16 @@ app.post('/api/game/action', async (req, res) => {
           modelName
         });
         parsed = extractJson(rawOutput);
+        if (!parsed) {
+          fallbackReason = '大模型未按规范返回JSON格式';
+        }
       } catch (err) {
         console.error('LLM Fetch Error Detail:', err);
+        fallbackReason = err.message || String(err);
         parsed = null;
       }
+    } else {
+      fallbackReason = '未配置 API Key';
     }
 
     if (parsed && typeof parsed.storyText === 'string' && parsed.storyText.trim().length > 0) {
@@ -356,7 +364,9 @@ app.post('/api/game/action', async (req, res) => {
     }
 
     // Fallback block if network fails, apiKey missing, or JSON is invalid
-    const FALLBACK_TEXT = "（你的这一步行动没有得到清晰的后续反馈，但世界依然在前行。周围的人似乎都警惕起来。）";
+    const isTest = process.env.NODE_ENV === 'test';
+    const reasonSuffix = (fallbackReason && !isTest) ? ` [调试详情: ${fallbackReason}]` : '';
+    const FALLBACK_TEXT = `（你的这一步行动没有得到清晰的后续反馈${reasonSuffix}，但世界依然在前行。周围的人似乎都警惕起来。）`;
     currentGameState.history.push({ role: 'player', content: inputStr });
     currentGameState.history.push({ role: 'system', content: FALLBACK_TEXT });
 
