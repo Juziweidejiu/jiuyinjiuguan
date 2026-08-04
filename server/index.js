@@ -525,7 +525,7 @@ app.post('/api/game/action', async (req, res) => {
       }
 
       currentGameState.history.push({ role: 'player', content: inputStr });
-      currentGameState.history.push({ role: 'system', content: parsed.storyText });
+      currentGameState.history.push({ role: 'director', content: parsed.storyText });
 
       const rawChoices = Array.isArray(parsed.nextSuggestedChoices) ? parsed.nextSuggestedChoices : [];
       const choices = rawChoices.map(c => typeof c === 'string' ? { text: c } : c);
@@ -545,7 +545,7 @@ app.post('/api/game/action', async (req, res) => {
     const reasonSuffix = (fallbackReason && !isTest) ? ` [调试详情: ${fallbackReason}]` : '';
     const FALLBACK_TEXT = `（你的这一步行动没有得到清晰的后续反馈${reasonSuffix}，但世界依然在前行。周围的人似乎都警惕起来。）`;
     currentGameState.history.push({ role: 'player', content: inputStr });
-    currentGameState.history.push({ role: 'system', content: FALLBACK_TEXT });
+    currentGameState.history.push({ role: 'director', content: FALLBACK_TEXT });
 
     const safeChoices = [
       { text: "观察四周环境" },
