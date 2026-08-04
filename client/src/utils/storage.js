@@ -7,8 +7,8 @@ export const getStoredLLMConfig = () => {
       const parsed = JSON.parse(raw);
       return {
         apiKey: parsed.apiKey || '',
-        baseUrl: parsed.baseUrl || '',
-        modelName: parsed.modelName || '',
+        baseUrl: parsed.baseUrl || 'https://openrouter.ai/api/v1',
+        modelName: parsed.modelName || 'google/gemini-2.5-flash',
       };
     }
   } catch (err) {
@@ -16,8 +16,8 @@ export const getStoredLLMConfig = () => {
   }
   return {
     apiKey: '',
-    baseUrl: 'https://api.openai.com/v1',
-    modelName: 'gpt-4o',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    modelName: 'google/gemini-2.5-flash',
   };
 };
 

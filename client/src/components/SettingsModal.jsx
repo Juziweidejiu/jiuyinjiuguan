@@ -94,7 +94,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                 id="llm-base-url"
                 type="text"
                 className="hud-input"
-                placeholder="e.g. https://api.openai.com/v1"
+                placeholder="e.g. https://openrouter.ai/api/v1"
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
               />
@@ -106,7 +106,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                 id="llm-model-name"
                 type="text"
                 className="hud-input"
-                placeholder="e.g. gpt-4o, deepseek-chat, qwen-max"
+                placeholder="e.g. google/gemini-2.5-flash, deepseek/deepseek-chat"
                 value={modelName}
                 onChange={(e) => setModelName(e.target.value)}
               />

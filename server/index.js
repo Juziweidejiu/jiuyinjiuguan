@@ -244,20 +244,32 @@ const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl
     return { role, content: item.content };
   });
 
-  let cleanBaseUrl = (baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  let cleanBaseUrl = (baseUrl || 'https://openrouter.ai/api/v1').trim().replace(/\/+$/, '');
+  
+  // Strip trailing chat/completions if present
   if (cleanBaseUrl.endsWith('/chat/completions')) {
     cleanBaseUrl = cleanBaseUrl.slice(0, -'/chat/completions'.length).replace(/\/+$/, '');
   }
+  
+  // Canonical OpenRouter domains expansion
+  if (cleanBaseUrl === 'https://openrouter.ai' || cleanBaseUrl === 'http://openrouter.ai') {
+    cleanBaseUrl = 'https://openrouter.ai/api/v1';
+  } else if (cleanBaseUrl === 'https://openrouter.ai/api' || cleanBaseUrl === 'http://openrouter.ai/api') {
+    cleanBaseUrl = 'https://openrouter.ai/api/v1';
+  }
+  
   const endpoint = `${cleanBaseUrl}/chat/completions`;
 
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`
+      'Authorization': `Bearer ${apiKey}`,
+      'HTTP-Referer': 'https://github.com/google/trpg-frame',
+      'X-Title': 'L-TRPG Engine'
     },
     body: JSON.stringify({
-      model: modelName || 'gpt-4o',
+      model: modelName || 'google/gemini-2.5-flash',
       messages: [
         { role: 'system', content: systemPrompt },
         ...historyMessages,
