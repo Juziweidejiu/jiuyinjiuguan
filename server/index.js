@@ -244,7 +244,10 @@ const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl
     return { role, content: item.content };
   });
 
-  const cleanBaseUrl = (baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  let cleanBaseUrl = (baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  if (cleanBaseUrl.endsWith('/chat/completions')) {
+    cleanBaseUrl = cleanBaseUrl.slice(0, -'/chat/completions'.length).replace(/\/+$/, '');
+  }
   const endpoint = `${cleanBaseUrl}/chat/completions`;
 
   const response = await fetch(endpoint, {
@@ -301,6 +304,7 @@ app.post('/api/game/action', async (req, res) => {
         });
         parsed = extractJson(rawOutput);
       } catch (err) {
+        console.error('LLM Fetch Error Detail:', err);
         parsed = null;
       }
     }
