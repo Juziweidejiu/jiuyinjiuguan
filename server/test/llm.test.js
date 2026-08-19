@@ -1,6 +1,6 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert';
-import app, { extractJson, applyAttributeChanges, compressHistory, checkAndCollectActiveTriggers } from '../index.js';
+import app, { extractJson, applyAttributeChanges, compressHistory, checkAndCollectActiveTriggers, evaluateActiveTriggers } from '../index.js';
 
 let server;
 let baseUrl;
@@ -558,3 +558,65 @@ test('checkAndCollectActiveTriggers supports contains (keyword) check for both a
   const res2 = checkAndCollectActiveTriggers(gameState, story, "我躲进了旁边的死胡同里");
   assert.match(res2, /提及后巷相关区域触发/);
 });
+
+test('evaluateActiveTriggers returns matchedTriggers and records triggers in game action history', async () => {
+  const customStory = {
+    id: "test_trigger_logging_story",
+    title: "触发器测试",
+    description: "测试故事",
+    globalAttributes: [{ key: "sanity", name: "理智", default: 100, min: 0, max: 100 }],
+    startNode: {
+      text: "你站在小巷口。",
+      currentTime: "白天",
+      currentLocation: "不夜城",
+      questStatus: "探索",
+      choices: [{ text: "走向后巷深处" }]
+    },
+    triggers: [
+      {
+        id: "alley_ambush",
+        name: "后巷伏击",
+        once: true,
+        conditions: {
+          contains: ["后巷", "小巷"]
+        },
+        prompt: "突然有伏兵出现！"
+      }
+    ]
+  };
+
+  const gameState = {
+    storyId: "cyberpunk",
+    playerAttributes: { sanity: 100 },
+    triggeredEvents: [],
+    history: []
+  };
+
+  const { activePromptsText, matchedTriggers } = evaluateActiveTriggers(gameState, customStory, "我快步走向后巷");
+  assert.strictEqual(matchedTriggers.length, 1);
+  assert.strictEqual(matchedTriggers[0].id, "alley_ambush");
+  assert.strictEqual(matchedTriggers[0].name, "后巷伏击");
+  assert.match(activePromptsText, /后巷伏击/);
+  assert.deepStrictEqual(gameState.triggeredEvents, ["alley_ambush"]);
+
+  // Test action API records role: trigger in history
+  const res = await fetch(`${baseUrl}/api/game/action`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      gameState: {
+        storyId: "cyberpunk",
+        playerAttributes: { sanity: 10 }, // Triggers cyberpunk low sanity event
+        triggeredEvents: [],
+        history: []
+      },
+      playerInput: "我感到一阵头晕"
+    })
+  });
+  const data = await res.json();
+  assert.strictEqual(res.status, 200);
+  const triggerLogs = data.gameState.history.filter(h => h.role === 'trigger');
+  assert.ok(triggerLogs.length >= 1, "Should have recorded trigger event in history");
+  assert.match(triggerLogs[0].content, /已被激活/);
+});
+

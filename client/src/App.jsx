@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import SettingsModal from './components/SettingsModal';
 import StatusPanel from './components/StatusPanel';
+import StoryCreator from './components/StoryCreator';
 import { getStoredLLMConfig } from './utils/storage';
 
 const DEFAULT_JSON_TEMPLATE = `{
@@ -57,6 +58,10 @@ const DEFAULT_JSON_TEMPLATE = `{
 }`;
 
 function App() {
+  // View mode states: 'game' (跑团推演控制台) vs 'creator' (SillyTavern风格故事工坊)
+  const [currentView, setCurrentView] = useState('game');
+  const [creatorStoryId, setCreatorStoryId] = useState(null);
+
   // Modal states
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isStoryModalOpen, setIsStoryModalOpen] = useState(false);
@@ -69,7 +74,6 @@ function App() {
   const [activeStoryTitle, setActiveStoryTitle] = useState('');
   const [globalAttributes, setGlobalAttributes] = useState([]);
   const [gameState, setGameState] = useState(null);
-  const [currentChoices, setCurrentChoices] = useState([]);
   const [selectedStoryId, setSelectedStoryId] = useState(null);
 
   // Form & Action states
@@ -91,10 +95,10 @@ function App() {
     setLlmConfig(getStoredLLMConfig());
   }, []);
 
-  // Auto scroll to bottom of chat log whenever history or choices change
+  // Auto scroll to bottom of chat log whenever history changes
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [gameState?.history, currentChoices, isSubmitting]);
+  }, [gameState?.history, isSubmitting]);
 
   const initGame = useCallback(async (storyId) => {
     setIsSubmitting(true);
@@ -110,7 +114,6 @@ function App() {
       setGameState(data.gameState);
       setActiveStoryTitle(data.title || storyId);
       setGlobalAttributes(data.globalAttributes || []);
-      setCurrentChoices(data.startNode?.choices || []);
       setIsStoryModalOpen(false);
     } catch (err) {
       console.error('Init game error:', err);
@@ -147,44 +150,6 @@ function App() {
       isMounted = false;
     };
   }, [fetchStories, initGame]);
-
-  const handleMakeChoice = async (choice) => {
-    if (isSubmitting || !gameState) return;
-    setIsSubmitting(true);
-    setErrorMsg('');
-    const currentConfig = (llmConfig.apiKey && llmConfig.apiKey.trim()) ? llmConfig : getStoredLLMConfig();
-
-    try {
-      const res = await fetch('/api/game/choice', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          gameState,
-          nextNodeId: choice.nextNodeId,
-          choiceText: choice.text,
-          apiKey: currentConfig.apiKey || null,
-          baseUrl: currentConfig.baseUrl || null,
-          modelName: currentConfig.modelName || null,
-          trackerConfig: currentConfig.trackerConfig || null
-        })
-      });
-      if (!res.ok) throw new Error('无法执行选择');
-      const data = await res.json();
-      setGameState(data.gameState);
-      setCurrentChoices(data.choices || []);
-      if (data.gameState) {
-        localStorage.setItem(`trpg_save_${data.gameState.storyId}`, JSON.stringify({
-          gameState: data.gameState,
-          currentChoices: data.choices || []
-        }));
-      }
-    } catch (err) {
-      console.error('Choice error:', err);
-      setErrorMsg(err.message || '选择处理失败');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
 
   const executeAction = async (text) => {
     const trimmed = text.trim();
@@ -229,21 +194,9 @@ function App() {
       setGameState(updatedGameState);
       setActionInput('');
 
-      // Update choices from response
-      let nextChoices = [];
-      if (data.choices && data.choices.length > 0) {
-        nextChoices = data.choices;
-      } else if (data.nextSuggestedChoices && data.nextSuggestedChoices.length > 0) {
-        nextChoices = data.nextSuggestedChoices.map(c => (typeof c === 'string' ? { text: c } : c));
-      } else {
-        nextChoices = [];
-      }
-      setCurrentChoices(nextChoices);
-
       if (updatedGameState) {
         localStorage.setItem(`trpg_save_${updatedGameState.storyId}`, JSON.stringify({
-          gameState: updatedGameState,
-          currentChoices: nextChoices
+          gameState: updatedGameState
         }));
       }
     } catch (err) {
@@ -304,8 +257,7 @@ function App() {
   const saveGameProgress = () => {
     if (!gameState) return;
     const savePayload = {
-      gameState,
-      currentChoices
+      gameState
     };
     localStorage.setItem(`trpg_save_${gameState.storyId}`, JSON.stringify(savePayload));
     alert(`💾 剧本《${activeStoryTitle}》的手动存档已保存成功！下次点击切换剧本时，可选择恢复进度。`);
@@ -315,9 +267,8 @@ function App() {
     const raw = localStorage.getItem(`trpg_save_${storyId}`);
     if (!raw) return;
     try {
-      const { gameState: savedState, currentChoices: savedChoices } = JSON.parse(raw);
+      const { gameState: savedState } = JSON.parse(raw);
       setGameState(savedState);
-      setCurrentChoices(savedChoices);
       const targetStory = availableStories.find(s => s.id === storyId);
       setActiveStoryTitle(targetStory ? targetStory.title : '未知剧本');
       
@@ -333,17 +284,37 @@ function App() {
     }
   };
 
-  const renderBubbleHeader = (role) => {
+  const renderBubbleHeader = (role, msg) => {
     if (role === 'player') return '👤 你的行动';
     if (role === 'director') return '🎭 GM剧情推演';
+    if (role === 'trigger') return `⚡ 剧情软触发：${msg?.triggerName || '突发事件'}`;
     return '🎬 剧本';
   };
 
   const getBubbleClass = (role) => {
     if (role === 'player') return 'bubble-player';
     if (role === 'director') return 'bubble-director';
+    if (role === 'trigger') return 'bubble-trigger';
     return 'bubble-system';
   };
+
+  if (currentView === 'creator') {
+    return (
+      <StoryCreator
+        initialStoryId={creatorStoryId}
+        availableStories={availableStories}
+        onClose={() => setCurrentView('game')}
+        onSaveStory={async () => {
+          await fetchStories();
+        }}
+        onPlayStory={async (storyId) => {
+          await fetchStories();
+          await initGame(storyId);
+          setCurrentView('game');
+        }}
+      />
+    );
+  }
 
   return (
     <div className="app-layout">
@@ -360,6 +331,17 @@ function App() {
           )}
         </div>
         <div className="top-navbar-right">
+          <button
+            type="button"
+            className="hud-button"
+            style={{ borderColor: 'var(--hud-orange)', color: '#fed7aa', background: 'rgba(249, 115, 22, 0.15)' }}
+            onClick={() => {
+              setCreatorStoryId(gameState?.storyId || '__new__');
+              setCurrentView('creator');
+            }}
+          >
+            🖋️ 故事工坊 (Creator)
+          </button>
           {gameState && (
             <button
               type="button"
@@ -418,11 +400,35 @@ function App() {
 
             {(gameState?.history || []).map((msg, index) => {
               const roleClass = msg.role || 'system';
+
+              if (roleClass === 'trigger') {
+                return (
+                  <div key={index} className="chat-row role-trigger">
+                    <div className="chat-bubble bubble-trigger">
+                      <div className="bubble-header">
+                        <span className="trigger-log-icon">⚡</span>
+                        <span>突发剧情软触发：<strong>{msg.triggerName || msg.triggerId || '隐藏事件'}</strong></span>
+                      </div>
+                      <div className="bubble-content">
+                        <div className="trigger-log-badge">🎯 软触发器激活 · 已隐式注入 GM 上下文</div>
+                        <div className="trigger-log-title">{msg.content}</div>
+                        {msg.triggerPrompt && (
+                          <div className="trigger-log-prompt-box">
+                            <span className="trigger-prompt-label">📜 GM 隐式剧情演义指令：</span>
+                            <span className="trigger-prompt-text">{msg.triggerPrompt}</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              }
+
               return (
                 <div key={index} className={`chat-row role-${roleClass}`}>
                   <div className={`chat-bubble ${getBubbleClass(roleClass)}`}>
                     <div className="bubble-header">
-                      {renderBubbleHeader(roleClass)}
+                      {renderBubbleHeader(roleClass, msg)}
                     </div>
                     <div className="bubble-content">
                       {msg.content}
@@ -443,28 +449,6 @@ function App() {
 
             <div ref={messagesEndRef} />
           </div>
-
-          {/* Predefined & Suggested Choices */}
-          {currentChoices && currentChoices.length > 0 && !isSubmitting && (
-            <div className="choices-section">
-              {currentChoices.map((choice, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  className="choice-btn"
-                  onClick={() => {
-                    if (choice.nextNodeId) {
-                      handleMakeChoice(choice);
-                    } else if (choice.text) {
-                      executeAction(choice.text);
-                    }
-                  }}
-                >
-                  👉 {choice.text}
-                </button>
-              ))}
-            </div>
-          )}
 
           {/* Bottom Action Bar */}
           <div className="action-bar-container">
@@ -523,6 +507,22 @@ function App() {
                     </div>
                   ))}
                   <div
+                    className="story-select-card"
+                    onClick={() => {
+                      setIsStoryModalOpen(false);
+                      setCreatorStoryId('__new__');
+                      setCurrentView('creator');
+                    }}
+                    style={{ borderColor: 'var(--hud-orange)', borderStyle: 'dashed', background: 'rgba(249, 115, 22, 0.04)' }}
+                  >
+                    <div className="story-select-title" style={{ color: 'var(--hud-orange)' }}>
+                      ✨ 可视化创建新剧本 (工坊)
+                    </div>
+                    <div className="story-select-desc">
+                      类似 SillyTavern 酒馆 UI，可视化配置世界观、NPC与软触发器。
+                    </div>
+                  </div>
+                  <div
                     className={`story-select-card ${selectedStoryId === '__import__' ? 'active' : ''}`}
                     onClick={() => {
                       setSelectedStoryId('__import__');
@@ -532,10 +532,10 @@ function App() {
                     style={{ borderColor: 'var(--hud-blue)', borderStyle: 'dashed', background: 'rgba(14, 165, 233, 0.02)' }}
                   >
                     <div className="story-select-title" style={{ color: 'var(--hud-blue)' }}>
-                      ➕ 导入新故事剧本
+                      ➕ 导入新故事剧本 (代码)
                     </div>
                     <div className="story-select-desc">
-                      通过编写 Markdown 文本一键生成/导入游戏。
+                      通过编写 Markdown 或 JSON 文本一键生成/导入游戏。
                     </div>
                   </div>
                 </div>
@@ -611,7 +611,21 @@ function App() {
                     </div>
                   ) : selectedStory ? (
                     <div className="story-preview-container">
-                      <h4 className="preview-section-title">📖 剧本：{selectedStory.title}</h4>
+                      <div className="pane-header-row" style={{ marginBottom: '0.5rem' }}>
+                        <h4 className="preview-section-title" style={{ margin: 0 }}>📖 剧本：{selectedStory.title}</h4>
+                        <button
+                          type="button"
+                          className="hud-button hud-button-sm"
+                          style={{ borderColor: 'var(--hud-blue)', color: '#bae6fd', fontSize: '0.75rem' }}
+                          onClick={() => {
+                            setIsStoryModalOpen(false);
+                            setCreatorStoryId(selectedStory.id);
+                            setCurrentView('creator');
+                          }}
+                        >
+                          🖋️ 在工坊中编辑此剧本
+                        </button>
+                      </div>
                       <p className="preview-desc">{selectedStory.description}</p>
                       
                       <div className="preview-grid">
@@ -647,18 +661,6 @@ function App() {
                           <div className="preview-node-text text-bubble bubble-system">
                             {selectedStory.startNode.text}
                           </div>
-                          {selectedStory.startNode.choices && selectedStory.startNode.choices.length > 0 && (
-                            <div className="preview-choices">
-                              <span className="preview-label">👉 初始可触发分支:</span>
-                              <div className="preview-choices-list">
-                                {selectedStory.startNode.choices.map((choice, i) => (
-                                  <button key={i} className="hud-button preview-choice-btn" disabled>
-                                    {choice.text}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          )}
                         </div>
                       )}
                     </div>
@@ -688,11 +690,25 @@ function App() {
                   </button>
                 ) : (
                   <>
+                    {selectedStoryId && (
+                      <button
+                        type="button"
+                        className="hud-button"
+                        style={{ borderColor: 'var(--hud-blue)', color: '#bae6fd' }}
+                        onClick={() => {
+                          setIsStoryModalOpen(false);
+                          setCreatorStoryId(selectedStoryId);
+                          setCurrentView('creator');
+                        }}
+                      >
+                        🖋️ 在工坊中编辑
+                      </button>
+                    )}
                     {selectedStoryId && localStorage.getItem(`trpg_save_${selectedStoryId}`) && (
                       <button
                         type="button"
                         className="hud-button"
-                        style={{ borderColor: 'var(--hud-orange)', color: '#ffedd5', background: 'rgba(249, 115, 22, 0.12)', marginRight: 'auto' }}
+                        style={{ borderColor: 'var(--hud-orange)', color: '#ffedd5', background: 'rgba(249, 115, 22, 0.12)' }}
                         disabled={isSubmitting}
                         onClick={() => loadGameProgress(selectedStoryId)}
                       >

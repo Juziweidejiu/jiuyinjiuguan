@@ -1,0 +1,90 @@
+{
+  "title": "修真大劫",
+  "description": "天道崩塌，魔劫降临，你作为宗门弟子需要作出生死选择。",
+  "globalAttributes": [
+    {
+      "key": "qi",
+      "name": "气血",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "key": "mana",
+      "name": "内力",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "npcTemplates": [
+    {
+      "id": "master",
+      "name": "清虚仙子",
+      "description": "容颜冷若冰霜的年轻师尊，对你寄予厚望。",
+      "attributes": {
+        "favorability": {
+          "name": "好感度",
+          "default": 20,
+          "min": 0,
+          "max": 100
+        }
+      }
+    }
+  ],
+  "storyNodes": {
+    "start": {
+      "text": "天空中裂开一道血红色的缝隙，无数魔物蜂拥而至。师尊清虚仙子飞剑横空，回首对你疾呼：“徒儿，魔劫已至，速去藏经阁带走神功，或是随我一同御敌？！”",
+      "choices": [
+        {
+          "text": "前往藏经阁",
+          "nextNodeId": "library"
+        },
+        {
+          "text": "与师尊并肩作战",
+          "nextNodeId": "fight"
+        }
+      ],
+      "effects": null
+    },
+    "library": {
+      "text": "你孤身跑进藏经阁，四周静悄悄的，只听见魔物的嘶吼逐渐逼近。你感觉心潮澎湃，决定速战速决。\n- qi: -10",
+      "choices": [
+        {
+          "text": "翻找秘籍",
+          "nextNodeId": "find_scroll"
+        },
+        {
+          "text": "反悔折返",
+          "nextNodeId": "start"
+        }
+      ],
+      "effects": null
+    },
+    "fight": {
+      "text": "你御起飞剑冲上云霄！清虚仙子吃了一惊，清冷的面庞上闪过一丝动容：“胡闹！不过...有胆量！”\n- mana: -15\n+ npcs: master: favorability: 15\n这注定是一场血战...",
+      "choices": [
+        {
+          "text": "掩护师尊撤退",
+          "nextNodeId": "escape"
+        }
+      ],
+      "effects": null
+    }
+  },
+  "startNode": {
+    "text": "天空中裂开一道血红色的缝隙，无数魔物蜂拥而至。师尊清虚仙子飞剑横空，回首对你疾呼：“徒儿，魔劫已至，速去藏经阁带走神功，或是随我一同御敌？！”",
+    "choices": [
+      {
+        "text": "前往藏经阁",
+        "nextNodeId": "library"
+      },
+      {
+        "text": "与师尊并肩作战",
+        "nextNodeId": "fight"
+      }
+    ],
+    "effects": null
+  },
+  "id": "xiuxian"
+}

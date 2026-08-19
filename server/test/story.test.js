@@ -83,3 +83,107 @@ triggers:
   assert.strictEqual(parsed.storyNodes.temple.text, "大殿空无一人。");
   assert.strictEqual(parsed.storyNodes.temple.choices[0].nextNodeId, "start");
 });
+
+test('Story API endpoints: GET detail, POST save visual story, and DELETE story', async () => {
+  const { default: app } = await import('../index.js');
+  
+  let server;
+  let baseUrl;
+  await new Promise((resolve) => {
+    server = app.listen(0, () => {
+      const port = server.address().port;
+      baseUrl = `http://localhost:${port}`;
+      resolve();
+    });
+  });
+
+  try {
+    // 1. GET /api/stories/:id for existing story
+    const getRes = await fetch(`${baseUrl}/api/stories/cyberpunk`);
+    assert.strictEqual(getRes.status, 200);
+    const storyData = await getRes.json();
+    assert.strictEqual(storyData.id, 'cyberpunk');
+    assert.strictEqual(storyData.title, '赛博朋克：霓虹深处');
+
+    // 2. GET /api/stories/not_exist_story returns 404
+    const notFoundRes = await fetch(`${baseUrl}/api/stories/not_exist_story_404`);
+    assert.strictEqual(notFoundRes.status, 404);
+
+    // 3. POST /api/stories/save rejects invalid payload
+    const invalidRes = await fetch(`${baseUrl}/api/stories/save`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'invalid id with spaces' })
+    });
+    assert.strictEqual(invalidRes.status, 400);
+
+    // 4. POST /api/stories/save saves a new visual story
+    const testStory = {
+      id: 'test_tavern_story',
+      title: '测试酒馆故事',
+      description: '这是一个通过酒馆可视化UI创建的测试剧本',
+      globalAttributes: [
+        { key: 'sanity', name: '理智', default: 100, min: 0, max: 100 }
+      ],
+      npcTemplates: [
+        {
+          id: 'barkeeper',
+          name: '酒保杰克',
+          description: '沉默的酒保',
+          attributes: { relation: { name: '好感度', default: 50, min: 0, max: 100 } }
+        }
+      ],
+      startNode: {
+        text: '你推开酒馆沉重的木门...',
+        currentTime: '夜晚',
+        currentLocation: '酒馆大厅',
+        questStatus: '打探情报',
+        choices: [
+          { text: '走向吧台' }
+        ]
+      },
+      triggers: [
+        {
+          id: 'whisper_event',
+          once: true,
+          conditions: {
+            contains: ['低语', '暗号'],
+            attributes: { sanity: { '<': 50 } }
+          },
+          prompt: '角落里的神秘人听到了暗号，向你招手。'
+        }
+      ]
+    };
+
+    const saveRes = await fetch(`${baseUrl}/api/stories/save`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(testStory)
+    });
+    assert.strictEqual(saveRes.status, 200);
+    const saveResult = await saveRes.json();
+    assert.strictEqual(saveResult.success, true);
+    assert.strictEqual(saveResult.storyId, 'test_tavern_story');
+
+    // Verify it can be retrieved via GET /api/stories/:id
+    const verifyGet = await fetch(`${baseUrl}/api/stories/test_tavern_story`);
+    assert.strictEqual(verifyGet.status, 200);
+    const savedStory = await verifyGet.json();
+    assert.strictEqual(savedStory.title, '测试酒馆故事');
+    assert.strictEqual(savedStory.triggers.length, 1);
+    assert.deepStrictEqual(savedStory.triggers[0].conditions.contains, ['低语', '暗号']);
+
+    // 5. DELETE /api/stories/:id removes the test story
+    const deleteRes = await fetch(`${baseUrl}/api/stories/test_tavern_story`, {
+      method: 'DELETE'
+    });
+    assert.strictEqual(deleteRes.status, 200);
+
+    // Verify it is gone
+    const verifyDeleted = await fetch(`${baseUrl}/api/stories/test_tavern_story`);
+    assert.strictEqual(verifyDeleted.status, 404);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+

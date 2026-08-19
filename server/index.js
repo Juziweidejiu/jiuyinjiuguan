@@ -54,6 +54,109 @@ app.get('/api/stories', (req, res) => {
   }
 });
 
+// API: Get full details of a specific story
+app.get('/api/stories/:storyId', (req, res) => {
+  try {
+    const { storyId } = req.params;
+    const story = loadStoryFile(storyId);
+    if (!story) {
+      return res.status(404).json({ error: '未找到指定剧本！' });
+    }
+    res.json(story);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// API: Save or Update a visual story directly as structured JSON
+app.post('/api/stories/save', (req, res) => {
+  try {
+    const story = req.body;
+    if (!story || typeof story !== 'object') {
+      return res.status(400).json({ error: '请提供有效的剧本数据对象！' });
+    }
+
+    const storyId = (story.id || '').trim();
+    if (!storyId || !/^[a-zA-Z0-9_-]+$/.test(storyId)) {
+      return res.status(400).json({ error: '剧本 ID 不合法，必须由英文字母、数字、下划线或连字符组成！' });
+    }
+
+    if (!story.title || typeof story.title !== 'string' || !story.title.trim()) {
+      return res.status(400).json({ error: '剧本标题 (title) 不能为空！' });
+    }
+
+    if (!story.description || typeof story.description !== 'string' || !story.description.trim()) {
+      return res.status(400).json({ error: '剧本世界观描述 (description) 不能为空！' });
+    }
+
+    // Normalize and clean story structure
+    const cleanedStory = {
+      id: storyId,
+      title: story.title.trim(),
+      description: story.description.trim(),
+      globalAttributes: Array.isArray(story.globalAttributes) ? story.globalAttributes.map(attr => ({
+        key: (attr.key || '').trim(),
+        name: (attr.name || attr.key || '').trim(),
+        default: Number.isFinite(attr.default) ? attr.default : 100,
+        min: Number.isFinite(attr.min) ? attr.min : 0,
+        max: Number.isFinite(attr.max) ? attr.max : 100
+      })).filter(a => a.key) : [],
+      npcTemplates: Array.isArray(story.npcTemplates) ? story.npcTemplates.map(npc => ({
+        id: (npc.id || '').trim(),
+        name: (npc.name || '').trim(),
+        description: (npc.description || '').trim(),
+        attributes: (npc.attributes && typeof npc.attributes === 'object') ? npc.attributes : {
+          relation: { name: '好感度', default: 50, min: 0, max: 100 }
+        }
+      })).filter(n => n.id && n.name) : [],
+      startNode: {
+        text: (story.startNode?.text || '游戏开始...').trim(),
+        currentTime: (story.startNode?.currentTime || '第1天 开始').trim(),
+        currentLocation: (story.startNode?.currentLocation || '起始地点').trim(),
+        questStatus: (story.startNode?.questStatus || '探索世界').trim(),
+        activeNpcs: Array.isArray(story.startNode?.activeNpcs) ? story.startNode.activeNpcs : [],
+        choices: Array.isArray(story.startNode?.choices) ? story.startNode.choices.map(c => ({
+          text: (c.text || '').trim(),
+          ...(c.nextNodeId ? { nextNodeId: c.nextNodeId.trim() } : {})
+        })).filter(c => c.text) : []
+      },
+      triggers: Array.isArray(story.triggers) ? story.triggers.map(t => ({
+        id: (t.id || `trig_${Date.now()}`).trim(),
+        name: t.name ? t.name.trim() : undefined,
+        once: Boolean(t.once),
+        conditions: (t.conditions && typeof t.conditions === 'object') ? t.conditions : {},
+        prompt: (t.prompt || '').trim()
+      })).filter(t => t.id && t.prompt) : [],
+      storyNodes: (story.storyNodes && typeof story.storyNodes === 'object') ? story.storyNodes : {}
+    };
+
+    const targetPath = path.join(STORIES_DIR, `${storyId}.json`);
+    fs.writeFileSync(targetPath, JSON.stringify(cleanedStory, null, 2), 'utf-8');
+
+    res.json({ success: true, storyId, story: cleanedStory });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// API: Delete a story from stories directory
+app.delete('/api/stories/:storyId', (req, res) => {
+  try {
+    const { storyId } = req.params;
+    if (!storyId || !/^[a-zA-Z0-9_-]+$/.test(storyId)) {
+      return res.status(400).json({ error: '剧本 ID 不合法！' });
+    }
+    const targetPath = path.join(STORIES_DIR, `${storyId}.json`);
+    if (!fs.existsSync(targetPath)) {
+      return res.status(404).json({ error: '未找到指定剧本！' });
+    }
+    fs.unlinkSync(targetPath);
+    res.json({ success: true, message: `剧本 ${storyId} 已删除` });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // API: Import a story from Markdown text or JSON text
 app.post('/api/stories/import', (req, res) => {
   try {
@@ -171,7 +274,23 @@ app.post('/api/game/choice', async (req, res) => {
     });
     currentGameState.history.push({ role: 'system', content: node.text });
 
-    const activeTriggersText = checkAndCollectActiveTriggers(currentGameState, story, choiceText);
+    const { activePromptsText, matchedTriggers } = evaluateActiveTriggers(currentGameState, story, choiceText);
+
+    // Record trigger logs in history so players are immediately aware
+    if (matchedTriggers && matchedTriggers.length > 0) {
+      matchedTriggers.forEach(trig => {
+        const trigTitle = trig.name || trig.id;
+        currentGameState.history.push({
+          role: 'trigger',
+          triggerId: trig.id,
+          triggerName: trigTitle,
+          triggerPrompt: trig.prompt || '',
+          conditions: trig.conditions || {},
+          content: `突发剧情触发器【${trigTitle}】已被激活！`
+        });
+      });
+    }
+
     const staticChoices = Array.isArray(node.choices) ? node.choices : [];
 
     // If API Key is configured, automatically trigger Director deduction to chain AI narrative onto static node
@@ -235,7 +354,8 @@ app.post('/api/game/choice', async (req, res) => {
         return res.json({
           gameState: currentGameState,
           nodeText: node.text,
-          choices: mixedChoices
+          choices: mixedChoices,
+          triggeredEvents: matchedTriggers
         });
       }
     }
@@ -339,16 +459,17 @@ export const applyAttributeChanges = (currentGameState, story, attributeChanges)
   });
 };
 
-// Check for all active triggers (location, time, keyword, attributes) and collect prompts for LLM context
-export const checkAndCollectActiveTriggers = (currentGameState, story, playerInput) => {
+// Evaluate all active triggers (location, time, keyword, attributes) and collect details
+export const evaluateActiveTriggers = (currentGameState, story, playerInput) => {
   const triggers = story.triggers || [];
-  if (triggers.length === 0) return '';
+  if (triggers.length === 0) return { activePromptsText: '', matchedTriggers: [] };
 
   if (!Array.isArray(currentGameState.triggeredEvents)) {
     currentGameState.triggeredEvents = [];
   }
 
   const activePrompts = [];
+  const matchedTriggers = [];
 
   for (const trigger of triggers) {
     if (trigger.once && currentGameState.triggeredEvents.includes(trigger.id)) {
@@ -417,17 +538,25 @@ export const checkAndCollectActiveTriggers = (currentGameState, story, playerInp
 
     if (allSatisfied) {
       currentGameState.triggeredEvents.push(trigger.id);
+      matchedTriggers.push(trigger);
       if (trigger.prompt) {
-        activePrompts.push(`- [事件: ${trigger.id}] ${trigger.prompt}`);
+        activePrompts.push(`- [事件: ${trigger.name || trigger.id}] ${trigger.prompt}`);
       }
     }
   }
 
+  let activePromptsText = '';
   if (activePrompts.length > 0) {
-    return `\n【⚠️ 世界突发事件/环境设定已激活。请务必在本次推演中将其非常自然、逻辑合理地融入到剧情发展中，并在 attributeChanges 里体现对应属性扣减与角色状态影响，在新选项中增加后续行为】：\n${activePrompts.join('\n')}\n`;
+    activePromptsText = `\n【⚠️ 世界突发事件/环境设定已激活。请务必在本次推演中将其非常自然、逻辑合理地融入到剧情发展中，并在 attributeChanges 里体现对应属性扣减与角色状态影响，在新选项中增加后续行为】：\n${activePrompts.join('\n')}\n`;
   }
 
-  return '';
+  return { activePromptsText, matchedTriggers };
+};
+
+// Check for all active triggers (location, time, keyword, attributes) and collect prompts for LLM context
+export const checkAndCollectActiveTriggers = (currentGameState, story, playerInput) => {
+  const { activePromptsText } = evaluateActiveTriggers(currentGameState, story, playerInput);
+  return activePromptsText;
 };
 
 const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl, modelName, activeTriggersText }) => {
@@ -440,12 +569,11 @@ const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl
 当前玩家属性：${JSON.stringify(gameState.playerAttributes)}
 当前NPC列表及状态：${JSON.stringify(gameState.npcs)}
 ${triggersNotice}
-请扮演游戏 GM，根据当前故事背景、玩家属性、NPC状态、历史记录以及玩家最新的输入，推动故事剧情发展。
+请扮演游戏 GM，根据当前故事背景、玩家属性、NPC状态、历史记录以及玩家最新的自由输入行动或对话，生动而富有沉浸感地推动故事剧情发展。
 要求：
 1. 生成接下来的故事叙述 (storyText)。
 2. 如有必要，修改玩家属性或NPC状态 (attributeChanges)。
 3. 如果引入了新NPC，可以通过 newNpc (包含 id, name, description, status) 注册新角色，否则为 null。
-4. 推荐3个后续行动选项 (nextSuggestedChoices)。
 
 你必须仅输出格式规范的JSON对象，不要有任何多余文字或markdown包裹之外的解释：
 {
@@ -459,12 +587,7 @@ ${triggersNotice}
     "name": "名字",
     "description": "描述",
     "status": { "好感度": 50 }
-  },
-  "nextSuggestedChoices": [
-    "选项一",
-    "选项二",
-    "选项三"
-  ]
+  }
 }`;
 
   const historyMessages = (gameState.history || []).map(item => {
@@ -751,7 +874,7 @@ app.post('/api/game/action', async (req, res) => {
     // Run progressive summary rollup if history grows too long
     await compressHistory(currentGameState, apiKey, baseUrl, modelName);
 
-    const activeTriggersText = checkAndCollectActiveTriggers(currentGameState, story, inputStr);
+    const { activePromptsText: activeTriggersText, matchedTriggers } = evaluateActiveTriggers(currentGameState, story, inputStr);
 
     let parsed = null;
     let fallbackReason = '';
@@ -788,6 +911,24 @@ app.post('/api/game/action', async (req, res) => {
       fallbackReason = '未配置 API Key';
     }
 
+    // Helper to push player action and any triggered event logs before director narrative
+    const recordPlayerActionAndTriggers = () => {
+      currentGameState.history.push({ role: 'player', content: inputStr });
+      if (matchedTriggers && matchedTriggers.length > 0) {
+        matchedTriggers.forEach(trig => {
+          const trigTitle = trig.name || trig.id;
+          currentGameState.history.push({
+            role: 'trigger',
+            triggerId: trig.id,
+            triggerName: trigTitle,
+            triggerPrompt: trig.prompt || '',
+            conditions: trig.conditions || {},
+            content: `突发剧情触发器【${trigTitle}】已被激活！`
+          });
+        });
+      }
+    };
+
     if (parsed && typeof parsed.storyText === 'string' && parsed.storyText.trim().length > 0) {
       applyAttributeChanges(currentGameState, story, parsed.attributeChanges);
 
@@ -800,7 +941,7 @@ app.post('/api/game/action', async (req, res) => {
         };
       }
 
-      currentGameState.history.push({ role: 'player', content: inputStr });
+      recordPlayerActionAndTriggers();
       currentGameState.history.push({ role: 'director', content: parsed.storyText });
 
       const trackerState = await fetchWorldStateTracker({
@@ -826,7 +967,8 @@ app.post('/api/game/action', async (req, res) => {
         choices,
         nextSuggestedChoices: rawChoices.map(c => typeof c === 'string' ? c : (c.text || '')),
         attributeChanges: parsed.attributeChanges || {},
-        newNpc: parsed.newNpc || null
+        newNpc: parsed.newNpc || null,
+        triggeredEvents: matchedTriggers
       });
     }
 
@@ -834,7 +976,7 @@ app.post('/api/game/action', async (req, res) => {
     const isTest = process.env.NODE_ENV === 'test';
     const reasonSuffix = (fallbackReason && !isTest) ? ` [调试详情: ${fallbackReason}]` : '';
     const FALLBACK_TEXT = `（你的这一步行动没有得到清晰的后续反馈${reasonSuffix}，但世界依然在前行。周围的人似乎都警惕起来。）`;
-    currentGameState.history.push({ role: 'player', content: inputStr });
+    recordPlayerActionAndTriggers();
     currentGameState.history.push({ role: 'director', content: FALLBACK_TEXT });
 
     const safeChoices = [
@@ -846,7 +988,8 @@ app.post('/api/game/action', async (req, res) => {
       gameState: currentGameState,
       storyText: FALLBACK_TEXT,
       choices: safeChoices,
-      isFallback: true
+      isFallback: true,
+      triggeredEvents: matchedTriggers
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
