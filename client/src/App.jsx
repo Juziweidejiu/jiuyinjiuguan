@@ -81,6 +81,12 @@ function App() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
+  // ComfyUI Image Generation states
+  const [drawingImageIndex, setDrawingImageIndex] = useState(null);
+  const [drawingSeconds, setDrawingSeconds] = useState(0);
+  const [drawingStage, setDrawingStage] = useState(null); // 'synthesizing' | 'sampling' | null
+  const [lightboxImage, setLightboxImage] = useState(null); // { url, prompt, title }
+
   // Import story states
   const [importId, setImportId] = useState('');
   const [importMd, setImportMd] = useState('');
@@ -98,7 +104,110 @@ function App() {
   // Auto scroll to bottom of chat log whenever history changes
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [gameState?.history, isSubmitting]);
+  }, [gameState?.history, isSubmitting, drawingImageIndex, drawingStage]);
+
+  // Generate scene illustration via ComfyUI with async non-blocking polling and live timer
+  const handleGenerateSceneImage = async (msgIndex, msg) => {
+    if (drawingImageIndex !== null) return;
+    setDrawingImageIndex(msgIndex);
+    setDrawingSeconds(0);
+    setDrawingStage('synthesizing');
+
+    const timer = setInterval(() => {
+      setDrawingSeconds(s => s + 1);
+    }, 1000);
+
+    const config = getStoredLLMConfig();
+    const comfy = config.comfyConfig || {};
+    const promptText = msg.imagePrompt || msg.content || 'Cinematic dramatic fantasy scene';
+    const comfyUrl = comfy.url || 'http://127.0.0.1:8188';
+
+    try {
+      // Step 1: Submit prompt to ComfyUI (backed by Painting LLM synthesizer)
+      const submitRes = await fetch('/api/comfyui/prompt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          storyId: gameState?.storyId,
+          gameState,
+          currentSceneText: msg.content || promptText,
+          promptText,
+          negativePrompt: comfy.negativePrompt,
+          checkpoint: comfy.checkpoint,
+          width: comfy.width || 768,
+          height: comfy.height || 768,
+          steps: comfy.steps || 20,
+          cfg: comfy.cfg || 7.0,
+          sampler_name: comfy.sampler_name || 'euler',
+          scheduler: comfy.scheduler || 'normal',
+          stylePrefix: comfy.stylePrefix,
+          comfyUrl,
+          apiKey: config.apiKey,
+          baseUrl: config.baseUrl,
+          modelName: config.modelName
+        })
+      });
+
+      const submitData = await submitRes.json();
+      if (!submitRes.ok || !submitData.success || !submitData.promptId) {
+        throw new Error(submitData.error || '提交 ComfyUI 任务失败');
+      }
+
+      const promptId = submitData.promptId;
+      const optimizedPositive = submitData.positivePrompt || promptText;
+      setDrawingStage('sampling');
+
+      // Step 2: Poll progress until finished
+      let viewUrl = null;
+      const maxTries = 300; // up to 600s
+      for (let i = 0; i < maxTries; i++) {
+        await new Promise(r => setTimeout(r, 2000));
+        try {
+          const progRes = await fetch(`/api/comfyui/progress/${encodeURIComponent(promptId)}?comfyUrl=${encodeURIComponent(comfyUrl)}`);
+          if (!progRes.ok) continue;
+          const progData = await progRes.json();
+          if (progData.completed) {
+            if (!progData.success) {
+              throw new Error(progData.error || '绘图执行异常');
+            }
+            viewUrl = progData.viewUrl;
+            break;
+          }
+        } catch (pollErr) {
+          if (pollErr.message && (pollErr.message.includes('绘图执行异常') || pollErr.message.includes('SafetensorError'))) {
+            throw pollErr;
+          }
+        }
+      }
+
+      if (!viewUrl) {
+        throw new Error('ComfyUI 绘图等待超时（超过 10 分钟）');
+      }
+
+      setGameState(prev => {
+        if (!prev) return prev;
+        const newHistory = [...(prev.history || [])];
+        if (newHistory[msgIndex]) {
+          newHistory[msgIndex] = {
+            ...newHistory[msgIndex],
+            imageUrl: viewUrl,
+            imagePrompt: optimizedPositive
+          };
+        }
+        const updated = { ...prev, history: newHistory };
+        localStorage.setItem(`trpg_save_${prev.storyId}`, JSON.stringify({ gameState: updated }));
+        return updated;
+      });
+    } catch (err) {
+      console.error('Failed to generate image via ComfyUI:', err);
+      alert(`🎨 ComfyUI 配图绘制失败: ${err.message}\n请检查本地 ComfyUI 是否已启动 (127.0.0.1:8188)`);
+    } finally {
+      clearInterval(timer);
+      setDrawingImageIndex(null);
+      setDrawingStage(null);
+      setDrawingSeconds(0);
+    }
+  };
 
   const initGame = useCallback(async (storyId) => {
     setIsSubmitting(true);
@@ -198,6 +307,15 @@ function App() {
         localStorage.setItem(`trpg_save_${updatedGameState.storyId}`, JSON.stringify({
           gameState: updatedGameState
         }));
+
+        // If autoGenerate is on in ComfyUI settings, trigger image generation for the new director narrative
+        if (currentConfig.comfyConfig?.autoGenerate && updatedGameState.history?.length > 0) {
+          const newIdx = updatedGameState.history.length - 1;
+          const lastMsg = updatedGameState.history[newIdx];
+          if (lastMsg && (lastMsg.role === 'director' || lastMsg.role === 'system')) {
+            handleGenerateSceneImage(newIdx, lastMsg);
+          }
+        }
       }
     } catch (err) {
       console.error('Action error:', err);
@@ -424,6 +542,8 @@ function App() {
                 );
               }
 
+              const isDirectorOrOpening = roleClass === 'director' || (roleClass === 'system' && index === 0);
+
               return (
                 <div key={index} className={`chat-row role-${roleClass}`}>
                   <div className={`chat-bubble ${getBubbleClass(roleClass)}`}>
@@ -431,7 +551,79 @@ function App() {
                       {renderBubbleHeader(roleClass, msg)}
                     </div>
                     <div className="bubble-content">
-                      {msg.content}
+                      <div className="bubble-text">{msg.content}</div>
+
+                      {/* Scene Illustration for Director or Opening Scene */}
+                      {isDirectorOrOpening && msg.imageUrl && (
+                        <div className="scene-illustration-container">
+                          <div
+                            className="scene-illustration-wrapper"
+                            onClick={() => setLightboxImage({ url: msg.imageUrl, prompt: msg.imagePrompt, title: `第 ${index + 1} 幕场景插图` })}
+                            title="点击全屏放大预览插图"
+                          >
+                            <img src={msg.imageUrl} alt="场景插画" className="scene-illustration-img" />
+                            <div className="scene-img-overlay">
+                              <span className="scene-img-zoom-hint">🔍 点击全屏预览</span>
+                            </div>
+                          </div>
+                          <div className="scene-illustration-actions">
+                            {msg.imagePrompt && (
+                              <div className="scene-img-prompt-tag" title={msg.imagePrompt}>
+                                🎨 描述: {msg.imagePrompt.length > 45 ? msg.imagePrompt.slice(0, 45) + '...' : msg.imagePrompt}
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              className="hud-button hud-button-sm hud-button-blue"
+                              onClick={() => handleGenerateSceneImage(index, msg)}
+                              disabled={drawingImageIndex === index}
+                              title="使用 ComfyUI 重新绘制此幕插图"
+                            >
+                              🔄 重新绘制
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {isDirectorOrOpening && drawingImageIndex === index && (
+                        <div className="scene-illustration-loading hud-panel">
+                          <div className="loading-pulse-ring" />
+                          <div className="loading-text">
+                            {drawingStage === 'synthesizing' ? (
+                              <>
+                                <span style={{ fontWeight: 600, color: 'var(--hud-orange)' }}>
+                                  🧠 插画专家 LLM 正在提炼视觉提示词...
+                                </span>
+                                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                                  综合世界观、时空环境、角色装备与剧情动作构思构图中 ({drawingSeconds}s)
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <span style={{ fontWeight: 600, color: 'var(--hud-cyan)' }}>
+                                  ⚡ ComfyUI 正在进行扩散采样绘制...
+                                </span>
+                                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                                  连接本地 127.0.0.1:8188 采样渲染中 ({drawingSeconds}s)
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {isDirectorOrOpening && !msg.imageUrl && drawingImageIndex !== index && (
+                        <div className="scene-illustration-footer">
+                          <button
+                            type="button"
+                            className="btn-draw-scene-illustration"
+                            onClick={() => handleGenerateSceneImage(index, msg)}
+                            title="点击调用本地 ComfyUI 为本幕场景生成插画"
+                          >
+                            🎨 绘制本幕插图
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -737,6 +929,44 @@ function App() {
         onClose={() => setIsSettingsOpen(false)}
         onSave={handleSaveSettings}
       />
+
+      {/* Image Lightbox Modal */}
+      {lightboxImage && (
+        <div className="modal-overlay lightbox-overlay" onClick={() => setLightboxImage(null)}>
+          <div className="lightbox-content" onClick={(e) => e.stopPropagation()}>
+            <div className="lightbox-header">
+              <span className="lightbox-title">🖼️ {lightboxImage.title || '场景插图全屏预览'}</span>
+              <div className="lightbox-actions">
+                <a
+                  href={lightboxImage.url}
+                  download="trpg_scene_illustration.png"
+                  className="hud-button hud-button-sm hud-button-blue"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  ⬇️ 下载插图
+                </a>
+                <button
+                  type="button"
+                  className="modal-close"
+                  onClick={() => setLightboxImage(null)}
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+            <div className="lightbox-body">
+              <img src={lightboxImage.url} alt="场景原画" className="lightbox-full-img" />
+              {lightboxImage.prompt && (
+                <div className="lightbox-prompt-box">
+                  <span className="lightbox-prompt-label">🎨 画面提示词 (Prompt)：</span>
+                  <span className="lightbox-prompt-text">{lightboxImage.prompt}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,20 +1,29 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { getStoredLLMConfig, saveLLMConfig } from '../utils/storage';
+import { getStoredLLMConfig, saveLLMConfig, DEFAULT_COMFY_CONFIG } from '../utils/storage';
 
 export function SettingsModal({ isOpen, onClose, onSave }) {
+  const [activeTab, setActiveTab] = useState('llm'); // 'llm' | 'comfy'
+
+  // LLM states
   const [apiKey, setApiKey] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   const [modelName, setModelName] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
-  const [saveSuccess, setSaveSuccess] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
-  const timerRef = useRef(null);
 
-  // Tracker configs states
+  // Tracker states
   const [trackerApiKey, setTrackerApiKey] = useState('');
   const [trackerBaseUrl, setTrackerBaseUrl] = useState('');
   const [trackerModelName, setTrackerModelName] = useState('');
   const [showTrackerApiKey, setShowTrackerApiKey] = useState(false);
+
+  // ComfyUI states
+  const [comfyConfig, setComfyConfig] = useState(DEFAULT_COMFY_CONFIG);
+  const [comfyTesting, setComfyTesting] = useState(false);
+  const [comfyStatus, setComfyStatus] = useState(null); // { connected, system, checkpoints, error }
+
+  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const timerRef = useRef(null);
 
   useEffect(() => {
     return () => {
@@ -33,8 +42,10 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
       setTrackerApiKey(config.trackerConfig?.apiKey || '');
       setTrackerBaseUrl(config.trackerConfig?.baseUrl || '');
       setTrackerModelName(config.trackerConfig?.modelName || '');
+      setComfyConfig(config.comfyConfig || DEFAULT_COMFY_CONFIG);
       setSaveSuccess(false);
       setIsSaving(false);
+      setComfyStatus(null);
     } else {
       if (timerRef.current) {
         clearTimeout(timerRef.current);
@@ -43,6 +54,26 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
   }, [isOpen]);
 
   if (!isOpen) return null;
+
+  const handleTestComfyConnection = async () => {
+    setComfyTesting(true);
+    setComfyStatus(null);
+    try {
+      const targetUrl = comfyConfig.url || 'http://127.0.0.1:8188';
+      const res = await fetch(`/api/comfyui/status?url=${encodeURIComponent(targetUrl)}`);
+      const data = await res.json();
+      setComfyStatus(data);
+      if (data.connected && data.checkpoints && data.checkpoints.length > 0) {
+        if (!comfyConfig.checkpoint || !data.checkpoints.includes(comfyConfig.checkpoint)) {
+          setComfyConfig(prev => ({ ...prev, checkpoint: data.checkpoints[0] }));
+        }
+      }
+    } catch (err) {
+      setComfyStatus({ connected: false, error: err.message, checkpoints: [] });
+    } finally {
+      setComfyTesting(false);
+    }
+  };
 
   const handleSave = (e) => {
     e.preventDefault();
@@ -56,7 +87,8 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
         apiKey: trackerApiKey,
         baseUrl: trackerBaseUrl,
         modelName: trackerModelName
-      }
+      },
+      comfyConfig
     });
     setSaveSuccess(true);
     if (onSave) {
@@ -74,119 +106,361 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
 
   return (
     <div className="modal-overlay">
-      <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+      <div className="modal-content settings-modal-content" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h3>LLM Configuration</h3>
+          <div className="settings-tab-nav">
+            <button
+              type="button"
+              className={`settings-tab-btn ${activeTab === 'llm' ? 'active' : ''}`}
+              onClick={() => setActiveTab('llm')}
+            >
+              🤖 大模型与状态机 (LLM)
+            </button>
+            <button
+              type="button"
+              className={`settings-tab-btn ${activeTab === 'comfy' ? 'active' : ''}`}
+              onClick={() => setActiveTab('comfy')}
+            >
+              🎨 ComfyUI 本地配图
+            </button>
+          </div>
           <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
             ✕
           </button>
         </div>
+
         <form onSubmit={handleSave}>
-          <div className="modal-body">
-            <div className="form-group">
-              <label className="hud-label" htmlFor="llm-api-key">API Key</label>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <input
-                  id="llm-api-key"
-                  type={showApiKey ? 'text' : 'password'}
-                  className="hud-input"
-                  placeholder="sk-..."
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  autoComplete="off"
-                />
-                <button
-                  type="button"
-                  className="hud-button"
-                  style={{ padding: '0.5rem 0.75rem', fontSize: '0.75rem', whiteSpace: 'nowrap' }}
-                  onClick={() => setShowApiKey(!showApiKey)}
-                >
-                  {showApiKey ? 'Hide' : 'Show'}
-                </button>
-              </div>
-            </div>
+          <div className="modal-body settings-modal-body">
+            {activeTab === 'llm' && (
+              <>
+                <h4 style={{ color: 'var(--hud-blue)', margin: '0 0 0.75rem 0', fontSize: '0.95rem' }}>
+                  🧠 主导演大模型 (LLM Director)
+                </h4>
+                <div className="form-group">
+                  <label className="hud-label" htmlFor="llm-api-key">API Key</label>
+                  <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    <input
+                      id="llm-api-key"
+                      type={showApiKey ? 'text' : 'password'}
+                      className="hud-input"
+                      placeholder="sk-..."
+                      value={apiKey}
+                      onChange={(e) => setApiKey(e.target.value)}
+                      autoComplete="off"
+                    />
+                    <button
+                      type="button"
+                      className="hud-button"
+                      style={{ padding: '0.5rem 0.75rem', fontSize: '0.75rem', whiteSpace: 'nowrap' }}
+                      onClick={() => setShowApiKey(!showApiKey)}
+                    >
+                      {showApiKey ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
+                </div>
 
-            <div className="form-group">
-              <label className="hud-label" htmlFor="llm-base-url">Base URL</label>
-              <input
-                id="llm-base-url"
-                type="text"
-                className="hud-input"
-                placeholder="e.g. https://openrouter.ai/api/v1"
-                value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
-              />
-            </div>
+                <div className="form-group">
+                  <label className="hud-label" htmlFor="llm-base-url">Base URL</label>
+                  <input
+                    id="llm-base-url"
+                    type="text"
+                    className="hud-input"
+                    placeholder="e.g. https://openrouter.ai/api/v1"
+                    value={baseUrl}
+                    onChange={(e) => setBaseUrl(e.target.value)}
+                  />
+                </div>
 
-            <div className="form-group">
-              <label className="hud-label" htmlFor="llm-model-name">Model Name</label>
-              <input
-                id="llm-model-name"
-                type="text"
-                className="hud-input"
-                placeholder="e.g. google/gemini-2.5-flash, deepseek/deepseek-chat"
-                value={modelName}
-                onChange={(e) => setModelName(e.target.value)}
-              />
-            </div>
+                <div className="form-group">
+                  <label className="hud-label" htmlFor="llm-model-name">Model Name</label>
+                  <input
+                    id="llm-model-name"
+                    type="text"
+                    className="hud-input"
+                    placeholder="e.g. google/gemini-2.5-flash, deepseek/deepseek-chat"
+                    value={modelName}
+                    onChange={(e) => setModelName(e.target.value)}
+                  />
+                </div>
 
-            <div style={{ borderTop: '1px dashed rgba(255, 255, 255, 0.1)', margin: '1.25rem 0 1rem 0' }} />
-            <h4 style={{ color: 'var(--hud-blue)', margin: '0 0 0.5rem 0', fontSize: '0.95rem' }}>
-              🌐 World State Tracker (状态追踪模型)
-            </h4>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.78rem', margin: '0 0 1rem 0', lineHeight: '1.4' }}>
-              若留空，状态追踪（时间、地点、人物及任务监控）将自动沿用上方主模型的配置。
-            </p>
+                <div style={{ borderTop: '1px dashed rgba(255, 255, 255, 0.1)', margin: '1.25rem 0 1rem 0' }} />
+                <h4 style={{ color: 'var(--hud-blue)', margin: '0 0 0.5rem 0', fontSize: '0.95rem' }}>
+                  🌐 World State Tracker (状态追踪模型)
+                </h4>
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.78rem', margin: '0 0 1rem 0', lineHeight: '1.4' }}>
+                  若留空，状态追踪（时间、地点、人物及任务监控）将自动沿用上方主模型的配置。
+                </p>
 
-            <div className="form-group">
-              <label className="hud-label" htmlFor="tracker-api-key">Tracker API Key</label>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <input
-                  id="tracker-api-key"
-                  type={showTrackerApiKey ? 'text' : 'password'}
-                  className="hud-input"
-                  placeholder="sk-... (留空默认和主模型一致)"
-                  value={trackerApiKey}
-                  onChange={(e) => setTrackerApiKey(e.target.value)}
-                  autoComplete="off"
-                />
-                <button
-                  type="button"
-                  className="hud-button"
-                  style={{ padding: '0.5rem 0.75rem', fontSize: '0.75rem', whiteSpace: 'nowrap' }}
-                  onClick={() => setShowTrackerApiKey(!showTrackerApiKey)}
-                >
-                  {showTrackerApiKey ? 'Hide' : 'Show'}
-                </button>
-              </div>
-            </div>
+                <div className="form-group">
+                  <label className="hud-label" htmlFor="tracker-api-key">Tracker API Key</label>
+                  <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    <input
+                      id="tracker-api-key"
+                      type={showTrackerApiKey ? 'text' : 'password'}
+                      className="hud-input"
+                      placeholder="sk-... (留空默认和主模型一致)"
+                      value={trackerApiKey}
+                      onChange={(e) => setTrackerApiKey(e.target.value)}
+                      autoComplete="off"
+                    />
+                    <button
+                      type="button"
+                      className="hud-button"
+                      style={{ padding: '0.5rem 0.75rem', fontSize: '0.75rem', whiteSpace: 'nowrap' }}
+                      onClick={() => setShowTrackerApiKey(!showTrackerApiKey)}
+                    >
+                      {showTrackerApiKey ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
+                </div>
 
-            <div className="form-group">
-              <label className="hud-label" htmlFor="tracker-base-url">Tracker Base URL</label>
-              <input
-                id="tracker-base-url"
-                type="text"
-                className="hud-input"
-                placeholder="e.g. https://openrouter.ai/api/v1 (留空和主模型一致)"
-                value={trackerBaseUrl}
-                onChange={(e) => setTrackerBaseUrl(e.target.value)}
-              />
-            </div>
+                <div className="form-group">
+                  <label className="hud-label" htmlFor="tracker-base-url">Tracker Base URL</label>
+                  <input
+                    id="tracker-base-url"
+                    type="text"
+                    className="hud-input"
+                    placeholder="e.g. https://openrouter.ai/api/v1 (留空和主模型一致)"
+                    value={trackerBaseUrl}
+                    onChange={(e) => setTrackerBaseUrl(e.target.value)}
+                  />
+                </div>
 
-            <div className="form-group">
-              <label className="hud-label" htmlFor="tracker-model-name">Tracker Model Name</label>
-              <input
-                id="tracker-model-name"
-                type="text"
-                className="hud-input"
-                placeholder="e.g. google/gemini-2.5-flash (留空和主模型一致)"
-                value={trackerModelName}
-                onChange={(e) => setTrackerModelName(e.target.value)}
-              />
-            </div>
+                <div className="form-group">
+                  <label className="hud-label" htmlFor="tracker-model-name">Tracker Model Name</label>
+                  <input
+                    id="tracker-model-name"
+                    type="text"
+                    className="hud-input"
+                    placeholder="e.g. google/gemini-2.5-flash (留空和主模型一致)"
+                    value={trackerModelName}
+                    onChange={(e) => setTrackerModelName(e.target.value)}
+                  />
+                </div>
+              </>
+            )}
+
+            {activeTab === 'comfy' && (
+              <>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                  <h4 style={{ color: 'var(--hud-blue)', margin: 0, fontSize: '0.95rem' }}>
+                    🎨 本地 ComfyUI 生图服务配置
+                  </h4>
+                  <button
+                    type="button"
+                    className="hud-button hud-button-sm hud-button-blue"
+                    onClick={handleTestComfyConnection}
+                    disabled={comfyTesting}
+                  >
+                    {comfyTesting ? '⚡ 检测中...' : '🔍 测试连接'}
+                  </button>
+                </div>
+
+                <div className="form-group">
+                  <label className="hud-label" htmlFor="comfy-url">ComfyUI 服务地址 (API Endpoint)</label>
+                  <input
+                    id="comfy-url"
+                    type="text"
+                    className="hud-input"
+                    placeholder="http://127.0.0.1:8188"
+                    value={comfyConfig.url || ''}
+                    onChange={(e) => setComfyConfig({ ...comfyConfig, url: e.target.value })}
+                  />
+                </div>
+
+                {comfyStatus && (
+                  <div className={`comfy-status-badge ${comfyStatus.connected ? 'status-ok' : 'status-err'}`}>
+                    {comfyStatus.connected ? (
+                      <div>
+                        <strong>🟢 ComfyUI 已在线</strong> (v{comfyStatus.system?.comfyui_version || '未知'}) | 设备: {comfyStatus.devices?.[0]?.name?.toUpperCase() || 'CPU'}
+                        {comfyStatus.checkpoints?.length > 0 && (
+                          <div style={{ marginTop: '0.25rem', fontSize: '0.75rem' }}>
+                            已发现 {comfyStatus.checkpoints.length} 个可用 Checkpoint 检查点模型
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div>
+                        <strong>🔴 无法连接至 ComfyUI 服务</strong>: {comfyStatus.error || '连接被拒绝'}
+                        <div style={{ fontSize: '0.75rem', marginTop: '0.25rem' }}>
+                          请确保本地已运行 ComfyUI (默认端口: 8188)
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="form-group">
+                  <label className="hud-label">Checkpoint 检查点模型</label>
+                  {comfyStatus?.checkpoints && comfyStatus.checkpoints.length > 0 ? (
+                    <select
+                      className="hud-input"
+                      value={comfyConfig.checkpoint || ''}
+                      onChange={(e) => setComfyConfig({ ...comfyConfig, checkpoint: e.target.value })}
+                    >
+                      {comfyStatus.checkpoints.map((ckpt) => (
+                        <option key={ckpt} value={ckpt}>
+                          {ckpt}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      className="hud-input"
+                      placeholder="e.g. sd_xl_base_1.0.safetensors"
+                      value={comfyConfig.checkpoint || ''}
+                      onChange={(e) => setComfyConfig({ ...comfyConfig, checkpoint: e.target.value })}
+                    />
+                  )}
+                </div>
+
+                <div className="form-row-2col">
+                  <div className="form-group">
+                    <label className="hud-label">图像宽度 (Width)</label>
+                    <input
+                      type="number"
+                      step="64"
+                      className="hud-input"
+                      value={comfyConfig.width || 768}
+                      onChange={(e) => setComfyConfig({ ...comfyConfig, width: Number(e.target.value) })}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="hud-label">图像高度 (Height)</label>
+                    <input
+                      type="number"
+                      step="64"
+                      className="hud-input"
+                      value={comfyConfig.height || 768}
+                      onChange={(e) => setComfyConfig({ ...comfyConfig, height: Number(e.target.value) })}
+                    />
+                  </div>
+                </div>
+
+                <div className="quick-resolution-row">
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>快速比例:</span>
+                  {[
+                    { label: '512x512', w: 512, h: 512 },
+                    { label: '768x768', w: 768, h: 768 },
+                    { label: '1024x1024', w: 1024, h: 1024 },
+                    { label: '832x1216 (竖屏9:16)', w: 832, h: 1216 },
+                    { label: '1216x832 (宽屏16:9)', w: 1216, h: 832 }
+                  ].map(res => (
+                    <button
+                      key={res.label}
+                      type="button"
+                      className="quick-res-btn"
+                      onClick={() => setComfyConfig({ ...comfyConfig, width: res.w, height: res.h })}
+                    >
+                      {res.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="form-row-3col" style={{ marginTop: '0.75rem' }}>
+                  <div className="form-group">
+                    <label className="hud-label">采样步数 (Steps)</label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="100"
+                      className="hud-input"
+                      value={comfyConfig.steps || 12}
+                      onChange={(e) => setComfyConfig({ ...comfyConfig, steps: Number(e.target.value) })}
+                    />
+                    <div style={{ display: 'flex', gap: '0.25rem', marginTop: '0.35rem' }}>
+                      {[
+                        { label: '8 步(极速)', val: 8 },
+                        { label: '12 步(推荐)', val: 12 },
+                        { label: '20 步(精细)', val: 20 }
+                      ].map(st => (
+                        <button
+                          key={st.val}
+                          type="button"
+                          className="quick-res-btn"
+                          style={{
+                            fontSize: '0.68rem',
+                            padding: '0.15rem 0.35rem',
+                            background: comfyConfig.steps === st.val ? 'rgba(0, 229, 255, 0.25)' : 'rgba(255, 255, 255, 0.05)',
+                            borderColor: comfyConfig.steps === st.val ? 'var(--hud-cyan)' : 'transparent'
+                          }}
+                          onClick={() => setComfyConfig({ ...comfyConfig, steps: st.val })}
+                        >
+                          {st.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="form-group">
+                    <label className="hud-label">引导系数 (CFG)</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="1"
+                      max="20"
+                      className="hud-input"
+                      value={comfyConfig.cfg || 7.0}
+                      onChange={(e) => setComfyConfig({ ...comfyConfig, cfg: Number(e.target.value) })}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="hud-label">采样器 (Sampler)</label>
+                    <select
+                      className="hud-input"
+                      value={comfyConfig.sampler_name || 'euler'}
+                      onChange={(e) => setComfyConfig({ ...comfyConfig, sampler_name: e.target.value })}
+                    >
+                      <option value="euler">euler</option>
+                      <option value="euler_ancestral">euler_ancestral</option>
+                      <option value="dpmpp_2m">dpmpp_2m</option>
+                      <option value="dpmpp_2m_sde">dpmpp_2m_sde</option>
+                      <option value="dpmpp_sde">dpmpp_sde</option>
+                      <option value="ddim">ddim</option>
+                      <option value="uni_pc">uni_pc</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="form-group">
+                  <label className="hud-label">画面风格前缀 (Style Prefix)</label>
+                  <input
+                    type="text"
+                    className="hud-input"
+                    placeholder="masterpiece, high quality, highly detailed, cinematic lighting, "
+                    value={comfyConfig.stylePrefix || ''}
+                    onChange={(e) => setComfyConfig({ ...comfyConfig, stylePrefix: e.target.value })}
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label className="hud-label">负面提示词 (Negative Prompt)</label>
+                  <input
+                    type="text"
+                    className="hud-input"
+                    placeholder="low quality, bad anatomy, blurry, distorted, watermark, text"
+                    value={comfyConfig.negativePrompt || ''}
+                    onChange={(e) => setComfyConfig({ ...comfyConfig, negativePrompt: e.target.value })}
+                  />
+                </div>
+
+                <div className="form-group checkbox-row" style={{ marginTop: '0.75rem' }}>
+                  <label className="switch-label">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(comfyConfig.autoGenerate)}
+                      onChange={(e) => setComfyConfig({ ...comfyConfig, autoGenerate: e.target.checked })}
+                    />
+                    <span style={{ marginLeft: '0.5rem', fontSize: '0.85rem' }}>
+                      ⚡ 自动为每幕推演生成配图（若关闭，可在对话气泡上随时点击「🎨 绘制配图」）
+                    </span>
+                  </label>
+                </div>
+              </>
+            )}
 
             {saveSuccess && (
-              <div style={{ color: 'var(--hud-green)', fontSize: '0.875rem', marginTop: '0.5rem', textAlign: 'center' }}>
+              <div style={{ color: 'var(--hud-green)', fontSize: '0.875rem', marginTop: '0.75rem', textAlign: 'center' }}>
                 ✓ Configuration saved successfully!
               </div>
             )}
@@ -207,3 +481,4 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
 }
 
 export default SettingsModal;
+

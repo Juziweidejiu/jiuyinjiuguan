@@ -1,6 +1,6 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert';
-import app, { extractJson, applyAttributeChanges, compressHistory, checkAndCollectActiveTriggers, evaluateActiveTriggers } from '../index.js';
+import app, { extractJson, applyAttributeChanges, compressHistory, checkAndCollectActiveTriggers, evaluateActiveTriggers, buildComfyUIWorkflow, fetchComfyUIStatus, generateIllustrationPrompt, buildVisualPromptFallback } from '../index.js';
 
 let server;
 let baseUrl;
@@ -619,4 +619,133 @@ test('evaluateActiveTriggers returns matchedTriggers and records triggers in gam
   assert.ok(triggerLogs.length >= 1, "Should have recorded trigger event in history");
   assert.match(triggerLogs[0].content, /已被激活/);
 });
+
+test('buildComfyUIWorkflow constructs valid standard API workflow graph', () => {
+  const workflow = buildComfyUIWorkflow({
+    promptText: 'rainy cyberpunk alley',
+    negativePrompt: 'blurry, ugly',
+    checkpoint: 'sd_xl_base_1.0.safetensors',
+    width: 1024,
+    height: 1024,
+    steps: 25,
+    cfg: 8.0,
+    sampler_name: 'dpmpp_2m',
+    scheduler: 'karras',
+    seed: 99999
+  });
+
+  assert.strictEqual(workflow["3"].class_type, "KSampler");
+  assert.strictEqual(workflow["3"].inputs.steps, 25);
+  assert.strictEqual(workflow["3"].inputs.cfg, 8.0);
+  assert.strictEqual(workflow["3"].inputs.sampler_name, "dpmpp_2m");
+  assert.strictEqual(workflow["3"].inputs.scheduler, "karras");
+  assert.strictEqual(workflow["3"].inputs.seed, 99999);
+  assert.strictEqual(workflow["4"].inputs.ckpt_name, "sd_xl_base_1.0.safetensors");
+  assert.strictEqual(workflow["5"].inputs.width, 1024);
+  assert.strictEqual(workflow["5"].inputs.height, 1024);
+  assert.match(workflow["6"].inputs.text, /rainy cyberpunk alley/);
+  assert.strictEqual(workflow["7"].inputs.text, "blurry, ugly");
+  assert.strictEqual(workflow["9"].class_type, "SaveImage");
+});
+
+test('/api/comfyui/status checks connectivity and returns status schema', async () => {
+  const res = await fetch(`${baseUrl}/api/comfyui/status?url=http://127.0.0.1:8188`);
+  assert.strictEqual(res.status, 200);
+  const data = await res.json();
+  assert.strictEqual(typeof data.connected, 'boolean');
+  assert.ok(Array.isArray(data.checkpoints));
+});
+
+test('/api/comfyui/generate returns error on missing prompt', async () => {
+  const res = await fetch(`${baseUrl}/api/comfyui/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({})
+  });
+  assert.strictEqual(res.status, 400);
+  const data = await res.json();
+  assert.match(data.error, /required/);
+});
+
+test('/api/comfyui/view requires filename parameter', async () => {
+  const res = await fetch(`${baseUrl}/api/comfyui/view`);
+  assert.strictEqual(res.status, 400);
+});
+
+test('generateIllustrationPrompt synthesizes context-aware prompt correctly with and without apiKey', async () => {
+  const mockStory = {
+    title: '赛博朋克：不夜城',
+    description: '霓虹闪烁的黑暗未来都市。',
+    npcTemplates: [{ id: 'k', name: '老K', description: '义体医生' }]
+  };
+
+  const mockGameState = {
+    currentTime: '暴雨深夜',
+    currentLocation: '黑诊所后巷',
+    questStatus: '交付未知芯片',
+    npcs: { k: { name: '老K', description: '黑市义体医生', status: { 好感度: 60 } } }
+  };
+
+  // Test fallback without apiKey
+  const fallback = await generateIllustrationPrompt({
+    story: mockStory,
+    gameState: mockGameState,
+    currentSceneText: '老K在无影灯下递给你一块泛着幽蓝光芒的军工加密芯片。',
+    apiKey: ''
+  });
+
+  assert.ok(fallback.positivePrompt.includes('masterpiece'));
+  assert.ok(fallback.positivePrompt.includes('cyberpunk'));
+  assert.ok(fallback.positivePrompt.includes('cybernetic doctor'));
+  assert.ok(fallback.positivePrompt.includes('microchip'));
+  assert.ok(fallback.negativePrompt.includes('low quality'));
+
+  // Test LLM synthesis when fetch is mocked
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    if (typeof url === 'string' && url.includes('/chat/completions')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                positivePrompt: "masterpiece, best quality, cinematic shot of cybernetic doctor in dark neon rain-slicked clinic holding a glowing encrypted data chip, highly detailed, 8k",
+                negativePrompt: "low quality, bad anatomy, blurry, distorted, modern clothes, text"
+              })
+            }
+          }]
+        })
+      };
+    }
+    return originalFetch(url, options);
+  };
+
+  try {
+    const result = await generateIllustrationPrompt({
+      story: mockStory,
+      gameState: mockGameState,
+      currentSceneText: '老K在无影灯下递给你一块泛着幽蓝光芒的军工加密芯片。',
+      apiKey: 'test-key',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      modelName: 'gpt-4o'
+    });
+
+    assert.match(result.positivePrompt, /cybernetic doctor/);
+    assert.match(result.positivePrompt, /glowing encrypted data chip/);
+    assert.match(result.negativePrompt, /bad anatomy/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('/api/comfyui/progress/:promptId returns status object', async () => {
+  const res = await fetch(`${baseUrl}/api/comfyui/progress/fake-prompt-id?comfyUrl=http://127.0.0.1:8188`);
+  assert.strictEqual(res.status, 200);
+  const data = await res.json();
+  assert.strictEqual(typeof data.completed, 'boolean');
+});
+
+
 

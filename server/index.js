@@ -247,6 +247,338 @@ app.post('/api/game/init', (req, res) => {
   }
 });
 
+// --- ComfyUI Endpoints ---
+
+// API: Get ComfyUI status and installed checkpoints
+app.get('/api/comfyui/status', async (req, res) => {
+  try {
+    const comfyUrl = req.query.url || 'http://127.0.0.1:8188';
+    const status = await fetchComfyUIStatus(comfyUrl);
+    res.json(status);
+  } catch (error) {
+    res.status(500).json({ connected: false, error: error.message, checkpoints: [] });
+  }
+});
+
+// API: Submit prompt asynchronously without blocking HTTP connection
+app.post('/api/comfyui/prompt', async (req, res) => {
+  try {
+    const {
+      storyId,
+      gameState,
+      currentSceneText,
+      promptText,
+      negativePrompt: rawNegative,
+      checkpoint,
+      width,
+      height,
+      steps,
+      cfg,
+      sampler_name,
+      scheduler,
+      stylePrefix,
+      comfyUrl = 'http://127.0.0.1:8188',
+      workflowOverride,
+      apiKey,
+      baseUrl,
+      modelName
+    } = req.body;
+
+    let effectivePositive = promptText;
+    let effectiveNegative = rawNegative || 'low quality, bad anatomy, blurry, distorted, watermark, text, out of frame';
+
+    // Synthesize prompt using Painting LLM with full context if available
+    let story = null;
+    if (storyId) {
+      story = loadStoryFile(storyId);
+    } else if (gameState?.storyId) {
+      story = loadStoryFile(gameState.storyId);
+    }
+
+    if (currentSceneText || gameState || story) {
+      try {
+        const synthesized = await generateIllustrationPrompt({
+          story,
+          gameState,
+          currentSceneText: currentSceneText || promptText,
+          apiKey,
+          baseUrl,
+          modelName
+        });
+        if (synthesized && synthesized.positivePrompt) {
+          effectivePositive = synthesized.positivePrompt;
+          if (synthesized.negativePrompt) {
+            effectiveNegative = synthesized.negativePrompt;
+          }
+        }
+      } catch (synthErr) {
+        console.error('Painting LLM synthesis error, fallback to raw prompt:', synthErr);
+      }
+    }
+
+    if (!effectivePositive && !workflowOverride) {
+      return res.status(400).json({ error: 'Prompt text or scene context is required' });
+    }
+
+    const base = comfyUrl.replace(/\/+$/, '');
+    let workflow = workflowOverride;
+
+    if (!workflow || typeof workflow !== 'object') {
+      workflow = buildComfyUIWorkflow({
+        promptText: effectivePositive,
+        negativePrompt: effectiveNegative,
+        checkpoint,
+        width,
+        height,
+        steps,
+        cfg,
+        sampler_name,
+        scheduler,
+        stylePrefix: '' // LLM already produces complete masterpiece prompt
+      });
+    }
+
+    // Submit prompt to ComfyUI
+    const submitRes = await fetch(`${base}/prompt`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: workflow })
+    });
+
+    if (!submitRes.ok) {
+      const errText = await submitRes.text();
+      throw new Error(`ComfyUI prompt submission failed (${submitRes.status}): ${errText}`);
+    }
+
+    const submitData = await submitRes.json();
+    const promptId = submitData.prompt_id;
+    if (!promptId) {
+      throw new Error('ComfyUI did not return a valid prompt_id');
+    }
+
+    return res.json({
+      success: true,
+      promptId,
+      positivePrompt: effectivePositive,
+      negativePrompt: effectiveNegative
+    });
+  } catch (err) {
+    console.error('ComfyUI Prompt Error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// API: Check progress / history of a prompt asynchronously
+app.get('/api/comfyui/progress/:promptId', async (req, res) => {
+  try {
+    const { promptId } = req.params;
+    const { comfyUrl = 'http://127.0.0.1:8188' } = req.query;
+    const base = comfyUrl.replace(/\/+$/, '');
+
+    const histRes = await fetch(`${base}/history/${promptId}`);
+    if (!histRes.ok) {
+      return res.json({ completed: false, status: 'connecting' });
+    }
+
+    const histData = await histRes.json();
+    const item = histData[promptId];
+
+    if (!item) {
+      // Check queue to see if it is running or pending
+      const queueRes = await fetch(`${base}/queue`);
+      let inQueue = false;
+      if (queueRes.ok) {
+        const qData = await queueRes.json();
+        inQueue = (qData.queue_running || []).some(entry => entry[1] === promptId) ||
+                  (qData.queue_pending || []).some(entry => entry[1] === promptId);
+      }
+      return res.json({ completed: false, status: inQueue ? 'running' : 'waiting' });
+    }
+
+    // Check if error occurred
+    if (item.status && item.status.status_str === 'error') {
+      const msgs = item.status.messages || [];
+      const errDetail = msgs.find(m => m[0] === 'execution_error')?.[1]?.exception_message || 'ComfyUI execution error';
+      return res.json({ completed: true, success: false, error: errDetail });
+    }
+
+    // Check for output image
+    let imageInfo = null;
+    if (item.outputs) {
+      for (const nodeOut of Object.values(item.outputs)) {
+        if (Array.isArray(nodeOut.images) && nodeOut.images.length > 0) {
+          imageInfo = nodeOut.images[0];
+          break;
+        }
+      }
+    }
+
+    if (imageInfo) {
+      const viewUrl = `/api/comfyui/view?filename=${encodeURIComponent(imageInfo.filename)}&subfolder=${encodeURIComponent(imageInfo.subfolder || '')}&type=${encodeURIComponent(imageInfo.type || 'output')}&comfyUrl=${encodeURIComponent(base)}`;
+      return res.json({
+        completed: true,
+        success: true,
+        image: imageInfo,
+        viewUrl
+      });
+    }
+
+    if (item.status && item.status.completed) {
+      return res.json({ completed: true, success: false, error: 'ComfyUI finished but no image was output.' });
+    }
+
+    return res.json({ completed: false, status: 'running' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// API: Generate image via ComfyUI
+app.post('/api/comfyui/generate', async (req, res) => {
+  try {
+    const {
+      promptText,
+      negativePrompt,
+      checkpoint,
+      width,
+      height,
+      steps,
+      cfg,
+      sampler_name,
+      scheduler,
+      stylePrefix,
+      comfyUrl = 'http://127.0.0.1:8188',
+      workflowOverride
+    } = req.body;
+
+    if (!promptText && !workflowOverride) {
+      return res.status(400).json({ error: 'Prompt text or workflow is required' });
+    }
+
+    const base = comfyUrl.replace(/\/+$/, '');
+    let workflow = workflowOverride;
+
+    if (!workflow || typeof workflow !== 'object') {
+      workflow = buildComfyUIWorkflow({
+        promptText,
+        negativePrompt,
+        checkpoint,
+        width,
+        height,
+        steps,
+        cfg,
+        sampler_name,
+        scheduler,
+        stylePrefix
+      });
+    }
+
+    // Submit prompt to ComfyUI
+    const submitRes = await fetch(`${base}/prompt`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: workflow })
+    });
+
+    if (!submitRes.ok) {
+      const errText = await submitRes.text();
+      throw new Error(`ComfyUI prompt submission failed (${submitRes.status}): ${errText}`);
+    }
+
+    const submitData = await submitRes.json();
+    const promptId = submitData.prompt_id;
+    if (!promptId) {
+      throw new Error('ComfyUI did not return a valid prompt_id');
+    }
+
+    // Poll history for completion (up to 600 seconds for Mac MPS/CPU diffusion)
+    const maxPollMs = 600000;
+    const pollIntervalMs = 1000;
+    const startTime = Date.now();
+    let imageInfo = null;
+
+    while (Date.now() - startTime < maxPollMs) {
+      await new Promise(r => setTimeout(r, pollIntervalMs));
+      try {
+        const histRes = await fetch(`${base}/history/${promptId}`);
+        if (!histRes.ok) continue;
+        const histData = await histRes.json();
+        const item = histData[promptId];
+        if (item) {
+          // Check if execution failed
+          if (item.status && item.status.status_str === 'error') {
+            const msgs = item.status.messages || [];
+            const errDetail = msgs.find(m => m[0] === 'execution_error')?.[1]?.exception_message || 'ComfyUI execution error';
+            throw new Error(errDetail);
+          }
+
+          // Search for output images
+          if (item.outputs) {
+            for (const nodeOut of Object.values(item.outputs)) {
+              if (Array.isArray(nodeOut.images) && nodeOut.images.length > 0) {
+                imageInfo = nodeOut.images[0];
+                break;
+              }
+            }
+          }
+
+          if (imageInfo || (item.status && item.status.completed)) {
+            break;
+          }
+        }
+      } catch (pollErr) {
+        if (pollErr.message.includes('ComfyUI execution error') || pollErr.message.includes('SafetensorError') || pollErr.message.includes('Error while deserializing header')) {
+          throw pollErr;
+        }
+      }
+    }
+
+    if (!imageInfo) {
+      throw new Error('ComfyUI image generation timed out or produced no image output.');
+    }
+
+    const viewUrl = `/api/comfyui/view?filename=${encodeURIComponent(imageInfo.filename)}&subfolder=${encodeURIComponent(imageInfo.subfolder || '')}&type=${encodeURIComponent(imageInfo.type || 'output')}&comfyUrl=${encodeURIComponent(base)}`;
+
+    return res.json({
+      success: true,
+      promptId,
+      image: imageInfo,
+      viewUrl,
+      promptText
+    });
+  } catch (err) {
+    console.error('ComfyUI Generate Error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// API: Proxy ComfyUI image view to avoid browser CORS/cross-port limitations
+app.get('/api/comfyui/view', async (req, res) => {
+  try {
+    const { filename, subfolder = '', type = 'output', comfyUrl = 'http://127.0.0.1:8188' } = req.query;
+    if (!filename) {
+      return res.status(400).send('Filename required');
+    }
+
+    const base = comfyUrl.replace(/\/+$/, '');
+    const targetUrl = `${base}/view?filename=${encodeURIComponent(filename)}&subfolder=${encodeURIComponent(subfolder)}&type=${encodeURIComponent(type)}`;
+
+    const imgRes = await fetch(targetUrl);
+    if (!imgRes.ok) {
+      return res.status(imgRes.status).send('Failed to fetch image from ComfyUI');
+    }
+
+    const contentType = imgRes.headers.get('content-type') || 'image/png';
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+
+    const buffer = Buffer.from(await imgRes.arrayBuffer());
+    res.send(buffer);
+  } catch (err) {
+    res.status(500).send(err.message);
+  }
+});
+
 // API: Make predefined choice
 app.post('/api/game/choice', async (req, res) => {
   try {
@@ -559,6 +891,275 @@ export const checkAndCollectActiveTriggers = (currentGameState, story, playerInp
   return activePromptsText;
 };
 
+// --- ComfyUI Integration Helpers ---
+export const buildComfyUIWorkflow = ({
+  promptText,
+  negativePrompt = 'low quality, bad anatomy, blurry, distorted, watermark, text',
+  checkpoint = 'sd_xl_base_1.0.safetensors',
+  width = 768,
+  height = 768,
+  steps = 12,
+  cfg = 7.0,
+  sampler_name = 'euler',
+  scheduler = 'normal',
+  seed = null,
+  stylePrefix = 'masterpiece, high quality, highly detailed, cinematic lighting, '
+}) => {
+  const finalPositive = `${stylePrefix || ''}${promptText || 'cinematic scene'}`;
+  const randomSeed = seed !== null && seed !== undefined ? Number(seed) : Math.floor(Math.random() * 1000000000);
+
+  return {
+    "3": {
+      "class_type": "KSampler",
+      "inputs": {
+        "cfg": Number(cfg) || 7.0,
+        "denoise": 1,
+        "latent_image": ["5", 0],
+        "model": ["4", 0],
+        "negative": ["7", 0],
+        "positive": ["6", 0],
+        "sampler_name": sampler_name || "euler",
+        "scheduler": scheduler || "normal",
+        "seed": randomSeed,
+        "steps": Number(steps) || 20
+      }
+    },
+    "4": {
+      "class_type": "CheckpointLoaderSimple",
+      "inputs": {
+        "ckpt_name": checkpoint || "sd_xl_base_1.0.safetensors"
+      }
+    },
+    "5": {
+      "class_type": "EmptyLatentImage",
+      "inputs": {
+        "batch_size": 1,
+        "height": Number(height) || 768,
+        "width": Number(width) || 768
+      }
+    },
+    "6": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "clip": ["4", 1],
+        "text": finalPositive
+      }
+    },
+    "7": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "clip": ["4", 1],
+        "text": negativePrompt || "low quality, bad quality, blurry"
+      }
+    },
+    "8": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": ["3", 0],
+        "vae": ["4", 2]
+      }
+    },
+    "9": {
+      "class_type": "SaveImage",
+      "inputs": {
+        "filename_prefix": "TRPG_Scene",
+        "images": ["8", 0]
+      }
+    }
+  };
+};
+
+export const fetchComfyUIStatus = async (comfyUrl = 'http://127.0.0.1:8188') => {
+  const base = comfyUrl.replace(/\/+$/, '');
+  try {
+    const statsRes = await fetch(`${base}/system_stats`, { signal: AbortSignal.timeout(3000) });
+    if (!statsRes.ok) throw new Error(`Status ${statsRes.status}`);
+    const stats = await statsRes.json();
+
+    let checkpoints = [];
+    try {
+      const objRes = await fetch(`${base}/object_info/CheckpointLoaderSimple`, { signal: AbortSignal.timeout(3000) });
+      if (objRes.ok) {
+        const objInfo = await objRes.json();
+        const ckptList = objInfo?.CheckpointLoaderSimple?.input?.required?.ckpt_name?.[0];
+        if (Array.isArray(ckptList)) {
+          checkpoints = ckptList;
+        }
+      }
+    } catch {
+      // Ignore
+    }
+
+    return {
+      connected: true,
+      url: base,
+      system: stats.system || {},
+      devices: stats.devices || [],
+      checkpoints
+    };
+  } catch (err) {
+    return {
+      connected: false,
+      url: base,
+      error: err.message,
+      checkpoints: []
+    };
+  }
+};
+
+// Build pure-English genre & semantic fallback prompt when no LLM API key is available
+export const buildVisualPromptFallback = ({ story, gameState, currentSceneText = '' }) => {
+  const combined = `${story?.title || ''} ${story?.description || ''} ${gameState?.currentLocation || ''} ${currentSceneText}`.toLowerCase();
+
+  let genreTokens = 'cinematic concept art, detailed fantasy scene, dramatic lighting';
+  let subjectTokens = '';
+  let envTokens = 'detailed background, atmospheric depth of field';
+
+  // 1. Detect Genre
+  if (combined.includes('赛博') || combined.includes('朋克') || combined.includes('cyber') || combined.includes('义体') || combined.includes('芯片') || combined.includes('不夜城') || combined.includes('黑客') || combined.includes('机械')) {
+    genreTokens = 'cyberpunk noir, futuristic sci-fi city, 8k concept art, Unreal Engine 5 render style';
+    envTokens = 'rain-slicked neon street, dim atmospheric fog, flickering holographic advertisements, metallic structures';
+  } else if (combined.includes('仙侠') || combined.includes('修真') || combined.includes('修仙') || combined.includes('道') || combined.includes('飞剑') || combined.includes('宗门') || combined.includes('青云') || combined.includes('灵气')) {
+    genreTokens = 'oriental xianxia, ancient chinese fantasy, elegant daoist martial arts concept art';
+    envTokens = 'ethereal misty mountain peaks, ancient traditional daoist pavilion, glowing spiritual energy particles';
+  } else if (combined.includes('克苏鲁') || combined.includes('密教') || combined.includes('邪神') || combined.includes('san') || combined.includes('调查员') || combined.includes('恐怖') || combined.includes('诡异')) {
+    genreTokens = 'lovecraftian cosmic horror, eerie dark gothic mystery, moody chiaroscuro lighting';
+    envTokens = 'ancient dimly lit Victorian library, forbidden glowing occult runes, eerie green ambient mist';
+  } else if (combined.includes('魔法') || combined.includes('地下城') || combined.includes('地牢') || combined.includes('骑士') || combined.includes('巨龙') || combined.includes('中世纪') || combined.includes('王国')) {
+    genreTokens = 'epic high fantasy RPG, medieval atmospheric concept art, volumetric god rays';
+    envTokens = 'ancient stone castle dungeon, glowing magical torches, mysterious fantasy realm';
+  }
+
+  // 2. Detect Subjects & Specific Items
+  if (combined.includes('老k') || combined.includes('医生') || combined.includes('诊所')) {
+    subjectTokens += 'grizzled cybernetic doctor with mechanical prosthetic arm and cyber eye implant, ';
+  }
+  if (combined.includes('芯片') || combined.includes('chip')) {
+    subjectTokens += 'holding out a glowing encrypted green microchip, ';
+  }
+  if (combined.includes('剑') || combined.includes('刀') || combined.includes('blade') || combined.includes('sword')) {
+    subjectTokens += 'holding a glowing crafted blade, ';
+  }
+  if (combined.includes('枪') || combined.includes('射击') || combined.includes('gun')) {
+    subjectTokens += 'holding a sleek tactical weapon, ';
+  }
+  if (combined.includes('少女') || combined.includes('女子') || combined.includes('女人') || combined.includes('女侠')) {
+    subjectTokens += 'mysterious athletic female operative with sharp focused gaze, ';
+  }
+
+  if (!subjectTokens) {
+    subjectTokens = 'adventurer exploring the mysterious environment, first person perspective, ';
+  }
+
+  const positivePrompt = `masterpiece, best quality, cinematic shot, ${genreTokens}, ${subjectTokens}${envTokens}, volumetric lighting, highly detailed, photorealistic textures, 8k`;
+  const negativePrompt = 'low quality, bad anatomy, blurry, distorted, text, watermark, mutated limbs, cropped, oversaturated, out of frame';
+
+  return { positivePrompt, negativePrompt };
+};
+
+// Synthesize rich, context-aware visual illustration prompts using the Painting LLM
+export const generateIllustrationPrompt = async ({
+  story,
+  gameState,
+  currentSceneText,
+  apiKey,
+  baseUrl,
+  modelName
+}) => {
+  const fallback = buildVisualPromptFallback({ story, gameState, currentSceneText });
+
+  if (!apiKey) {
+    return fallback;
+  }
+
+  const worldTitle = story?.title || 'TRPG Adventure';
+  const worldDesc = story?.description || 'A rich roleplaying universe.';
+  const currentTime = gameState?.currentTime || '未知时间';
+  const currentLocation = gameState?.currentLocation || '未知地点';
+  const questStatus = gameState?.questStatus || '探索世界中';
+
+  // Format NPCs info
+  const npcEntries = Object.entries(gameState?.npcs || {});
+  const npcsDesc = npcEntries.length > 0
+    ? npcEntries.map(([id, n]) => `${n.name} (描述: ${n.description || '无'}, 状态: ${JSON.stringify(n.status || {})})`).join('; ')
+    : '无特定NPC';
+
+  const systemPrompt = `You are a world-class AI Art Director and Lead Concept Artist specializing in Midjourney, Stable Diffusion XL, and cinematic film stills.
+Your goal is to transform the provided TRPG game context into an extraordinary, vivid, highly detailed visual prompt in English for text-to-image diffusion models.
+
+### GAME WORLD CONTEXT:
+- World Setting & Title: ${worldTitle} — ${worldDesc}
+- Current Environment Time: ${currentTime}
+- Current Location: ${currentLocation}
+- Current Quest / Goal: ${questStatus}
+- Key Characters & NPCs Present: ${npcsDesc}
+- Current Dramatic Scene Narrative:
+"${currentSceneText || 'A pivotal dramatic moment in the story.'}"
+
+### INSTRUCTIONS:
+1. Synthesize all elements into a cohesive, cinematic visual composition:
+   - **Subject & Action**: Characters present, their physical look, expressions, clothing/cybernetics/armor/robes, poses, and the specific dramatic action in this scene.
+   - **Environment & Architecture**: Deeply reflective of the world lore (e.g. rain-slicked neon cyberpunk alleyway, misty ancient Daoist mountain peak with floating swords, Victorian occult laboratory with glowing runes).
+   - **Lighting, Palette & Mood**: Volumetric lighting, dramatic chiaroscuro, cinematic depth of field, atmospheric particles/smoke/fog/glow.
+   - **Quality Tokens**: masterpiece, best quality, cinematic shot, 8k resolution, intricate details, trending on artstation, Unreal Engine 5 render style.
+2. Formulate a genre-appropriate **negative prompt** (e.g. avoid modern elements in ancient fantasy, avoid bad anatomy, blurry, mutated hands, watermark, text).
+3. Return ONLY a valid JSON object matching this schema:
+{
+  "positivePrompt": "masterpiece, best quality, cinematic shot of...",
+  "negativePrompt": "low quality, bad anatomy, blurry, distorted, text, watermark, mutated fingers, extra limbs"
+}`;
+
+  let cleanBaseUrl = (baseUrl || 'https://openrouter.ai/api/v1').trim().replace(/\/+$/, '');
+  if (cleanBaseUrl.endsWith('/chat/completions')) {
+    cleanBaseUrl = cleanBaseUrl.slice(0, -'/chat/completions'.length).replace(/\/+$/, '');
+  }
+  if (cleanBaseUrl === 'https://openrouter.ai' || cleanBaseUrl === 'http://openrouter.ai') {
+    cleanBaseUrl = 'https://openrouter.ai/api/v1';
+  } else if (cleanBaseUrl === 'https://openrouter.ai/api' || cleanBaseUrl === 'http://openrouter.ai/api') {
+    cleanBaseUrl = 'https://openrouter.ai/api/v1';
+  }
+  const endpoint = `${cleanBaseUrl}/chat/completions`;
+
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`,
+        'HTTP-Referer': 'https://github.com/google/trpg-frame',
+        'X-Title': 'L-TRPG Engine'
+      },
+      body: JSON.stringify({
+        model: modelName || 'google/gemini-2.5-flash',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: 'Generate the cinematic illustration prompt for this scene now.' }
+        ],
+        temperature: 0.7,
+        response_format: { type: "json_object" }
+      })
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+      const content = data.choices?.[0]?.message?.content;
+      if (content) {
+        const parsed = extractJson(content);
+        if (parsed && parsed.positivePrompt) {
+          return {
+            positivePrompt: parsed.positivePrompt,
+            negativePrompt: parsed.negativePrompt || fallback.negativePrompt
+          };
+        }
+      }
+    }
+  } catch (err) {
+    console.error('generateIllustrationPrompt error:', err);
+  }
+
+  return fallback;
+};
+
 const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl, modelName, activeTriggersText }) => {
   const triggersNotice = activeTriggersText || '';
   const systemPrompt = `你是一个文字RPG游戏的AI游戏主持人（Game Master，简称 GM）。
@@ -572,12 +1173,14 @@ ${triggersNotice}
 请扮演游戏 GM，根据当前故事背景、玩家属性、NPC状态、历史记录以及玩家最新的自由输入行动或对话，生动而富有沉浸感地推动故事剧情发展。
 要求：
 1. 生成接下来的故事叙述 (storyText)。
-2. 如有必要，修改玩家属性或NPC状态 (attributeChanges)。
-3. 如果引入了新NPC，可以通过 newNpc (包含 id, name, description, status) 注册新角色，否则为 null。
+2. 生成一段简短精炼的画面视觉描述英文提示词 (imagePrompt)，用于AI生图模型绘制当前故事场景的插图（描述场景、人物、光影构图与氛围，50词以内，纯英文）。
+3. 如有必要，修改玩家属性或NPC状态 (attributeChanges)。
+4. 如果引入了新NPC，可以通过 newNpc (包含 id, name, description, status) 注册新角色，否则为 null。
 
 你必须仅输出格式规范的JSON对象，不要有任何多余文字或markdown包裹之外的解释：
 {
   "storyText": "故事后续段落...",
+  "imagePrompt": "cinematic shot of cybernetic doctor in dark neon rain-slicked clinic holding a glowing encrypted data chip, highly detailed, 8k",
   "attributeChanges": {
     "player": { "属性名": 增量数值 },
     "npcId": { "状态名": 增量数值 }
@@ -942,7 +1545,11 @@ app.post('/api/game/action', async (req, res) => {
       }
 
       recordPlayerActionAndTriggers();
-      currentGameState.history.push({ role: 'director', content: parsed.storyText });
+      currentGameState.history.push({
+        role: 'director',
+        content: parsed.storyText,
+        imagePrompt: parsed.imagePrompt || ''
+      });
 
       const trackerState = await fetchWorldStateTracker({
         playerInput: inputStr,
@@ -964,6 +1571,7 @@ app.post('/api/game/action', async (req, res) => {
       return res.json({
         gameState: currentGameState,
         storyText: parsed.storyText,
+        imagePrompt: parsed.imagePrompt || '',
         choices,
         nextSuggestedChoices: rawChoices.map(c => typeof c === 'string' ? c : (c.text || '')),
         attributeChanges: parsed.attributeChanges || {},
