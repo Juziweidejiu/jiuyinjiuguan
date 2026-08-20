@@ -279,6 +279,10 @@ app.post('/api/comfyui/prompt', async (req, res) => {
       stylePrefix,
       comfyUrl = 'http://127.0.0.1:8188',
       workflowOverride,
+      workflowMode = 'standard',
+      customWorkflowJson,
+      positiveNodeId,
+      negativeNodeId,
       apiKey,
       baseUrl,
       modelName
@@ -316,12 +320,45 @@ app.post('/api/comfyui/prompt', async (req, res) => {
       }
     }
 
-    if (!effectivePositive && !workflowOverride) {
+    if (!effectivePositive && !workflowOverride && !customWorkflowJson) {
       return res.status(400).json({ error: 'Prompt text or scene context is required' });
     }
 
     const base = comfyUrl.replace(/\/+$/, '');
     let workflow = workflowOverride;
+
+    // Support custom workflow mode
+    if (workflowMode === 'custom' && customWorkflowJson) {
+      try {
+        let customWf = typeof customWorkflowJson === 'string' ? JSON.parse(customWorkflowJson) : customWorkflowJson;
+        if (customWf.prompt && typeof customWf.prompt === 'object') {
+          customWf = customWf.prompt;
+        }
+
+        // Inject positive prompt into positiveNodeId or auto-detect CLIPTextEncode
+        if (positiveNodeId && customWf[positiveNodeId] && customWf[positiveNodeId].inputs) {
+          customWf[positiveNodeId].inputs.text = effectivePositive;
+        } else {
+          const textNodes = Object.entries(customWf).filter(([_, node]) => node.class_type === 'CLIPTextEncode');
+          if (textNodes.length > 0) {
+            textNodes[0][1].inputs = textNodes[0][1].inputs || {};
+            textNodes[0][1].inputs.text = effectivePositive;
+            if (textNodes.length > 1 && effectiveNegative) {
+              textNodes[1][1].inputs = textNodes[1][1].inputs || {};
+              textNodes[1][1].inputs.text = effectiveNegative;
+            }
+          }
+        }
+
+        if (negativeNodeId && customWf[negativeNodeId] && customWf[negativeNodeId].inputs && effectiveNegative) {
+          customWf[negativeNodeId].inputs.text = effectiveNegative;
+        }
+
+        workflow = customWf;
+      } catch (wfErr) {
+        console.error('Custom workflow parse error:', wfErr);
+      }
+    }
 
     if (!workflow || typeof workflow !== 'object') {
       workflow = buildComfyUIWorkflow({

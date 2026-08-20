@@ -11,7 +11,11 @@ export const DEFAULT_COMFY_CONFIG = {
   scheduler: 'normal',
   stylePrefix: 'masterpiece, high quality, highly detailed, cinematic lighting, ',
   negativePrompt: 'low quality, bad anatomy, blurry, distorted, watermark, text',
-  autoGenerate: false
+  autoGenerate: false,
+  workflowMode: 'standard', // 'standard' | 'custom'
+  customWorkflowJson: '',
+  positiveNodeId: '',
+  negativeNodeId: ''
 };
 
 export const getStoredLLMConfig = () => {

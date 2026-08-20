@@ -290,159 +290,284 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                   </div>
                 )}
 
-                <div className="form-group">
-                  <label className="hud-label">Checkpoint 检查点模型</label>
-                  {comfyStatus?.checkpoints && comfyStatus.checkpoints.length > 0 ? (
-                    <select
-                      className="hud-input"
-                      value={comfyConfig.checkpoint || ''}
-                      onChange={(e) => setComfyConfig({ ...comfyConfig, checkpoint: e.target.value })}
-                    >
-                      {comfyStatus.checkpoints.map((ckpt) => (
-                        <option key={ckpt} value={ckpt}>
-                          {ckpt}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      type="text"
-                      className="hud-input"
-                      placeholder="e.g. sd_xl_base_1.0.safetensors"
-                      value={comfyConfig.checkpoint || ''}
-                      onChange={(e) => setComfyConfig({ ...comfyConfig, checkpoint: e.target.value })}
-                    />
-                  )}
+                {/* Workflow Mode Switcher */}
+                <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', marginTop: '0.5rem' }}>
+                  <button
+                    type="button"
+                    className="hud-button"
+                    style={{
+                      flex: 1,
+                      padding: '0.45rem',
+                      fontSize: '0.8rem',
+                      background: (comfyConfig.workflowMode || 'standard') === 'standard' ? 'rgba(0, 229, 255, 0.2)' : 'rgba(255, 255, 255, 0.05)',
+                      borderColor: (comfyConfig.workflowMode || 'standard') === 'standard' ? 'var(--hud-cyan)' : 'var(--border-color)',
+                      color: (comfyConfig.workflowMode || 'standard') === 'standard' ? 'var(--hud-cyan)' : 'var(--text-muted)'
+                    }}
+                    onClick={() => setComfyConfig({ ...comfyConfig, workflowMode: 'standard' })}
+                  >
+                    ⚙️ 标准通用配置 (简单)
+                  </button>
+                  <button
+                    type="button"
+                    className="hud-button"
+                    style={{
+                      flex: 1,
+                      padding: '0.45rem',
+                      fontSize: '0.8rem',
+                      background: comfyConfig.workflowMode === 'custom' ? 'rgba(0, 229, 255, 0.2)' : 'rgba(255, 255, 255, 0.05)',
+                      borderColor: comfyConfig.workflowMode === 'custom' ? 'var(--hud-cyan)' : 'var(--border-color)',
+                      color: comfyConfig.workflowMode === 'custom' ? 'var(--hud-cyan)' : 'var(--text-muted)'
+                    }}
+                    onClick={() => setComfyConfig({ ...comfyConfig, workflowMode: 'custom' })}
+                  >
+                    🛠️ 自定义 API 工作流 JSON (高级)
+                  </button>
                 </div>
 
-                <div className="form-row-2col">
-                  <div className="form-group">
-                    <label className="hud-label">图像宽度 (Width)</label>
-                    <input
-                      type="number"
-                      step="64"
-                      className="hud-input"
-                      value={comfyConfig.width || 768}
-                      onChange={(e) => setComfyConfig({ ...comfyConfig, width: Number(e.target.value) })}
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label className="hud-label">图像高度 (Height)</label>
-                    <input
-                      type="number"
-                      step="64"
-                      className="hud-input"
-                      value={comfyConfig.height || 768}
-                      onChange={(e) => setComfyConfig({ ...comfyConfig, height: Number(e.target.value) })}
-                    />
-                  </div>
-                </div>
+                {comfyConfig.workflowMode === 'custom' ? (
+                  <>
+                    <div style={{ background: 'rgba(0, 229, 255, 0.05)', border: '1px solid rgba(0, 229, 255, 0.2)', padding: '0.75rem', borderRadius: '4px', marginBottom: '1rem', fontSize: '0.78rem', lineHeight: '1.5' }}>
+                      <span style={{ color: 'var(--hud-cyan)', fontWeight: 600 }}>💡 如何使用自定义工作流？</span><br />
+                      1. 在 ComfyUI 网页设置中勾选 <strong>Enable Dev mode Options (开启开发者模式)</strong>；<br />
+                      2. 连接任意专属节点（如 LoRA、ControlNet、面部修复 Detailer 等），点击 <strong>Save (API format)</strong> 导出 JSON；<br />
+                      3. 将导出的 JSON 粘贴到下方，游戏将自动把当前场景提炼的视觉 Prompt 注入执行！
+                    </div>
 
-                <div className="quick-resolution-row">
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>快速比例:</span>
-                  {[
-                    { label: '512x512', w: 512, h: 512 },
-                    { label: '768x768', w: 768, h: 768 },
-                    { label: '1024x1024', w: 1024, h: 1024 },
-                    { label: '832x1216 (竖屏9:16)', w: 832, h: 1216 },
-                    { label: '1216x832 (宽屏16:9)', w: 1216, h: 832 }
-                  ].map(res => (
-                    <button
-                      key={res.label}
-                      type="button"
-                      className="quick-res-btn"
-                      onClick={() => setComfyConfig({ ...comfyConfig, width: res.w, height: res.h })}
-                    >
-                      {res.label}
-                    </button>
-                  ))}
-                </div>
+                    <div className="form-group">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
+                        <label className="hud-label" style={{ margin: 0 }}>ComfyUI API 工作流 JSON</label>
+                        <div style={{ display: 'flex', gap: '0.35rem' }}>
+                          <button
+                            type="button"
+                            className="quick-res-btn"
+                            onClick={() => {
+                              try {
+                                if (!comfyConfig.customWorkflowJson) return;
+                                const parsed = JSON.parse(comfyConfig.customWorkflowJson);
+                                setComfyConfig({ ...comfyConfig, customWorkflowJson: JSON.stringify(parsed, null, 2) });
+                              } catch {
+                                alert('JSON 格式有误，无法格式化');
+                              }
+                            }}
+                          >
+                            ✨ 格式化
+                          </button>
+                          <button
+                            type="button"
+                            className="quick-res-btn"
+                            onClick={() => {
+                              const standardExample = {
+                                "3": { "class_type": "KSampler", "inputs": { "cfg": 7.0, "denoise": 1, "latent_image": ["5", 0], "model": ["4", 0], "negative": ["7", 0], "positive": ["6", 0], "sampler_name": "euler", "scheduler": "normal", "seed": 123456789, "steps": 12 } },
+                                "4": { "class_type": "CheckpointLoaderSimple", "inputs": { "ckpt_name": comfyConfig.checkpoint || "sd_xl_base_1.0.safetensors" } },
+                                "5": { "class_type": "EmptyLatentImage", "inputs": { "batch_size": 1, "height": 768, "width": 768 } },
+                                "6": { "class_type": "CLIPTextEncode", "inputs": { "clip": ["4", 1], "text": "positive prompt placeholder" } },
+                                "7": { "class_type": "CLIPTextEncode", "inputs": { "clip": ["4", 1], "text": "low quality, bad anatomy" } },
+                                "8": { "class_type": "VAEDecode", "inputs": { "samples": ["3", 0], "vae": ["4", 2] } },
+                                "9": { "class_type": "SaveImage", "inputs": { "filename_prefix": "TRPG_Scene", "images": ["8", 0] } }
+                              };
+                              setComfyConfig({ ...comfyConfig, customWorkflowJson: JSON.stringify(standardExample, null, 2), positiveNodeId: '6', negativeNodeId: '7' });
+                            }}
+                          >
+                            📋 载入示例模版
+                          </button>
+                          <button
+                            type="button"
+                            className="quick-res-btn"
+                            onClick={() => setComfyConfig({ ...comfyConfig, customWorkflowJson: '' })}
+                          >
+                            🗑️ 清空
+                          </button>
+                        </div>
+                      </div>
+                      <textarea
+                        className="hud-textarea"
+                        style={{ height: '180px', fontFamily: 'monospace', fontSize: '0.75rem', lineHeight: '1.4' }}
+                        placeholder='{\n  "3": { "class_type": "KSampler", ... },\n  "6": { "class_type": "CLIPTextEncode", "inputs": { "text": "..." } }\n}'
+                        value={comfyConfig.customWorkflowJson || ''}
+                        onChange={(e) => setComfyConfig({ ...comfyConfig, customWorkflowJson: e.target.value })}
+                      />
+                    </div>
 
-                <div className="form-row-3col" style={{ marginTop: '0.75rem' }}>
-                  <div className="form-group">
-                    <label className="hud-label">采样步数 (Steps)</label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="100"
-                      className="hud-input"
-                      value={comfyConfig.steps || 12}
-                      onChange={(e) => setComfyConfig({ ...comfyConfig, steps: Number(e.target.value) })}
-                    />
-                    <div style={{ display: 'flex', gap: '0.25rem', marginTop: '0.35rem' }}>
+                    <div className="form-row-2col">
+                      <div className="form-group">
+                        <label className="hud-label">正向提示词节点 ID (可选)</label>
+                        <input
+                          type="text"
+                          className="hud-input"
+                          placeholder="如: 6 (留空自动查找第一个文本节点)"
+                          value={comfyConfig.positiveNodeId || ''}
+                          onChange={(e) => setComfyConfig({ ...comfyConfig, positiveNodeId: e.target.value })}
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label className="hud-label">负向提示词节点 ID (可选)</label>
+                        <input
+                          type="text"
+                          className="hud-input"
+                          placeholder="如: 7 (留空自动查找第二个文本节点)"
+                          value={comfyConfig.negativeNodeId || ''}
+                          onChange={(e) => setComfyConfig({ ...comfyConfig, negativeNodeId: e.target.value })}
+                        />
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="form-group">
+                      <label className="hud-label">Checkpoint 检查点模型</label>
+                      {comfyStatus?.checkpoints && comfyStatus.checkpoints.length > 0 ? (
+                        <select
+                          className="hud-input"
+                          value={comfyConfig.checkpoint || ''}
+                          onChange={(e) => setComfyConfig({ ...comfyConfig, checkpoint: e.target.value })}
+                        >
+                          {comfyStatus.checkpoints.map((ckpt) => (
+                            <option key={ckpt} value={ckpt}>
+                              {ckpt}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          className="hud-input"
+                          placeholder="e.g. sd_xl_base_1.0.safetensors"
+                          value={comfyConfig.checkpoint || ''}
+                          onChange={(e) => setComfyConfig({ ...comfyConfig, checkpoint: e.target.value })}
+                        />
+                      )}
+                    </div>
+
+                    <div className="form-row-2col">
+                      <div className="form-group">
+                        <label className="hud-label">图像宽度 (Width)</label>
+                        <input
+                          type="number"
+                          step="64"
+                          className="hud-input"
+                          value={comfyConfig.width || 768}
+                          onChange={(e) => setComfyConfig({ ...comfyConfig, width: Number(e.target.value) })}
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label className="hud-label">图像高度 (Height)</label>
+                        <input
+                          type="number"
+                          step="64"
+                          className="hud-input"
+                          value={comfyConfig.height || 768}
+                          onChange={(e) => setComfyConfig({ ...comfyConfig, height: Number(e.target.value) })}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="quick-resolution-row">
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>快速比例:</span>
                       {[
-                        { label: '8 步(极速)', val: 8 },
-                        { label: '12 步(推荐)', val: 12 },
-                        { label: '20 步(精细)', val: 20 }
-                      ].map(st => (
+                        { label: '512x512', w: 512, h: 512 },
+                        { label: '768x768', w: 768, h: 768 },
+                        { label: '1024x1024', w: 1024, h: 1024 },
+                        { label: '832x1216 (竖屏9:16)', w: 832, h: 1216 },
+                        { label: '1216x832 (宽屏16:9)', w: 1216, h: 832 }
+                      ].map(res => (
                         <button
-                          key={st.val}
+                          key={res.label}
                           type="button"
                           className="quick-res-btn"
-                          style={{
-                            fontSize: '0.68rem',
-                            padding: '0.15rem 0.35rem',
-                            background: comfyConfig.steps === st.val ? 'rgba(0, 229, 255, 0.25)' : 'rgba(255, 255, 255, 0.05)',
-                            borderColor: comfyConfig.steps === st.val ? 'var(--hud-cyan)' : 'transparent'
-                          }}
-                          onClick={() => setComfyConfig({ ...comfyConfig, steps: st.val })}
+                          onClick={() => setComfyConfig({ ...comfyConfig, width: res.w, height: res.h })}
                         >
-                          {st.label}
+                          {res.label}
                         </button>
                       ))}
                     </div>
-                  </div>
-                  <div className="form-group">
-                    <label className="hud-label">引导系数 (CFG)</label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="1"
-                      max="20"
-                      className="hud-input"
-                      value={comfyConfig.cfg || 7.0}
-                      onChange={(e) => setComfyConfig({ ...comfyConfig, cfg: Number(e.target.value) })}
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label className="hud-label">采样器 (Sampler)</label>
-                    <select
-                      className="hud-input"
-                      value={comfyConfig.sampler_name || 'euler'}
-                      onChange={(e) => setComfyConfig({ ...comfyConfig, sampler_name: e.target.value })}
-                    >
-                      <option value="euler">euler</option>
-                      <option value="euler_ancestral">euler_ancestral</option>
-                      <option value="dpmpp_2m">dpmpp_2m</option>
-                      <option value="dpmpp_2m_sde">dpmpp_2m_sde</option>
-                      <option value="dpmpp_sde">dpmpp_sde</option>
-                      <option value="ddim">ddim</option>
-                      <option value="uni_pc">uni_pc</option>
-                    </select>
-                  </div>
-                </div>
 
-                <div className="form-group">
-                  <label className="hud-label">画面风格前缀 (Style Prefix)</label>
-                  <input
-                    type="text"
-                    className="hud-input"
-                    placeholder="masterpiece, high quality, highly detailed, cinematic lighting, "
-                    value={comfyConfig.stylePrefix || ''}
-                    onChange={(e) => setComfyConfig({ ...comfyConfig, stylePrefix: e.target.value })}
-                  />
-                </div>
+                    <div className="form-row-3col" style={{ marginTop: '0.75rem' }}>
+                      <div className="form-group">
+                        <label className="hud-label">采样步数 (Steps)</label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="100"
+                          className="hud-input"
+                          value={comfyConfig.steps || 12}
+                          onChange={(e) => setComfyConfig({ ...comfyConfig, steps: Number(e.target.value) })}
+                        />
+                        <div style={{ display: 'flex', gap: '0.25rem', marginTop: '0.35rem' }}>
+                          {[
+                            { label: '8 步(极速)', val: 8 },
+                            { label: '12 步(推荐)', val: 12 },
+                            { label: '20 步(精细)', val: 20 }
+                          ].map(st => (
+                            <button
+                              key={st.val}
+                              type="button"
+                              className="quick-res-btn"
+                              style={{
+                                fontSize: '0.68rem',
+                                padding: '0.15rem 0.35rem',
+                                background: comfyConfig.steps === st.val ? 'rgba(0, 229, 255, 0.25)' : 'rgba(255, 255, 255, 0.05)',
+                                borderColor: comfyConfig.steps === st.val ? 'var(--hud-cyan)' : 'transparent'
+                              }}
+                              onClick={() => setComfyConfig({ ...comfyConfig, steps: st.val })}
+                            >
+                              {st.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="form-group">
+                        <label className="hud-label">引导系数 (CFG)</label>
+                        <input
+                          type="number"
+                          step="0.5"
+                          min="1"
+                          max="20"
+                          className="hud-input"
+                          value={comfyConfig.cfg || 7.0}
+                          onChange={(e) => setComfyConfig({ ...comfyConfig, cfg: Number(e.target.value) })}
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label className="hud-label">采样器 (Sampler)</label>
+                        <select
+                          className="hud-input"
+                          value={comfyConfig.sampler_name || 'euler'}
+                          onChange={(e) => setComfyConfig({ ...comfyConfig, sampler_name: e.target.value })}
+                        >
+                          <option value="euler">euler</option>
+                          <option value="euler_ancestral">euler_ancestral</option>
+                          <option value="dpmpp_2m">dpmpp_2m</option>
+                          <option value="dpmpp_2m_sde">dpmpp_2m_sde</option>
+                          <option value="dpmpp_sde">dpmpp_sde</option>
+                          <option value="ddim">ddim</option>
+                          <option value="uni_pc">uni_pc</option>
+                        </select>
+                      </div>
+                    </div>
 
-                <div className="form-group">
-                  <label className="hud-label">负面提示词 (Negative Prompt)</label>
-                  <input
-                    type="text"
-                    className="hud-input"
-                    placeholder="low quality, bad anatomy, blurry, distorted, watermark, text"
-                    value={comfyConfig.negativePrompt || ''}
-                    onChange={(e) => setComfyConfig({ ...comfyConfig, negativePrompt: e.target.value })}
-                  />
-                </div>
+                    <div className="form-group">
+                      <label className="hud-label">画面风格前缀 (Style Prefix)</label>
+                      <input
+                        type="text"
+                        className="hud-input"
+                        placeholder="masterpiece, high quality, highly detailed, cinematic lighting, "
+                        value={comfyConfig.stylePrefix || ''}
+                        onChange={(e) => setComfyConfig({ ...comfyConfig, stylePrefix: e.target.value })}
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="hud-label">负面提示词 (Negative Prompt)</label>
+                      <input
+                        type="text"
+                        className="hud-input"
+                        placeholder="low quality, bad anatomy, blurry, distorted, watermark, text"
+                        value={comfyConfig.negativePrompt || ''}
+                        onChange={(e) => setComfyConfig({ ...comfyConfig, negativePrompt: e.target.value })}
+                      />
+                    </div>
+                  </>
+                )}
 
                 <div className="form-group checkbox-row" style={{ marginTop: '0.75rem' }}>
                   <label className="switch-label">
