@@ -580,6 +580,7 @@ body {
 
 .bubble-header {
   display: flex;
+  justify-content: space-between;
   align-items: center;
   gap: 0.5rem;
   font-size: 0.78rem;
@@ -587,6 +588,76 @@ body {
   margin-bottom: 0.5rem;
   text-transform: uppercase;
   letter-spacing: 0.5px;
+}
+
+.bubble-header-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.bubble-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.btn-bubble-action {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  padding: 0.15rem 0.45rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  transition: all 0.2s ease;
+}
+
+.btn-bubble-action:hover {
+  background: rgba(0, 229, 255, 0.18);
+  border-color: var(--hud-cyan);
+  color: var(--hud-cyan);
+  box-shadow: 0 0 8px rgba(0, 229, 255, 0.25);
+}
+
+.btn-bubble-action-orange:hover {
+  background: rgba(249, 115, 22, 0.2);
+  border-color: var(--hud-orange);
+  color: var(--hud-orange);
+  box-shadow: 0 0 8px var(--hud-orange-glow);
+}
+
+.btn-bubble-action-purple:hover {
+  background: rgba(192, 132, 252, 0.2);
+  border-color: #c084fc;
+  color: #faf5ff;
+  box-shadow: 0 0 8px rgba(192, 132, 252, 0.3);
+}
+
+/* Inline Edit Box for User Input */
+.inline-edit-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.inline-edit-textarea {
+  min-height: 60px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  background: rgba(15, 23, 42, 0.95);
+  border: 1px solid var(--hud-orange);
+  box-shadow: 0 0 8px var(--hud-orange-glow);
+}
+
+.inline-edit-actions {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
 }
 
 .bubble-system .bubble-header {

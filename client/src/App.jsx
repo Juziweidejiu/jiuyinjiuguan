@@ -93,6 +93,11 @@ function App() {
   const [importError, setImportError] = useState('');
   const [importSuccess, setImportSuccess] = useState(false);
 
+  // Turn edit & rollback states
+  const [editingMessageIndex, setEditingMessageIndex] = useState(null);
+  const [editingText, setEditingText] = useState('');
+  const [prevGameState, setPrevGameState] = useState(null);
+
   // Ref for auto-scrolling
   const messagesEndRef = useRef(null);
 
@@ -216,6 +221,9 @@ function App() {
   const initGame = useCallback(async (storyId) => {
     setIsSubmitting(true);
     setErrorMsg('');
+    setPrevGameState(null);
+    setEditingMessageIndex(null);
+    setEditingText('');
     try {
       const res = await fetch('/api/game/init', {
         method: 'POST',
@@ -264,9 +272,10 @@ function App() {
     };
   }, [fetchStories, initGame]);
 
-  const executeAction = async (text) => {
+  const executeAction = async (text, customBaseState = null) => {
     const trimmed = text.trim();
-    if (!trimmed || isSubmitting || !gameState) return;
+    const targetBaseState = customBaseState || gameState;
+    if (!trimmed || isSubmitting || !targetBaseState) return;
 
     // Validate LLM apiKey is present in local config
     const currentConfig = (llmConfig.apiKey && llmConfig.apiKey.trim()) ? llmConfig : getStoredLLMConfig();
@@ -276,6 +285,9 @@ function App() {
       return;
     }
 
+    // Save snapshot of current state before executing action for reliable rollback / regeneration
+    setPrevGameState(JSON.parse(JSON.stringify(targetBaseState)));
+
     setIsSubmitting(true);
     setErrorMsg('');
     try {
@@ -284,7 +296,7 @@ function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           playerInput: trimmed,
-          gameState,
+          gameState: targetBaseState,
           apiKey: currentConfig.apiKey,
           baseUrl: currentConfig.baseUrl,
           modelName: currentConfig.modelName,
@@ -307,6 +319,8 @@ function App() {
 
       setGameState(updatedGameState);
       setActionInput('');
+      setEditingMessageIndex(null);
+      setEditingText('');
 
       if (updatedGameState) {
         localStorage.setItem(`trpg_save_${updatedGameState.storyId}`, JSON.stringify({
@@ -328,6 +342,39 @@ function App() {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleConfirmEditAndRerun = (playerMsgIndex, newText) => {
+    if (!newText.trim() || isSubmitting) return;
+    let baseState = null;
+    if (prevGameState && prevGameState.history && prevGameState.history.length <= playerMsgIndex) {
+      baseState = JSON.parse(JSON.stringify(prevGameState));
+    } else if (gameState?.history) {
+      baseState = {
+        ...gameState,
+        history: gameState.history.slice(0, playerMsgIndex)
+      };
+    }
+    executeAction(newText, baseState);
+  };
+
+  const handleRegenerateLastTurn = () => {
+    if (isSubmitting || !gameState?.history) return;
+    const history = gameState.history;
+    const lastPlayerIdx = history.reduce((lastIdx, msg, idx) => msg.role === 'player' ? idx : lastIdx, -1);
+    if (lastPlayerIdx === -1) return;
+
+    const lastInput = history[lastPlayerIdx].content;
+    let baseState = null;
+    if (prevGameState && prevGameState.history && prevGameState.history.length <= lastPlayerIdx) {
+      baseState = JSON.parse(JSON.stringify(prevGameState));
+    } else {
+      baseState = {
+        ...gameState,
+        history: history.slice(0, lastPlayerIdx)
+      };
+    }
+    executeAction(lastInput, baseState);
   };
 
   const handleActionSubmit = (e) => {
@@ -407,11 +454,46 @@ function App() {
     }
   };
 
-  const renderBubbleHeader = (role, msg) => {
-    if (role === 'player') return '👤 你的行动';
-    if (role === 'director') return '🎭 GM剧情推演';
-    if (role === 'trigger') return `⚡ 剧情软触发：${msg?.triggerName || '突发事件'}`;
-    return '🎬 剧本';
+  const historyList = gameState?.history || [];
+  const lastPlayerIndex = historyList.reduce((lastIdx, m, i) => m.role === 'player' ? i : lastIdx, -1);
+  const lastDirectorIndex = historyList.reduce((lastIdx, m, i) => (m.role === 'director' || m.role === 'system') ? i : lastIdx, -1);
+
+  const renderBubbleHeader = (role, msg, idx) => {
+    let title = '🎬 剧本';
+    if (role === 'player') title = '👤 你的行动';
+    else if (role === 'director') title = '🎭 GM剧情推演';
+    else if (role === 'trigger') title = `⚡ 剧情软触发：${msg?.triggerName || '突发事件'}`;
+
+    return (
+      <div className="bubble-header">
+        <span className="bubble-header-title">{title}</span>
+        <div className="bubble-header-actions">
+          {role === 'player' && idx === lastPlayerIndex && !isSubmitting && editingMessageIndex !== idx && (
+            <button
+              type="button"
+              className="btn-bubble-action btn-bubble-action-orange"
+              onClick={() => {
+                setEditingMessageIndex(idx);
+                setEditingText(msg.content);
+              }}
+              title="编辑此句输入并重新推演"
+            >
+              ✏️ 编辑重推
+            </button>
+          )}
+          {role === 'director' && idx === lastDirectorIndex && lastPlayerIndex !== -1 && !isSubmitting && (
+            <button
+              type="button"
+              className="btn-bubble-action btn-bubble-action-purple"
+              onClick={handleRegenerateLastTurn}
+              title="重新推演并生成本幕剧情"
+            >
+              🔄 重新推演
+            </button>
+          )}
+        </div>
+      </div>
+    );
   };
 
   const getBubbleClass = (role) => {
@@ -552,11 +634,43 @@ function App() {
               return (
                 <div key={index} className={`chat-row role-${roleClass}`}>
                   <div className={`chat-bubble ${getBubbleClass(roleClass)}`}>
-                    <div className="bubble-header">
-                      {renderBubbleHeader(roleClass, msg)}
-                    </div>
+                    {renderBubbleHeader(roleClass, msg, index)}
                     <div className="bubble-content">
-                      <div className="bubble-text">{msg.content}</div>
+                      {roleClass === 'player' && editingMessageIndex === index ? (
+                        <div className="inline-edit-box">
+                          <textarea
+                            className="hud-textarea inline-edit-textarea"
+                            value={editingText}
+                            onChange={(e) => setEditingText(e.target.value)}
+                            rows={2}
+                            autoFocus
+                            placeholder="修改你的行动描述..."
+                          />
+                          <div className="inline-edit-actions">
+                            <button
+                              type="button"
+                              className="hud-button hud-button-sm hud-button-primary"
+                              onClick={() => handleConfirmEditAndRerun(index, editingText)}
+                              disabled={isSubmitting || !editingText.trim()}
+                            >
+                              💾 保存并重新推演
+                            </button>
+                            <button
+                              type="button"
+                              className="hud-button hud-button-sm hud-button-secondary"
+                              onClick={() => {
+                                setEditingMessageIndex(null);
+                                setEditingText('');
+                              }}
+                              disabled={isSubmitting}
+                            >
+                              ✕ 取消
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="bubble-text">{msg.content}</div>
+                      )}
 
                       {/* Scene Illustration for Director or Opening Scene */}
                       {isDirectorOrOpening && msg.imageUrl && (
