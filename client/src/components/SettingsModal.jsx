@@ -46,6 +46,18 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
       setSaveSuccess(false);
       setIsSaving(false);
       setComfyStatus(null);
+      // Auto test connection to load checkpoints
+      fetch(`/api/comfyui/status?url=${encodeURIComponent(config.comfyConfig?.url || 'http://127.0.0.1:8188')}`)
+        .then(res => res.json())
+        .then(data => {
+          setComfyStatus(data);
+          if (data.connected && data.checkpoints && data.checkpoints.length > 0) {
+            if (!config.comfyConfig?.checkpoint || !data.checkpoints.includes(config.comfyConfig.checkpoint)) {
+              setComfyConfig(prev => ({ ...prev, checkpoint: data.checkpoints[0] }));
+            }
+          }
+        })
+        .catch(() => {});
     } else {
       if (timerRef.current) {
         clearTimeout(timerRef.current);
@@ -337,6 +349,30 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
                         <label className="hud-label" style={{ margin: 0 }}>ComfyUI API 工作流 JSON</label>
                         <div style={{ display: 'flex', gap: '0.35rem' }}>
+                          <label className="quick-res-btn" style={{ cursor: 'pointer', margin: 0 }}>
+                            📁 导入文件
+                            <input
+                              type="file"
+                              accept=".json"
+                              style={{ display: 'none' }}
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                  const reader = new FileReader();
+                                  reader.onload = (ev) => {
+                                    try {
+                                      const text = ev.target?.result;
+                                      const parsed = JSON.parse(text);
+                                      setComfyConfig({ ...comfyConfig, customWorkflowJson: JSON.stringify(parsed, null, 2) });
+                                    } catch {
+                                      alert('解析 JSON 文件失败，请确认文件格式');
+                                    }
+                                  };
+                                  reader.readAsText(file);
+                                }
+                              }}
+                            />
+                          </label>
                           <button
                             type="button"
                             className="quick-res-btn"
