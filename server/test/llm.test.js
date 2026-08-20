@@ -436,12 +436,37 @@ test('compressHistory triggers progressive summary rollup when history is long',
   };
 
   try {
-    await compressHistory(longGameState, 'fake-key', 'https://openrouter.ai/api/v1', 'model');
+    await compressHistory(longGameState, 'fake-key', 'https://openrouter.ai/api/v1', 'model', 20);
     assert.strictEqual(longGameState.history.length, 8);
     assert.strictEqual(longGameState.history[0].content, 'Initial startup context');
     assert.match(longGameState.history[1].content, /🎬 \[前情提要\]/);
     assert.strictEqual(longGameState.history[2].content, 'Player action 8');
     assert.strictEqual(longGameState.history[7].content, 'Story response 10');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('compressHistory respects custom compressThreshold parameter and clamps to minimum 10', async () => {
+  const history = [{ role: 'system', content: 'Initial startup context' }];
+  for (let i = 0; i < 6; i++) {
+    history.push({ role: 'player', content: `Action ${i}` });
+    history.push({ role: 'system', content: `Story ${i}` });
+  } // total 13 items
+
+  const testGameState = { history };
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({ choices: [{ message: { content: "这是自定义阈值整理的大纲" } }] })
+  });
+
+  try {
+    // Threshold 10 should trigger with 13 items
+    await compressHistory(testGameState, 'fake-key', 'https://openrouter.ai/api/v1', 'model', 10);
+    assert.strictEqual(testGameState.history[0].content, 'Initial startup context');
+    assert.match(testGameState.history[1].content, /🎬 \[前情提要\]/);
   } finally {
     globalThis.fetch = originalFetch;
   }

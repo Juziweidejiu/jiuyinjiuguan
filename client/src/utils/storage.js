@@ -27,6 +27,7 @@ export const getStoredLLMConfig = () => {
         apiKey: parsed.apiKey || '',
         baseUrl: parsed.baseUrl || 'https://openrouter.ai/api/v1',
         modelName: parsed.modelName || 'google/gemini-2.5-flash',
+        compressThreshold: Math.max(10, Number(parsed.compressThreshold) || 20),
         trackerConfig: parsed.trackerConfig || { apiKey: '', baseUrl: '', modelName: '' },
         comfyConfig: { ...DEFAULT_COMFY_CONFIG, ...(parsed.comfyConfig || {}) }
       };
@@ -38,6 +39,7 @@ export const getStoredLLMConfig = () => {
     apiKey: '',
     baseUrl: 'https://openrouter.ai/api/v1',
     modelName: 'google/gemini-2.5-flash',
+    compressThreshold: 20,
     trackerConfig: { apiKey: '', baseUrl: '', modelName: '' },
     comfyConfig: DEFAULT_COMFY_CONFIG
   };
@@ -48,6 +50,7 @@ export const saveLLMConfig = (config) => {
     apiKey: config.apiKey || '',
     baseUrl: config.baseUrl || '',
     modelName: config.modelName || '',
+    compressThreshold: Math.max(10, Number(config.compressThreshold) || 20),
     trackerConfig: config.trackerConfig || { apiKey: '', baseUrl: '', modelName: '' },
     comfyConfig: { ...DEFAULT_COMFY_CONFIG, ...(config.comfyConfig || {}) }
   };

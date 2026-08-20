@@ -288,6 +288,7 @@ function App() {
           apiKey: currentConfig.apiKey,
           baseUrl: currentConfig.baseUrl,
           modelName: currentConfig.modelName,
+          compressThreshold: currentConfig.compressThreshold || 20,
           trackerConfig: currentConfig.trackerConfig || null
         })
       });

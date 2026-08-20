@@ -8,6 +8,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
   const [apiKey, setApiKey] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   const [modelName, setModelName] = useState('');
+  const [compressThreshold, setCompressThreshold] = useState(20);
   const [showApiKey, setShowApiKey] = useState(false);
 
   // Tracker states
@@ -39,6 +40,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
       setApiKey(config.apiKey);
       setBaseUrl(config.baseUrl);
       setModelName(config.modelName);
+      setCompressThreshold(config.compressThreshold || 20);
       setTrackerApiKey(config.trackerConfig?.apiKey || '');
       setTrackerBaseUrl(config.trackerConfig?.baseUrl || '');
       setTrackerModelName(config.trackerConfig?.modelName || '');
@@ -95,6 +97,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
       apiKey,
       baseUrl,
       modelName,
+      compressThreshold: Math.max(10, Number(compressThreshold) || 20),
       trackerConfig: {
         apiKey: trackerApiKey,
         baseUrl: trackerBaseUrl,
@@ -248,6 +251,54 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                     value={trackerModelName}
                     onChange={(e) => setTrackerModelName(e.target.value)}
                   />
+                </div>
+
+                <div style={{ borderTop: '1px dashed rgba(255, 255, 255, 0.1)', margin: '1.25rem 0 1rem 0' }} />
+                <h4 style={{ color: 'var(--hud-blue)', margin: '0 0 0.5rem 0', fontSize: '0.95rem' }}>
+                  📜 上下文记忆与自动压缩 (Context Rollup)
+                </h4>
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.78rem', margin: '0 0 1rem 0', lineHeight: '1.4' }}>
+                  当对话历史累积达到该条数时（最少 10 条），系统将自动将早前剧情精炼合并为【前情提要】，同时保留开局背景与近几轮最新对话。
+                </p>
+
+                <div className="form-group">
+                  <label className="hud-label" htmlFor="compress-threshold">
+                    触发自动压缩的历史条数 (最少 10 条)
+                  </label>
+                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                    <input
+                      id="compress-threshold"
+                      type="number"
+                      min="10"
+                      max="100"
+                      step="2"
+                      className="hud-input"
+                      style={{ width: '100px' }}
+                      value={compressThreshold}
+                      onChange={(e) => setCompressThreshold(Math.max(10, Number(e.target.value) || 10))}
+                    />
+                    <div style={{ display: 'flex', gap: '0.35rem' }}>
+                      {[
+                        { label: '10 条(快速)', val: 10 },
+                        { label: '20 条(推荐)', val: 20 },
+                        { label: '30 条(长篇)', val: 30 }
+                      ].map(preset => (
+                        <button
+                          key={preset.val}
+                          type="button"
+                          className="quick-res-btn"
+                          style={{
+                            background: compressThreshold === preset.val ? 'rgba(0, 229, 255, 0.25)' : 'rgba(255, 255, 255, 0.05)',
+                            borderColor: compressThreshold === preset.val ? 'var(--hud-cyan)' : 'transparent',
+                            color: compressThreshold === preset.val ? 'var(--hud-cyan)' : 'var(--text-muted)'
+                          }}
+                          onClick={() => setCompressThreshold(preset.val)}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </>
             )}

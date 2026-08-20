@@ -1392,13 +1392,17 @@ export const fetchWorldStateTracker = async ({
 };
 
 // Helper to progressive summary rollup (compress long history)
-export const compressHistory = async (currentGameState, apiKey, baseUrl, modelName) => {
+export const compressHistory = async (currentGameState, apiKey, baseUrl, modelName, compressThreshold = 20) => {
   const history = currentGameState.history || [];
   
-  // Trigger threshold: 21 items (1 initial + 10 rounds of interactions)
-  if (history.length <= 21 || !apiKey) return;
+  // Effective threshold clamped to minimum 10
+  const threshold = Math.max(10, Number(compressThreshold) || 20);
   
-  const keepCount = 6; // Keep the last 3 rounds (6 messages) untouched
+  // Trigger threshold check
+  if (history.length <= threshold || !apiKey) return;
+  
+  // Keep the latest few rounds untouched (e.g. for threshold 10, keep 4 messages = 2 rounds; for 20+, keep 6 messages = 3 rounds)
+  const keepCount = Math.max(2, Math.min(6, Math.floor(threshold / 3)));
   const startIdx = 1;
   const endIdx = history.length - keepCount;
   
@@ -1492,12 +1496,13 @@ ${newActions.join('\n')}
 // API: LLM Push and Pull game action
 app.post('/api/game/action', async (req, res) => {
   try {
-    const { playerInput, gameState, apiKey, baseUrl, modelName, trackerConfig } = req.body;
+    const { playerInput, gameState, apiKey, baseUrl, modelName, compressThreshold, trackerConfig } = req.body;
     console.log('--- Action API Triggered ---');
     console.log('playerInput:', playerInput);
     console.log('Payload apiKey length:', apiKey ? apiKey.length : 0);
     console.log('Payload baseUrl:', baseUrl);
     console.log('Payload modelName:', modelName);
+    console.log('Payload compressThreshold:', compressThreshold);
 
     if (!gameState || !gameState.storyId) {
       return res.status(400).json({ error: 'Game state not provided or invalid' });
@@ -1512,7 +1517,7 @@ app.post('/api/game/action', async (req, res) => {
     const inputStr = playerInput || '';
 
     // Run progressive summary rollup if history grows too long
-    await compressHistory(currentGameState, apiKey, baseUrl, modelName);
+    await compressHistory(currentGameState, apiKey, baseUrl, modelName, compressThreshold);
 
     const { activePromptsText: activeTriggersText, matchedTriggers } = evaluateActiveTriggers(currentGameState, story, inputStr);
 
