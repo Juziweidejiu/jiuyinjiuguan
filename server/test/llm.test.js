@@ -772,5 +772,27 @@ test('/api/comfyui/progress/:promptId returns status object', async () => {
   assert.strictEqual(typeof data.completed, 'boolean');
 });
 
+test('POST /api/game/track-state handles background tracking and returns tracker state', async () => {
+  const res = await fetch(`${baseUrl}/api/game/track-state`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      playerInput: '去诊所后门',
+      storyText: '你穿过狭窄的走廊，来到了地下黑诊所的后门。',
+      currentGameState: {
+        storyId: 'cyberpunk',
+        currentTime: '第1天 上午',
+        currentLocation: '黑诊所',
+        questStatus: '探索诊所',
+        npcs: { k: { name: '老K' } }
+      }
+    })
+  });
+
+  assert.strictEqual(res.status, 200);
+  const data = await res.json();
+  assert.strictEqual(data.trackerState, null); // null without apiKey, handled safely
+});
+
 
 

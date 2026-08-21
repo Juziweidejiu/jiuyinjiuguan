@@ -1593,20 +1593,6 @@ app.post('/api/game/action', async (req, res) => {
         imagePrompt: parsed.imagePrompt || ''
       });
 
-      const trackerState = await fetchWorldStateTracker({
-        playerInput: inputStr,
-        storyText: parsed.storyText,
-        currentGameState,
-        trackerConfig,
-        mainConfig: { apiKey, baseUrl, modelName }
-      });
-      if (trackerState) {
-        if (trackerState.currentTime) currentGameState.currentTime = trackerState.currentTime;
-        if (trackerState.currentLocation) currentGameState.currentLocation = trackerState.currentLocation;
-        if (trackerState.questStatus) currentGameState.questStatus = trackerState.questStatus;
-        if (Array.isArray(trackerState.activeNpcs)) currentGameState.activeNpcs = trackerState.activeNpcs;
-      }
-
       const rawChoices = Array.isArray(parsed.nextSuggestedChoices) ? parsed.nextSuggestedChoices : [];
       const choices = rawChoices.map(c => typeof c === 'string' ? { text: c } : c);
 
@@ -1643,6 +1629,27 @@ app.post('/api/game/action', async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
+  }
+});
+
+// API: Async World State Tracker (time, location, quests, npcs)
+app.post('/api/game/track-state', async (req, res) => {
+  try {
+    const { playerInput, storyText, currentGameState, trackerConfig, mainConfig } = req.body;
+    if (!currentGameState || !storyText) {
+      return res.status(400).json({ error: 'currentGameState and storyText are required' });
+    }
+    const trackerState = await fetchWorldStateTracker({
+      playerInput: playerInput || '',
+      storyText,
+      currentGameState,
+      trackerConfig,
+      mainConfig: mainConfig || {}
+    });
+    return res.json({ trackerState: trackerState || null });
+  } catch (error) {
+    console.error('Async track-state error:', error);
+    return res.status(500).json({ error: error.message });
   }
 });
 

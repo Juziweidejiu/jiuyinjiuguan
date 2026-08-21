@@ -335,6 +335,48 @@ function App() {
             handleGenerateSceneImage(newIdx, lastMsg);
           }
         }
+
+        // Non-blocking background world state tracking (Option 2)
+        if (data.storyText) {
+          fetch('/api/game/track-state', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              playerInput: trimmed,
+              storyText: data.storyText,
+              currentGameState: updatedGameState,
+              trackerConfig: currentConfig.trackerConfig || null,
+              mainConfig: {
+                apiKey: currentConfig.apiKey,
+                baseUrl: currentConfig.baseUrl,
+                modelName: currentConfig.modelName
+              }
+            })
+          })
+          .then(res => res.json())
+          .then(trackData => {
+            if (trackData && trackData.trackerState) {
+              const { currentTime, currentLocation, questStatus, activeNpcs } = trackData.trackerState;
+              setGameState(prev => {
+                if (!prev || prev.storyId !== updatedGameState.storyId) return prev;
+                const nextState = {
+                  ...prev,
+                  currentTime: currentTime || prev.currentTime,
+                  currentLocation: currentLocation || prev.currentLocation,
+                  questStatus: questStatus || prev.questStatus,
+                  activeNpcs: Array.isArray(activeNpcs) ? activeNpcs : prev.activeNpcs
+                };
+                localStorage.setItem(`trpg_save_${nextState.storyId}`, JSON.stringify({
+                  gameState: nextState
+                }));
+                return nextState;
+              });
+            }
+          })
+          .catch(trackErr => {
+            console.error('Background state tracker error:', trackErr);
+          });
+        }
       }
     } catch (err) {
       console.error('Action error:', err);
