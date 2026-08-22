@@ -515,9 +515,21 @@ function App() {
       if (!savedState || !savedState.storyId) {
         throw new Error('存档数据结构不完整');
       }
-      setGameState(savedState);
-      const targetStory = availableStories.find(s => s.id === storyId);
-      const title = parsed.storyTitle || (targetStory ? targetStory.title : storyId);
+
+      console.log('[loadGameProgress] Loading save for storyId:', storyId, 'savedState.storyId:', savedState.storyId, 'history length:', savedState.history?.length);
+
+      // Force React to re-render by first nulling the state, then setting the new value in next tick
+      setGameState(null);
+
+      // Clear all editing/rollback states
+      setPrevGameState(null);
+      setEditingMessageIndex(null);
+      setEditingText('');
+      setErrorMsg('');
+      setActionInput('');
+
+      const targetStory = availableStories.find(s => s.id === savedState.storyId);
+      const title = parsed.storyTitle || (targetStory ? targetStory.title : savedState.storyId);
       setActiveStoryTitle(title);
       
       if (targetStory && targetStory.globalAttributes) {
@@ -529,7 +541,13 @@ function App() {
       setImportError('');
       setImportSuccess(false);
       setCurrentView('game');
-      setErrorMsg('');
+
+      // Use setTimeout to ensure the null state flush happens first, forcing a full re-render
+      setTimeout(() => {
+        setGameState(savedState);
+        console.log('[loadGameProgress] gameState applied for:', savedState.storyId, 'title:', title);
+      }, 0);
+
     } catch (err) {
       console.error('Load game error:', err);
       alert('读取存档失败：数据已损坏或格式不兼容！');
