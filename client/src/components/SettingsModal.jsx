@@ -327,7 +327,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                     className="hud-input"
                     placeholder="http://127.0.0.1:8188"
                     value={comfyConfig.url || ''}
-                    onChange={(e) => setComfyConfig({ ...comfyConfig, url: e.target.value })}
+                    onChange={(e) => setComfyConfig(prev => ({ ...prev, url: e.target.value }))}
                   />
                 </div>
 
@@ -366,7 +366,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                       borderColor: (comfyConfig.workflowMode || 'standard') === 'standard' ? 'var(--hud-cyan)' : 'var(--border-color)',
                       color: (comfyConfig.workflowMode || 'standard') === 'standard' ? 'var(--hud-cyan)' : 'var(--text-muted)'
                     }}
-                    onClick={() => setComfyConfig({ ...comfyConfig, workflowMode: 'standard' })}
+                    onClick={() => setComfyConfig(prev => ({ ...prev, workflowMode: 'standard' }))}
                   >
                     ⚙️ 标准通用配置 (简单)
                   </button>
@@ -381,7 +381,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                       borderColor: comfyConfig.workflowMode === 'custom' ? 'var(--hud-cyan)' : 'var(--border-color)',
                       color: comfyConfig.workflowMode === 'custom' ? 'var(--hud-cyan)' : 'var(--text-muted)'
                     }}
-                    onClick={() => setComfyConfig({ ...comfyConfig, workflowMode: 'custom' })}
+                    onClick={() => setComfyConfig(prev => ({ ...prev, workflowMode: 'custom' }))}
                   >
                     🛠️ 自定义 API 工作流 JSON (高级)
                   </button>
@@ -414,7 +414,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                                     try {
                                       const text = ev.target?.result;
                                       const parsed = JSON.parse(text);
-                                      setComfyConfig({ ...comfyConfig, customWorkflowJson: JSON.stringify(parsed, null, 2) });
+                                      setComfyConfig(prev => ({ ...prev, customWorkflowJson: JSON.stringify(parsed, null, 2) }));
                                     } catch {
                                       alert('解析 JSON 文件失败，请确认文件格式');
                                     }
@@ -428,13 +428,16 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                             type="button"
                             className="quick-res-btn"
                             onClick={() => {
-                              try {
-                                if (!comfyConfig.customWorkflowJson) return;
-                                const parsed = JSON.parse(comfyConfig.customWorkflowJson);
-                                setComfyConfig({ ...comfyConfig, customWorkflowJson: JSON.stringify(parsed, null, 2) });
-                              } catch {
-                                alert('JSON 格式有误，无法格式化');
-                              }
+                              setComfyConfig(prev => {
+                                try {
+                                  if (!prev.customWorkflowJson) return prev;
+                                  const parsed = JSON.parse(prev.customWorkflowJson);
+                                  return { ...prev, customWorkflowJson: JSON.stringify(parsed, null, 2) };
+                                } catch {
+                                  alert('JSON 格式有误，无法格式化');
+                                  return prev;
+                                }
+                              });
                             }}
                           >
                             ✨ 格式化
@@ -443,16 +446,18 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                             type="button"
                             className="quick-res-btn"
                             onClick={() => {
-                              const standardExample = {
-                                "3": { "class_type": "KSampler", "inputs": { "cfg": 7.0, "denoise": 1, "latent_image": ["5", 0], "model": ["4", 0], "negative": ["7", 0], "positive": ["6", 0], "sampler_name": "euler", "scheduler": "normal", "seed": 123456789, "steps": 12 } },
-                                "4": { "class_type": "CheckpointLoaderSimple", "inputs": { "ckpt_name": comfyConfig.checkpoint || "sd_xl_base_1.0.safetensors" } },
-                                "5": { "class_type": "EmptyLatentImage", "inputs": { "batch_size": 1, "height": 768, "width": 768 } },
-                                "6": { "class_type": "CLIPTextEncode", "inputs": { "clip": ["4", 1], "text": "positive prompt placeholder" } },
-                                "7": { "class_type": "CLIPTextEncode", "inputs": { "clip": ["4", 1], "text": "low quality, bad anatomy" } },
-                                "8": { "class_type": "VAEDecode", "inputs": { "samples": ["3", 0], "vae": ["4", 2] } },
-                                "9": { "class_type": "SaveImage", "inputs": { "filename_prefix": "TRPG_Scene", "images": ["8", 0] } }
-                              };
-                              setComfyConfig({ ...comfyConfig, customWorkflowJson: JSON.stringify(standardExample, null, 2), positiveNodeId: '6', negativeNodeId: '7' });
+                              setComfyConfig(prev => {
+                                const standardExample = {
+                                  "3": { "class_type": "KSampler", "inputs": { "cfg": 7.0, "denoise": 1, "latent_image": ["5", 0], "model": ["4", 0], "negative": ["7", 0], "positive": ["6", 0], "sampler_name": "euler", "scheduler": "normal", "seed": 123456789, "steps": 12 } },
+                                  "4": { "class_type": "CheckpointLoaderSimple", "inputs": { "ckpt_name": prev.checkpoint || "sd_xl_base_1.0.safetensors" } },
+                                  "5": { "class_type": "EmptyLatentImage", "inputs": { "batch_size": 1, "height": 768, "width": 768 } },
+                                  "6": { "class_type": "CLIPTextEncode", "inputs": { "clip": ["4", 1], "text": "positive prompt placeholder" } },
+                                  "7": { "class_type": "CLIPTextEncode", "inputs": { "clip": ["4", 1], "text": "low quality, bad anatomy" } },
+                                  "8": { "class_type": "VAEDecode", "inputs": { "samples": ["3", 0], "vae": ["4", 2] } },
+                                  "9": { "class_type": "SaveImage", "inputs": { "filename_prefix": "TRPG_Scene", "images": ["8", 0] } }
+                                };
+                                return { ...prev, customWorkflowJson: JSON.stringify(standardExample, null, 2), positiveNodeId: '6', negativeNodeId: '7' };
+                              });
                             }}
                           >
                             📋 载入示例模版
@@ -460,7 +465,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                           <button
                             type="button"
                             className="quick-res-btn"
-                            onClick={() => setComfyConfig({ ...comfyConfig, customWorkflowJson: '' })}
+                            onClick={() => setComfyConfig(prev => ({ ...prev, customWorkflowJson: '' }))}
                           >
                             🗑️ 清空
                           </button>
@@ -471,7 +476,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                         style={{ height: '180px', fontFamily: 'monospace', fontSize: '0.75rem', lineHeight: '1.4' }}
                         placeholder='{\n  "3": { "class_type": "KSampler", ... },\n  "6": { "class_type": "CLIPTextEncode", "inputs": { "text": "..." } }\n}'
                         value={comfyConfig.customWorkflowJson || ''}
-                        onChange={(e) => setComfyConfig({ ...comfyConfig, customWorkflowJson: e.target.value })}
+                        onChange={(e) => setComfyConfig(prev => ({ ...prev, customWorkflowJson: e.target.value }))}
                       />
                     </div>
 
@@ -483,7 +488,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                           className="hud-input"
                           placeholder="如: 6 (留空自动查找第一个文本节点)"
                           value={comfyConfig.positiveNodeId || ''}
-                          onChange={(e) => setComfyConfig({ ...comfyConfig, positiveNodeId: e.target.value })}
+                          onChange={(e) => setComfyConfig(prev => ({ ...prev, positiveNodeId: e.target.value }))}
                         />
                       </div>
                       <div className="form-group">
@@ -493,7 +498,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                           className="hud-input"
                           placeholder="如: 7 (留空自动查找第二个文本节点)"
                           value={comfyConfig.negativeNodeId || ''}
-                          onChange={(e) => setComfyConfig({ ...comfyConfig, negativeNodeId: e.target.value })}
+                          onChange={(e) => setComfyConfig(prev => ({ ...prev, negativeNodeId: e.target.value }))}
                         />
                       </div>
                     </div>
@@ -506,7 +511,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                         <select
                           className="hud-input"
                           value={comfyConfig.checkpoint || ''}
-                          onChange={(e) => setComfyConfig({ ...comfyConfig, checkpoint: e.target.value })}
+                          onChange={(e) => setComfyConfig(prev => ({ ...prev, checkpoint: e.target.value }))}
                         >
                           {comfyStatus.checkpoints.map((ckpt) => (
                             <option key={ckpt} value={ckpt}>
@@ -520,7 +525,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                           className="hud-input"
                           placeholder="e.g. sd_xl_base_1.0.safetensors"
                           value={comfyConfig.checkpoint || ''}
-                          onChange={(e) => setComfyConfig({ ...comfyConfig, checkpoint: e.target.value })}
+                          onChange={(e) => setComfyConfig(prev => ({ ...prev, checkpoint: e.target.value }))}
                         />
                       )}
                     </div>
@@ -533,7 +538,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                           step="64"
                           className="hud-input"
                           value={comfyConfig.width || 768}
-                          onChange={(e) => setComfyConfig({ ...comfyConfig, width: Number(e.target.value) })}
+                          onChange={(e) => setComfyConfig(prev => ({ ...prev, width: Number(e.target.value) }))}
                         />
                       </div>
                       <div className="form-group">
@@ -543,7 +548,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                           step="64"
                           className="hud-input"
                           value={comfyConfig.height || 768}
-                          onChange={(e) => setComfyConfig({ ...comfyConfig, height: Number(e.target.value) })}
+                          onChange={(e) => setComfyConfig(prev => ({ ...prev, height: Number(e.target.value) }))}
                         />
                       </div>
                     </div>
@@ -561,7 +566,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                           key={res.label}
                           type="button"
                           className="quick-res-btn"
-                          onClick={() => setComfyConfig({ ...comfyConfig, width: res.w, height: res.h })}
+                          onClick={() => setComfyConfig(prev => ({ ...prev, width: res.w, height: res.h }))}
                         >
                           {res.label}
                         </button>
@@ -577,7 +582,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                           max="100"
                           className="hud-input"
                           value={comfyConfig.steps || 12}
-                          onChange={(e) => setComfyConfig({ ...comfyConfig, steps: Number(e.target.value) })}
+                          onChange={(e) => setComfyConfig(prev => ({ ...prev, steps: Number(e.target.value) }))}
                         />
                         <div style={{ display: 'flex', gap: '0.25rem', marginTop: '0.35rem' }}>
                           {[
@@ -595,7 +600,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                                 background: comfyConfig.steps === st.val ? 'rgba(0, 229, 255, 0.25)' : 'rgba(255, 255, 255, 0.05)',
                                 borderColor: comfyConfig.steps === st.val ? 'var(--hud-cyan)' : 'transparent'
                               }}
-                              onClick={() => setComfyConfig({ ...comfyConfig, steps: st.val })}
+                              onClick={() => setComfyConfig(prev => ({ ...prev, steps: st.val }))}
                             >
                               {st.label}
                             </button>
@@ -611,7 +616,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                           max="20"
                           className="hud-input"
                           value={comfyConfig.cfg || 7.0}
-                          onChange={(e) => setComfyConfig({ ...comfyConfig, cfg: Number(e.target.value) })}
+                          onChange={(e) => setComfyConfig(prev => ({ ...prev, cfg: Number(e.target.value) }))}
                         />
                       </div>
                       <div className="form-group">
@@ -619,7 +624,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                         <select
                           className="hud-input"
                           value={comfyConfig.sampler_name || 'euler'}
-                          onChange={(e) => setComfyConfig({ ...comfyConfig, sampler_name: e.target.value })}
+                          onChange={(e) => setComfyConfig(prev => ({ ...prev, sampler_name: e.target.value }))}
                         >
                           <option value="euler">euler</option>
                           <option value="euler_ancestral">euler_ancestral</option>
@@ -639,7 +644,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                         className="hud-input"
                         placeholder="masterpiece, high quality, highly detailed, cinematic lighting, "
                         value={comfyConfig.stylePrefix || ''}
-                        onChange={(e) => setComfyConfig({ ...comfyConfig, stylePrefix: e.target.value })}
+                        onChange={(e) => setComfyConfig(prev => ({ ...prev, stylePrefix: e.target.value }))}
                       />
                     </div>
 
@@ -650,7 +655,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                         className="hud-input"
                         placeholder="low quality, bad anatomy, blurry, distorted, watermark, text"
                         value={comfyConfig.negativePrompt || ''}
-                        onChange={(e) => setComfyConfig({ ...comfyConfig, negativePrompt: e.target.value })}
+                        onChange={(e) => setComfyConfig(prev => ({ ...prev, negativePrompt: e.target.value }))}
                       />
                     </div>
                   </>
@@ -661,7 +666,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                     <input
                       type="checkbox"
                       checked={Boolean(comfyConfig.autoGenerate)}
-                      onChange={(e) => setComfyConfig({ ...comfyConfig, autoGenerate: e.target.checked })}
+                      onChange={(e) => setComfyConfig(prev => ({ ...prev, autoGenerate: e.target.checked }))}
                     />
                     <span style={{ marginLeft: '0.5rem', fontSize: '0.85rem' }}>
                       ⚡ 自动为每幕推演生成配图（若关闭，可在对话气泡上随时点击「🎨 绘制配图」）
