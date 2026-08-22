@@ -65,6 +65,7 @@ function App() {
   // Modal states
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isStoryModalOpen, setIsStoryModalOpen] = useState(false);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
   // Configuration state
   const [llmConfig, setLlmConfig] = useState({ apiKey: '', baseUrl: '', modelName: '' });
@@ -568,11 +569,19 @@ function App() {
       {/* Top Navigation */}
       <header className="top-navbar">
         <div className="top-navbar-left">
+          <button
+            type="button"
+            className="mobile-sidebar-toggle-btn hud-button hud-button-blue"
+            onClick={() => setIsMobileSidebarOpen(prev => !prev)}
+            title="查看角色属性与世界状态"
+          >
+            📊 <span className="btn-text">状态</span>
+          </button>
           <div className="app-logo">
-            🎲 L-TRPG Engine
+            🎲 <span className="logo-text">L-TRPG Engine</span>
           </div>
           {activeStoryTitle && (
-            <div className="active-story-badge">
+            <div className="active-story-badge" title={activeStoryTitle}>
               <span>📖 {activeStoryTitle}</span>
             </div>
           )}
@@ -580,50 +589,79 @@ function App() {
         <div className="top-navbar-right">
           <button
             type="button"
-            className="hud-button"
+            className="hud-button navbar-btn navbar-btn-creator"
             style={{ borderColor: 'var(--hud-orange)', color: '#fed7aa', background: 'rgba(249, 115, 22, 0.15)' }}
             onClick={() => {
               setCreatorStoryId(gameState?.storyId || '__new__');
               setCurrentView('creator');
+              setIsMobileSidebarOpen(false);
             }}
+            title="故事工坊 (可视化创作与节点编辑)"
           >
-            🖋️ 故事工坊 (Creator)
+            <span className="btn-icon">🖋️</span> <span className="btn-text">工坊</span>
           </button>
           {gameState && (
             <button
               type="button"
-              className="hud-button"
+              className="hud-button navbar-btn navbar-btn-save"
               onClick={saveGameProgress}
               style={{ borderColor: 'var(--hud-orange)', color: '#ffedd5', background: 'rgba(249, 115, 22, 0.12)' }}
+              title="保存当前进度到本地"
             >
-              💾 存档 (Save)
+              <span className="btn-icon">💾</span> <span className="btn-text">存档</span>
             </button>
           )}
           <button
             type="button"
-            className="hud-button hud-button-blue"
+            className="hud-button hud-button-blue navbar-btn navbar-btn-switch"
             onClick={() => {
               fetchStories();
               setSelectedStoryId(gameState?.storyId || null);
               setIsStoryModalOpen(true);
+              setIsMobileSidebarOpen(false);
             }}
+            title="切换或导入故事剧本"
           >
-            📂 切换故事
+            <span className="btn-icon">📂</span> <span className="btn-text">剧本</span>
           </button>
           <button
             type="button"
-            className="hud-button hud-button-primary"
-            onClick={() => setIsSettingsOpen(true)}
+            className="hud-button hud-button-primary navbar-btn navbar-btn-settings"
+            onClick={() => {
+              setIsSettingsOpen(true);
+              setIsMobileSidebarOpen(false);
+            }}
+            title="大模型与 ComfyUI 配置"
           >
-            ⚙️ 设置 (LLM)
+            <span className="btn-icon">⚙️</span> <span className="btn-text">设置</span>
           </button>
         </div>
       </header>
 
       {/* Main Container */}
       <div className="main-container">
+        {/* Mobile Sidebar Backdrop Overlay */}
+        {isMobileSidebarOpen && (
+          <div
+            className="sidebar-backdrop"
+            onClick={() => setIsMobileSidebarOpen(false)}
+            title="点击关闭状态面板"
+          />
+        )}
+
         {/* Sidebar */}
-        <aside className="sidebar-wrapper">
+        <aside className={`sidebar-wrapper ${isMobileSidebarOpen ? 'sidebar-mobile-open' : ''}`}>
+          <div className="sidebar-mobile-header">
+            <span className="sidebar-mobile-title">📊 角色与世界状态</span>
+            <button
+              type="button"
+              className="sidebar-mobile-close-btn"
+              onClick={() => setIsMobileSidebarOpen(false)}
+              title="关闭"
+            >
+              ✕
+            </button>
+          </div>
           <StatusPanel
             playerAttributes={gameState?.playerAttributes || {}}
             globalAttributes={globalAttributes}

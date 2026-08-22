@@ -1684,8 +1684,8 @@ app.post('/api/game/track-state', async (req, res) => {
 
 const isDirectRun = Boolean(process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url));
 if (isDirectRun && process.env.NODE_ENV !== 'test') {
-  app.listen(PORT, () => {
-    console.log(`TRPG Server running on port ${PORT}`);
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`TRPG Server running on http://0.0.0.0:${PORT}`);
   });
 }
 

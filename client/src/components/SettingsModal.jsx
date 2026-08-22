@@ -161,7 +161,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                       placeholder="sk-..."
                       value={apiKey}
                       onChange={(e) => setApiKey(e.target.value)}
-                      autoComplete="off"
+                      autoComplete="new-password"
                     />
                     <button
                       type="button"
@@ -216,7 +216,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                       placeholder="sk-... (留空默认和主模型一致)"
                       value={trackerApiKey}
                       onChange={(e) => setTrackerApiKey(e.target.value)}
-                      autoComplete="off"
+                      autoComplete="new-password"
                     />
                     <button
                       type="button"
