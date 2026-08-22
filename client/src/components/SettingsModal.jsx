@@ -129,14 +129,16 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
               className={`settings-tab-btn ${activeTab === 'llm' ? 'active' : ''}`}
               onClick={() => setActiveTab('llm')}
             >
-              🤖 大模型与状态机 (LLM)
+              <span className="tab-text-full">🤖 大模型与状态机 (LLM)</span>
+              <span className="tab-text-short">🤖 大模型</span>
             </button>
             <button
               type="button"
               className={`settings-tab-btn ${activeTab === 'comfy' ? 'active' : ''}`}
               onClick={() => setActiveTab('comfy')}
             >
-              🎨 ComfyUI 本地配图
+              <span className="tab-text-full">🎨 ComfyUI 本地配图</span>
+              <span className="tab-text-short">🎨 ComfyUI 配图</span>
             </button>
           </div>
           <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
@@ -148,7 +150,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
           <div className="modal-body settings-modal-body">
             {activeTab === 'llm' && (
               <>
-                <h4 style={{ color: 'var(--hud-blue)', margin: '0 0 0.75rem 0', fontSize: '0.95rem' }}>
+                <h4 className="settings-section-header">
                   🧠 主导演大模型 (LLM Director)
                 </h4>
                 <div className="form-group">
@@ -166,7 +168,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                     <button
                       type="button"
                       className="hud-button"
-                      style={{ padding: '0.5rem 0.75rem', fontSize: '0.75rem', whiteSpace: 'nowrap' }}
+                      style={{ padding: '0.4rem 0.65rem', fontSize: '0.75rem', whiteSpace: 'nowrap' }}
                       onClick={() => setShowApiKey(!showApiKey)}
                     >
                       {showApiKey ? 'Hide' : 'Show'}
@@ -198,11 +200,11 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                   />
                 </div>
 
-                <div style={{ borderTop: '1px dashed rgba(255, 255, 255, 0.1)', margin: '1.25rem 0 1rem 0' }} />
-                <h4 style={{ color: 'var(--hud-blue)', margin: '0 0 0.5rem 0', fontSize: '0.95rem' }}>
+                <div className="settings-section-divider" />
+                <h4 className="settings-section-header">
                   🌐 World State Tracker (状态追踪模型)
                 </h4>
-                <p style={{ color: 'var(--text-muted)', fontSize: '0.78rem', margin: '0 0 1rem 0', lineHeight: '1.4' }}>
+                <p className="settings-hint-text">
                   若留空，状态追踪（时间、地点、人物及任务监控）将自动沿用上方主模型的配置。
                 </p>
 
@@ -221,7 +223,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                     <button
                       type="button"
                       className="hud-button"
-                      style={{ padding: '0.5rem 0.75rem', fontSize: '0.75rem', whiteSpace: 'nowrap' }}
+                      style={{ padding: '0.4rem 0.65rem', fontSize: '0.75rem', whiteSpace: 'nowrap' }}
                       onClick={() => setShowTrackerApiKey(!showTrackerApiKey)}
                     >
                       {showTrackerApiKey ? 'Hide' : 'Show'}
@@ -253,12 +255,12 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                   />
                 </div>
 
-                <div style={{ borderTop: '1px dashed rgba(255, 255, 255, 0.1)', margin: '1.25rem 0 1rem 0' }} />
-                <h4 style={{ color: 'var(--hud-blue)', margin: '0 0 0.5rem 0', fontSize: '0.95rem' }}>
+                <div className="settings-section-divider" />
+                <h4 className="settings-section-header">
                   📜 上下文记忆与自动压缩 (Context Rollup)
                 </h4>
-                <p style={{ color: 'var(--text-muted)', fontSize: '0.78rem', margin: '0 0 1rem 0', lineHeight: '1.4' }}>
-                  当对话历史累积达到该条数时（最少 10 条），系统将自动将早前剧情精炼合并为【前情提要】，同时保留开局背景与近几轮最新对话。
+                <p className="settings-hint-text">
+                  当历史累积达设定条数时（最少 10 条），自动将早前剧情精炼合并为【前情提要】。
                 </p>
 
                 <div className="form-group">
@@ -273,15 +275,15 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                       max="100"
                       step="2"
                       className="hud-input"
-                      style={{ width: '100px' }}
+                      style={{ width: '90px' }}
                       value={compressThreshold}
                       onChange={(e) => setCompressThreshold(Math.max(10, Number(e.target.value) || 10))}
                     />
-                    <div style={{ display: 'flex', gap: '0.35rem' }}>
+                    <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
                       {[
-                        { label: '10 条(快速)', val: 10 },
-                        { label: '20 条(推荐)', val: 20 },
-                        { label: '30 条(长篇)', val: 30 }
+                        { label: '10条 (快)', val: 10 },
+                        { label: '20条 (推荐)', val: 20 },
+                        { label: '30条 (长篇)', val: 30 }
                       ].map(preset => (
                         <button
                           key={preset.val}
@@ -305,9 +307,9 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
 
             {activeTab === 'comfy' && (
               <>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-                  <h4 style={{ color: 'var(--hud-blue)', margin: 0, fontSize: '0.95rem' }}>
-                    🎨 本地 ComfyUI 生图服务配置
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                  <h4 className="settings-section-header" style={{ margin: 0 }}>
+                    🎨 本地 ComfyUI 生图服务
                   </h4>
                   <button
                     type="button"
@@ -320,7 +322,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                 </div>
 
                 <div className="form-group">
-                  <label className="hud-label" htmlFor="comfy-url">ComfyUI 服务地址 (API Endpoint)</label>
+                  <label className="hud-label" htmlFor="comfy-url">ComfyUI 服务地址</label>
                   <input
                     id="comfy-url"
                     type="text"
@@ -335,18 +337,18 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                   <div className={`comfy-status-badge ${comfyStatus.connected ? 'status-ok' : 'status-err'}`}>
                     {comfyStatus.connected ? (
                       <div>
-                        <strong>🟢 ComfyUI 已在线</strong> (v{comfyStatus.system?.comfyui_version || '未知'}) | 设备: {comfyStatus.devices?.[0]?.name?.toUpperCase() || 'CPU'}
+                        <strong>🟢 ComfyUI 已在线</strong> (v{comfyStatus.system?.comfyui_version || '未知'}) | {comfyStatus.devices?.[0]?.name?.toUpperCase() || 'GPU/CPU'}
                         {comfyStatus.checkpoints?.length > 0 && (
-                          <div style={{ marginTop: '0.25rem', fontSize: '0.75rem' }}>
-                            已发现 {comfyStatus.checkpoints.length} 个可用 Checkpoint 检查点模型
+                          <div style={{ marginTop: '0.2rem', fontSize: '0.75rem' }}>
+                            已发现 {comfyStatus.checkpoints.length} 个可用 Checkpoint 模型
                           </div>
                         )}
                       </div>
                     ) : (
                       <div>
-                        <strong>🔴 无法连接至 ComfyUI 服务</strong>: {comfyStatus.error || '连接被拒绝'}
-                        <div style={{ fontSize: '0.75rem', marginTop: '0.25rem' }}>
-                          请确保本地已运行 ComfyUI (默认端口: 8188)
+                        <strong>🔴 无法连接 ComfyUI</strong>: {comfyStatus.error || '连接被拒绝'}
+                        <div style={{ fontSize: '0.75rem', marginTop: '0.2rem' }}>
+                          请确保本地 ComfyUI 已启动 (默认端口: 8188)
                         </div>
                       </div>
                     )}
@@ -354,13 +356,13 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                 )}
 
                 {/* Workflow Mode Switcher */}
-                <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', marginTop: '0.5rem' }}>
+                <div className="workflow-mode-tabs" style={{ display: 'flex', gap: '0.4rem', marginBottom: '0.75rem', marginTop: '0.4rem' }}>
                   <button
                     type="button"
-                    className="hud-button"
+                    className="hud-button workflow-mode-btn"
                     style={{
                       flex: 1,
-                      padding: '0.45rem',
+                      padding: '0.4rem',
                       fontSize: '0.8rem',
                       background: (comfyConfig.workflowMode || 'standard') === 'standard' ? 'rgba(0, 229, 255, 0.2)' : 'rgba(255, 255, 255, 0.05)',
                       borderColor: (comfyConfig.workflowMode || 'standard') === 'standard' ? 'var(--hud-cyan)' : 'var(--border-color)',
@@ -368,14 +370,15 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                     }}
                     onClick={() => setComfyConfig(prev => ({ ...prev, workflowMode: 'standard' }))}
                   >
-                    ⚙️ 标准通用配置 (简单)
+                    <span className="mode-text-full">⚙️ 标准通用配置 (简单)</span>
+                    <span className="mode-text-short">⚙️ 标准配置</span>
                   </button>
                   <button
                     type="button"
-                    className="hud-button"
+                    className="hud-button workflow-mode-btn"
                     style={{
                       flex: 1,
-                      padding: '0.45rem',
+                      padding: '0.4rem',
                       fontSize: '0.8rem',
                       background: comfyConfig.workflowMode === 'custom' ? 'rgba(0, 229, 255, 0.2)' : 'rgba(255, 255, 255, 0.05)',
                       borderColor: comfyConfig.workflowMode === 'custom' ? 'var(--hud-cyan)' : 'var(--border-color)',
@@ -383,25 +386,24 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                     }}
                     onClick={() => setComfyConfig(prev => ({ ...prev, workflowMode: 'custom' }))}
                   >
-                    🛠️ 自定义 API 工作流 JSON (高级)
+                    <span className="mode-text-full">🛠️ 自定义 API 工作流 JSON (高级)</span>
+                    <span className="mode-text-short">🛠️ 自定义工作流</span>
                   </button>
                 </div>
 
                 {comfyConfig.workflowMode === 'custom' ? (
                   <>
-                    <div style={{ background: 'rgba(0, 229, 255, 0.05)', border: '1px solid rgba(0, 229, 255, 0.2)', padding: '0.75rem', borderRadius: '4px', marginBottom: '1rem', fontSize: '0.78rem', lineHeight: '1.5' }}>
-                      <span style={{ color: 'var(--hud-cyan)', fontWeight: 600 }}>💡 如何使用自定义工作流？</span><br />
-                      1. 在 ComfyUI 网页设置中勾选 <strong>Enable Dev mode Options (开启开发者模式)</strong>；<br />
-                      2. 连接任意专属节点（如 LoRA、ControlNet、面部修复 Detailer 等），点击 <strong>Save (API format)</strong> 导出 JSON；<br />
-                      3. 将导出的 JSON 粘贴到下方，游戏将自动把当前场景提炼的视觉 Prompt 注入执行！
+                    <div className="settings-guide-card">
+                      <span style={{ color: 'var(--hud-cyan)', fontWeight: 600 }}>💡 自定义工作流用法：</span>
+                      <span>ComfyUI 开启 Dev 模式 → 导出 API 格式 JSON → 粘贴/导入至下方，自动注入场景 Prompt。</span>
                     </div>
 
                     <div className="form-group">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem', flexWrap: 'wrap', gap: '0.3rem' }}>
                         <label className="hud-label" style={{ margin: 0 }}>ComfyUI API 工作流 JSON</label>
-                        <div style={{ display: 'flex', gap: '0.35rem' }}>
+                        <div style={{ display: 'flex', gap: '0.25rem', flexWrap: 'wrap' }}>
                           <label className="quick-res-btn" style={{ cursor: 'pointer', margin: 0 }}>
-                            📁 导入文件
+                            📁 导入
                             <input
                               type="file"
                               accept=".json"
@@ -460,7 +462,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                               });
                             }}
                           >
-                            📋 载入示例模版
+                            📋 示例模版
                           </button>
                           <button
                             type="button"
@@ -472,8 +474,8 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                         </div>
                       </div>
                       <textarea
-                        className="hud-textarea"
-                        style={{ height: '180px', fontFamily: 'monospace', fontSize: '0.75rem', lineHeight: '1.4' }}
+                        className="hud-textarea custom-workflow-textarea"
+                        style={{ fontFamily: 'monospace', fontSize: '0.75rem', lineHeight: '1.4' }}
                         placeholder='{\n  "3": { "class_type": "KSampler", ... },\n  "6": { "class_type": "CLIPTextEncode", "inputs": { "text": "..." } }\n}'
                         value={comfyConfig.customWorkflowJson || ''}
                         onChange={(e) => setComfyConfig(prev => ({ ...prev, customWorkflowJson: e.target.value }))}
