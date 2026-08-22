@@ -948,6 +948,227 @@ body {
   font-size: 0.95rem;
 }
 
+/* Save Indicator Badge in Story List */
+.save-indicator-badge {
+  font-size: 0.7rem;
+  padding: 0.15rem 0.4rem;
+  background: rgba(0, 229, 255, 0.15);
+  border: 1px solid var(--hud-cyan);
+  color: #67e8f9;
+  border-radius: 4px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Story Save Preview Card inside Story Modal */
+.story-save-preview-card {
+  background: rgba(0, 229, 255, 0.06);
+  border: 1px solid rgba(0, 229, 255, 0.3);
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  box-shadow: 0 0 15px rgba(0, 229, 255, 0.08);
+}
+
+.story-save-preview-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.story-save-preview-title {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--hud-cyan);
+}
+
+.story-save-preview-time {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.story-save-preview-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  font-size: 0.8rem;
+  color: var(--text-main);
+  background: rgba(0, 0, 0, 0.2);
+  padding: 0.35rem 0.6rem;
+  border-radius: 4px;
+}
+
+.story-save-preview-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+/* ==========================================================================
+   Load Game Progress Modal (存档管理器)
+   ========================================================================== */
+.load-modal-content {
+  width: 680px;
+  max-width: 92vw;
+  max-height: 85vh;
+  max-height: 85dvh;
+}
+
+.load-modal-body {
+  max-height: 65vh;
+  max-height: 65dvh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 0.25rem;
+}
+
+.empty-saves-container {
+  text-align: center;
+  padding: 2.5rem 1rem;
+}
+
+.saves-list-container {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.save-item-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  transition: all 0.2s ease;
+}
+
+.save-item-card:hover {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+.save-item-card.save-item-current {
+  border-color: var(--hud-orange);
+  background: rgba(249, 115, 22, 0.05);
+}
+
+.save-item-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.save-item-title-group {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.save-item-title {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--hud-blue);
+}
+
+.save-current-badge {
+  font-size: 0.7rem;
+  padding: 0.15rem 0.4rem;
+  background: rgba(249, 115, 22, 0.2);
+  border: 1px solid var(--hud-orange);
+  color: #fed7aa;
+  border-radius: 4px;
+}
+
+.save-item-timestamp {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.save-item-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  font-size: 0.82rem;
+  color: var(--text-main);
+  background: rgba(0, 0, 0, 0.25);
+  padding: 0.45rem 0.65rem;
+  border-radius: 4px;
+}
+
+.save-detail-col {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.save-detail-label {
+  color: var(--text-muted);
+}
+
+.save-detail-value {
+  color: #f1f5f9;
+  font-weight: 500;
+}
+
+.save-item-attributes {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+}
+
+.save-attr-label {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.save-attr-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.save-attr-tag {
+  padding: 0.1rem 0.35rem;
+  background: rgba(14, 165, 233, 0.1);
+  border: 1px solid rgba(14, 165, 233, 0.25);
+  color: #bae6fd;
+  border-radius: 3px;
+}
+
+.save-item-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.save-btn-load {
+  padding: 0.4rem 0.85rem;
+  font-size: 0.82rem;
+}
+
+.save-btn-delete {
+  padding: 0.4rem 0.65rem;
+  font-size: 0.82rem;
+  border-color: rgba(239, 68, 68, 0.35);
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.save-btn-delete:hover {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: var(--hud-red);
+  color: #ffffff;
+}
+
 /* ==========================================================================
    SillyTavern Style Visual Story Creator (工坊界面专属样式)
    ========================================================================== */
@@ -2518,6 +2739,42 @@ body {
   .quick-res-btn {
     font-size: 0.7rem;
     padding: 0.2rem 0.35rem;
+  }
+
+  /* Load Modal on Mobile */
+  .load-modal-content {
+    max-height: 88dvh;
+  }
+
+  .load-modal-body {
+    max-height: 65dvh;
+  }
+
+  .save-item-card {
+    padding: 0.65rem 0.75rem;
+    gap: 0.45rem;
+  }
+
+  .save-item-details {
+    gap: 0.5rem;
+    font-size: 0.75rem;
+    padding: 0.35rem 0.5rem;
+  }
+
+  .save-item-actions {
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .save-btn-load,
+  .save-btn-delete {
+    width: 100%;
+    text-align: center;
+  }
+
+  .story-save-preview-actions {
+    flex-direction: column;
+    gap: 0.35rem;
   }
 
   /* Story Creator Mobile Layout */
