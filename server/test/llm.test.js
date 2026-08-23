@@ -472,6 +472,42 @@ test('compressHistory respects custom compressThreshold parameter and clamps to 
   }
 });
 
+test('compressHistory prompts demand faithful summary without content censorship', async () => {
+  const history = [{ role: 'system', content: 'Initial startup context' }];
+  for (let i = 0; i < 6; i++) {
+    history.push({ role: 'player', content: `Action ${i}` });
+    history.push({ role: 'system', content: `Story ${i}` });
+  }
+
+  const testGameState = { history };
+
+  const originalFetch = globalThis.fetch;
+  let capturedBody = null;
+  globalThis.fetch = async (url, options) => {
+    capturedBody = JSON.parse(options.body);
+    return {
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: "忠实大纲" } }] })
+    };
+  };
+
+  try {
+    await compressHistory(testGameState, 'fake-key', 'https://openrouter.ai/api/v1', 'model', 10);
+
+    // The LLM request must carry the faithful-summary / no-censorship instructions
+    const systemMsg = capturedBody.messages.find(m => m.role === 'system');
+    assert.ok(systemMsg.content.includes('忠实于剧情原文'), 'system prompt should require faithful summary');
+    assert.ok(systemMsg.content.includes('不得省略、淡化或回避'), 'system prompt should forbid omitting sensitive content');
+
+    const userMsg = capturedBody.messages.find(m => m.role === 'user');
+    assert.ok(userMsg.content.includes('忠实于剧情原文'), 'user prompt should require faithful summary');
+    assert.ok(userMsg.content.includes('不得省略、淡化、美化、回避或进行道德评判'), 'user prompt should forbid censoring sensitive plots');
+    assert.ok(userMsg.content.includes('暴力、成人、黑暗'), 'user prompt should explicitly cover sensitive content types');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('checkAndCollectActiveTriggers aggregates active prompts upon satisfying conditions', () => {
   const story = {
     globalAttributes: [
