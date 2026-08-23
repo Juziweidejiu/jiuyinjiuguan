@@ -115,7 +115,7 @@ function App() {
   }, [gameState?.history, isSubmitting, drawingImageIndex, drawingStage]);
 
   // Generate scene illustration via ComfyUI with async non-blocking polling and live timer
-  const handleGenerateIllustration = async (msgIndex, msg) => {
+  const handleGenerateSceneImage = async (msgIndex, msg) => {
     if (drawingImageIndex !== null) {
       alert('当前已有正在绘制中的插图任务，请稍候...');
       return;
@@ -195,11 +195,13 @@ function App() {
         if (newHistory[msgIndex]) {
           newHistory[msgIndex] = {
             ...newHistory[msgIndex],
-            illustrationUrl: viewUrl,
-            illustrationPrompt: optimizedPositive
+            imageUrl: viewUrl,
+            imagePrompt: optimizedPositive
           };
         }
-        return { ...prev, history: newHistory };
+        const updated = { ...prev, history: newHistory };
+        localStorage.setItem(`trpg_save_${prev.storyId}`, JSON.stringify({ gameState: updated }));
+        return updated;
       });
     } catch (err) {
       console.error('Illustration generation failed:', err);
