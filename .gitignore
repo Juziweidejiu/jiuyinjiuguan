@@ -1,7 +1,9 @@
 .superpowers/
 node_modules/
 .env
+.env.*
 dist/
 build/
 .DS_Store
-server/saves/*.json
+server/saves/*
+!server/saves/.gitkeep
