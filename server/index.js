@@ -247,6 +247,111 @@ app.post('/api/game/init', (req, res) => {
   }
 });
 
+// --- Server-Side Cloud / LAN Saves & Config Sync ---
+const SAVES_DIR = path.join(__dirname, 'saves');
+if (!fs.existsSync(SAVES_DIR)) {
+  fs.mkdirSync(SAVES_DIR, { recursive: true });
+}
+
+// API: Get all saves across all stories from server
+app.get('/api/game/saves', (req, res) => {
+  try {
+    const files = fs.readdirSync(SAVES_DIR);
+    const saves = [];
+    for (const file of files) {
+      if (file.endsWith('.json') && file !== 'config.json') {
+        try {
+          const content = JSON.parse(fs.readFileSync(path.join(SAVES_DIR, file), 'utf-8'));
+          if (content && content.storyId) {
+            saves.push(content);
+          }
+        } catch {}
+      }
+    }
+    res.json({ saves });
+  } catch (error) {
+    res.status(500).json({ error: error.message, saves: [] });
+  }
+});
+
+// API: Get save for a specific story
+app.get('/api/game/save/:storyId', (req, res) => {
+  try {
+    const { storyId } = req.params;
+    if (!storyId || !/^[a-zA-Z0-9_-]+$/.test(storyId)) {
+      return res.status(400).json({ error: 'Invalid storyId' });
+    }
+    const savePath = path.join(SAVES_DIR, `${storyId}.json`);
+    if (!fs.existsSync(savePath)) {
+      return res.status(404).json({ error: 'Save not found' });
+    }
+    const save = JSON.parse(fs.readFileSync(savePath, 'utf-8'));
+    res.json({ save });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// API: Save or Update game progress on server
+app.post('/api/game/save', (req, res) => {
+  try {
+    const { storyId, savePayload } = req.body;
+    if (!storyId || !savePayload || !/^[a-zA-Z0-9_-]+$/.test(storyId)) {
+      return res.status(400).json({ error: 'Invalid storyId or savePayload' });
+    }
+    const savePath = path.join(SAVES_DIR, `${storyId}.json`);
+    fs.writeFileSync(savePath, JSON.stringify(savePayload, null, 2), 'utf-8');
+    res.json({ success: true, storyId, savedAt: savePayload.savedAt });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// API: Delete a specific game save on server
+app.delete('/api/game/save/:storyId', (req, res) => {
+  try {
+    const { storyId } = req.params;
+    if (!storyId || !/^[a-zA-Z0-9_-]+$/.test(storyId)) {
+      return res.status(400).json({ error: 'Invalid storyId' });
+    }
+    const savePath = path.join(SAVES_DIR, `${storyId}.json`);
+    if (fs.existsSync(savePath)) {
+      fs.unlinkSync(savePath);
+    }
+    res.json({ success: true, storyId });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// API: Sync shared LLM / ComfyUI settings across LAN devices
+app.get('/api/config', (req, res) => {
+  try {
+    const configPath = path.join(SAVES_DIR, 'config.json');
+    if (fs.existsSync(configPath)) {
+      const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+      return res.json({ config });
+    }
+    res.json({ config: null });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/config', (req, res) => {
+  try {
+    const { config } = req.body;
+    if (!config || typeof config !== 'object') {
+      return res.status(400).json({ error: 'Invalid config object' });
+    }
+    const configPath = path.join(SAVES_DIR, 'config.json');
+    fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf-8');
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // --- ComfyUI Endpoints ---
 
 // API: Get ComfyUI status and installed checkpoints

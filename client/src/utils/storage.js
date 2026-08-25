@@ -55,6 +55,33 @@ export const saveLLMConfig = (config) => {
     comfyConfig: { ...DEFAULT_COMFY_CONFIG, ...(config.comfyConfig || {}) }
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+
+  // Sync to server non-blockingly for LAN multi-device auto-config
+  fetch('/api/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ config: data })
+  }).catch(() => {});
+
   return data;
+};
+
+export const fetchAndSyncConfig = async () => {
+  const local = getStoredLLMConfig();
+  try {
+    const res = await fetch('/api/config');
+    if (res.ok) {
+      const { config } = await res.json();
+      if (config && typeof config === 'object') {
+        // If local has no apiKey or server has config, merge server config
+        if (!local.apiKey && config.apiKey) {
+          const merged = { ...local, ...config };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+          return merged;
+        }
+      }
+    }
+  } catch {}
+  return local;
 };
 

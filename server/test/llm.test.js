@@ -830,5 +830,75 @@ test('POST /api/game/track-state handles background tracking and returns tracker
   assert.strictEqual(data.trackerState, null); // null without apiKey, handled safely
 });
 
+test('Cloud save and config sync endpoints (POST/GET/DELETE /api/game/save and /api/config)', async () => {
+  // 1. Sync config
+  const configRes = await fetch(`${baseUrl}/api/config`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      config: {
+        apiKey: 'test-sync-key',
+        baseUrl: 'https://openrouter.ai/api/v1',
+        modelName: 'google/gemini-2.5-flash'
+      }
+    })
+  });
+  assert.strictEqual(configRes.status, 200);
+
+  const getConfigRes = await fetch(`${baseUrl}/api/config`);
+  assert.strictEqual(getConfigRes.status, 200);
+  const configData = await getConfigRes.json();
+  assert.strictEqual(configData.config.apiKey, 'test-sync-key');
+
+  // 2. Save game progress
+  const savePayload = {
+    storyId: 'test_sync_story',
+    storyTitle: '测试同步故事',
+    savedAt: new Date().toISOString(),
+    savedAtFormatted: '刚刚',
+    turnCount: 5,
+    totalMessages: 10,
+    currentLocation: '测试地点',
+    currentTime: '第1天',
+    gameState: {
+      storyId: 'test_sync_story',
+      history: [{ role: 'system', content: '开局' }]
+    }
+  };
+
+  const saveRes = await fetch(`${baseUrl}/api/game/save`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      storyId: 'test_sync_story',
+      savePayload
+    })
+  });
+  assert.strictEqual(saveRes.status, 200);
+
+  // 3. Get all saves
+  const getAllRes = await fetch(`${baseUrl}/api/game/saves`);
+  assert.strictEqual(getAllRes.status, 200);
+  const allData = await getAllRes.json();
+  const foundSave = allData.saves.find(s => s.storyId === 'test_sync_story');
+  assert.ok(foundSave);
+  assert.strictEqual(foundSave.storyTitle, '测试同步故事');
+
+  // 4. Get specific save
+  const getSingleRes = await fetch(`${baseUrl}/api/game/save/test_sync_story`);
+  assert.strictEqual(getSingleRes.status, 200);
+  const singleData = await getSingleRes.json();
+  assert.strictEqual(singleData.save.storyId, 'test_sync_story');
+
+  // 5. Delete save
+  const delRes = await fetch(`${baseUrl}/api/game/save/test_sync_story`, {
+    method: 'DELETE'
+  });
+  assert.strictEqual(delRes.status, 200);
+
+  const checkDelRes = await fetch(`${baseUrl}/api/game/save/test_sync_story`);
+  assert.strictEqual(checkDelRes.status, 404);
+});
+
 
 
