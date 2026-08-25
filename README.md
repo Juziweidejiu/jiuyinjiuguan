@@ -72,6 +72,41 @@
 
 ---
 
+### 🗺️ System Architecture
+
+```text
+  [ Mobile / Tablet Browser ]   [ PC Desktop Browser ]
+              │                           │
+              └─────────────┬─────────────┘
+                            │ (HTTP / WebSocket)
+                            ▼
+          ┌───────────────────────────────────────┐
+          │  Express Gateway Relay (Port 3001)    │
+          │  - Local Cloud Saves (server/saves/)  │
+          │  - Multi-Story State Manager          │
+          │  - ComfyUI Transparent Proxy         │
+          └──────┬──────────────────────┬─────────┘
+                 │                      │
+                 ▼                      ▼
+ ┌───────────────────────────┐  ┌───────────────────────────────┐
+ │   LLM Inference Services  │  │  Local ComfyUI Daemon (:8188) │
+ │ - Fast Story Turn (~2.5s) │  │ - Checkpoint Auto-Discovery   │
+ │ - Async State Tracker     │  │ - Custom Workflow API Parser  │
+ │ - Prompt Synthesizer      │  │ - Queue & Progress Stream     │
+ └───────────────────────────┘  └───────────────────────────────┘
+```
+
+---
+
+### 📖 Built-in Stories
+
+- 🌆 **Cyberpunk: Deep in the Neon** (`cyberpunk`): Cybernetic overload, street mercenaries, encrypted microchips, and corporate espionage in Night City.
+- 🗡️ **Wuxia: Cold River Night Rain** (`wuxia`): Rainstorms at a remote inn, ancient sword techniques, assassin encounters, and internal Qi cultivation.
+- ⚡ **Cultivation Cataclysm** (`xiuxian`): Catastrophic realm battles, spirit stone cultivation, mystical sects, and tribulation breakthrough.
+- 🏜️ **Wasteland: Dust Sea** (`dust_sea`): Post-apocalyptic survival, radiation hazards, scavenger barter, and mutant beast hunts.
+
+---
+
 ### 🚀 Quick Start
 
 #### macOS / Linux
@@ -113,6 +148,17 @@ Click the **`⚙️ Settings`** icon in the top right navbar:
 2. Open your mobile browser and navigate to:
    👉 **`http://<YOUR_PC_LAN_IP>:5173`**
 3. Your mobile device will automatically inherit PC settings and sync cloud saves!
+
+---
+
+### ❓ FAQ & Troubleshooting
+
+- **Q: My phone cannot connect to the PC port 5173?**  
+  *A: Ensure both devices are connected to the same Wi-Fi network, and check if Windows Firewall or macOS Firewall allows inbound connections on ports 5173 and 3001.*
+- **Q: ComfyUI test connection fails?**  
+  *A: Verify ComfyUI is running locally. If running in a virtual environment or Docker, ensure it is started with `--listen 0.0.0.0` or `--listen 127.0.0.1`.*
+- **Q: Can I use local models without cloud API keys?**  
+  *A: Yes! You can point Base URL to local [Ollama](https://ollama.ai/) (`http://127.0.0.1:11434/v1`) or LM Studio (`http://127.0.0.1:1234/v1`).*
 
 ---
 
@@ -180,6 +226,41 @@ npm run build --prefix client
 
 ---
 
+### 🗺️ 架构与数据流
+
+```text
+  [ 手机 / 平板移动端浏览器 ]     [ PC 桌面端浏览器 ]
+              │                           │
+              └─────────────┬─────────────┘
+                            │ (HTTP / WebSocket)
+                            ▼
+          ┌───────────────────────────────────────┐
+          │   Express 服务网关 (端口 3001)        │
+          │   - 局域网云端持久化 (server/saves/)  │
+          │   - 剧本解析与状态机调度              │
+          │   - ComfyUI 远程流式代理              │
+          └──────┬──────────────────────┬─────────┘
+                 │                      │
+                 ▼                      ▼
+ ┌───────────────────────────┐  ┌───────────────────────────────┐
+ │   大语言模型推理集群      │  │  本地 ComfyUI 绘图服务 (:8188) │
+ │ - 快速剧情生成 (~2.5s)    │  │ - 自动扫描本地 Checkpoint     │
+ │ - 异步时空状态追踪器      │  │ - 自定义 API 工作流 JSON 解析 │
+ │ - 场景视觉 Prompt 合成器  │  │ - 实时进度流式广播与图片缓存   │
+ └───────────────────────────┘  └───────────────────────────────┘
+```
+
+---
+
+### 📖 内置开箱即用剧本
+
+- 🌆 **《赛博朋克：霓虹深处》** (`cyberpunk`)：义体过载危机、地下黑客暗战、加密芯片谜团与夜之城生存；
+- 🗡️ **《武侠：寒江夜雨》** (`wuxia`)：风雨孤舟客栈、黑道杀手围攻、内力与真气对决、快意恩仇；
+- ⚡ **《修真大劫》** (`xiuxian`)：宗门倾覆浩劫、灵石吐纳炼气、九天神雷天劫突破；
+- 🏜️ **《废土：尘海孤行》** (`dust_sea`)：末日废土拾荒、辐射变异兽潮、机械聚落与黑市交易。
+
+---
+
 ### 🚀 极速一键启动 (全平台兼容)
 
 #### 🍏 macOS / Linux 用户
@@ -223,6 +304,17 @@ start.bat
 2. **手机/平板浏览器访问**：
    - 打开手机浏览器，输入：👉 **`http://<电脑局域网IP>:5173`**
    - 自动继承 PC 配置，随时随地开启跑团！
+
+---
+
+### ❓ 常见问题排查 (FAQ)
+
+- **问：手机浏览器输入 IP 提示无法连接？**  
+  *答：请确认手机与电脑连接的是同一个 Wi-Fi 网络；检查电脑防火墙是否放行了 5173 与 3001 端口。*
+- **问：ComfyUI 测试连接失败？**  
+  *答：请确认 ComfyUI 已在本地启动。如在虚拟环境或 Docker 运行，请确保添加 `--listen 0.0.0.0` 或 `--listen 127.0.0.1` 启动参数。*
+- **问：不使用付费云端 API，可以使用本地离线大模型吗？**  
+  *答：完全支持！Base URL 可直接填写本地 [Ollama](https://ollama.ai/)（`http://127.0.0.1:11434/v1`）或 LM Studio（`http://127.0.0.1:1234/v1`），API Key 填任意字符即可。*
 
 ---
 
