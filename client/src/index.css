@@ -578,13 +578,14 @@ body {
 }
 
 .chat-bubble {
-  max-width: 82%;
+  max-width: 84%;
   border-radius: 10px;
-  padding: 1rem 1.25rem;
+  padding: 1.1rem 1.35rem;
   position: relative;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
-  line-height: 1.6;
-  font-size: 0.95rem;
+  line-height: var(--chat-line-height, 1.7);
+  font-size: var(--chat-font-size, 16px);
+  transition: font-size 0.15s ease, line-height 0.15s ease;
 }
 
 /* Bubble variants */
@@ -2125,9 +2126,63 @@ body {
   color: #e2e8f0;
 }
 
-/* Scene Illustration in Dialogue Bubble */
+/* Dialogue Bubble Text & Font Controls */
 .bubble-text {
-  line-height: 1.6;
+  font-size: var(--chat-font-size, 16px);
+  line-height: var(--chat-line-height, 1.7);
+  word-break: break-word;
+  letter-spacing: 0.2px;
+}
+
+.font-size-quick-ctrl {
+  display: flex;
+  align-items: center;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 6px;
+  padding: 2px 3px;
+  gap: 2px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.font-quick-btn {
+  padding: 0.15rem 0.4rem !important;
+  font-size: 0.72rem !important;
+  font-weight: 700;
+  border: none !important;
+  background: transparent !important;
+  color: var(--hud-cyan) !important;
+  min-width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.font-quick-btn:hover {
+  background: rgba(0, 229, 255, 0.2) !important;
+  color: #ffffff !important;
+}
+
+.font-quick-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-main);
+  padding: 0 4px;
+  min-width: 36px;
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
+  border-radius: 3px;
+  transition: background 0.15s ease;
+}
+
+.font-quick-badge:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--hud-cyan);
 }
 
 .scene-illustration-container {
@@ -2508,9 +2563,9 @@ body {
 
   .chat-bubble {
     max-width: 96%;
-    padding: 0.75rem 0.85rem;
-    font-size: 0.9rem;
-    line-height: 1.5;
+    padding: 0.85rem 0.95rem;
+    font-size: var(--chat-font-size, 16px);
+    line-height: var(--chat-line-height, 1.7);
   }
 
   .bubble-header {
@@ -3081,8 +3136,19 @@ body {
     padding: 0.25rem 0.35rem;
   }
 
-  .chat-bubble {
-    font-size: 0.85rem;
+  .font-size-quick-ctrl {
+    padding: 1px 2px;
+  }
+
+  .font-quick-btn {
+    min-width: 20px;
+    height: 22px;
+    font-size: 0.65rem !important;
+  }
+
+  .font-quick-badge {
+    min-width: 28px;
+    font-size: 0.65rem;
   }
 
   .settings-tab-btn {

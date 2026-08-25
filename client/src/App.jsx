@@ -71,6 +71,8 @@ function App() {
 
   // Configuration state
   const [llmConfig, setLlmConfig] = useState({ apiKey: '', baseUrl: '', modelName: '' });
+  const [chatFontSize, setChatFontSize] = useState(() => getStoredLLMConfig().chatFontSize || 16);
+  const [chatLineHeight, setChatLineHeight] = useState(() => getStoredLLMConfig().chatLineHeight || 1.7);
 
   // Story & Game states
   const [availableStories, setAvailableStories] = useState([]);
@@ -361,7 +363,11 @@ function App() {
     (async () => {
       // 1. Sync config from server so mobile devices automatically inherit API keys
       const syncedConfig = await fetchAndSyncConfig();
-      if (isMounted) setLlmConfig(syncedConfig);
+      if (isMounted) {
+        setLlmConfig(syncedConfig);
+        if (syncedConfig.chatFontSize) setChatFontSize(syncedConfig.chatFontSize);
+        if (syncedConfig.chatLineHeight) setChatLineHeight(syncedConfig.chatLineHeight);
+      }
 
       // 2. Fetch server saves and stories
       const [stories, sSaves] = await Promise.all([
@@ -662,6 +668,8 @@ function App() {
 
   const handleSaveSettings = (newConfig) => {
     setLlmConfig(newConfig);
+    if (newConfig.chatFontSize) setChatFontSize(newConfig.chatFontSize);
+    if (newConfig.chatLineHeight) setChatLineHeight(newConfig.chatLineHeight);
   };
 
   const handleImportStory = async () => {
@@ -770,7 +778,13 @@ function App() {
   }
 
   return (
-    <div className="app-layout">
+    <div
+      className="app-layout"
+      style={{
+        '--chat-font-size': `${chatFontSize}px`,
+        '--chat-line-height': chatLineHeight
+      }}
+    >
       {/* Top Navigation */}
       <header className="top-navbar">
         <div className="top-navbar-left">
@@ -792,6 +806,43 @@ function App() {
           )}
         </div>
         <div className="top-navbar-right">
+          {/* Quick Font Size Controls */}
+          <div className="font-size-quick-ctrl" title="快捷调节对话字体大小">
+            <button
+              type="button"
+              className="hud-button font-quick-btn"
+              onClick={() => {
+                const next = Math.max(12, chatFontSize - 1);
+                setChatFontSize(next);
+                saveLLMConfig({ ...getStoredLLMConfig(), chatFontSize: next });
+              }}
+              title="缩小字体 (A-)"
+              aria-label="缩小字体"
+            >
+              A-
+            </button>
+            <span
+              className="font-quick-badge"
+              onClick={() => setIsSettingsOpen(true)}
+              title="当前字号，点击进入排版设置"
+            >
+              {chatFontSize}px
+            </span>
+            <button
+              type="button"
+              className="hud-button font-quick-btn"
+              onClick={() => {
+                const next = Math.min(26, chatFontSize + 1);
+                setChatFontSize(next);
+                saveLLMConfig({ ...getStoredLLMConfig(), chatFontSize: next });
+              }}
+              title="放大字体 (A+)"
+              aria-label="放大字体"
+            >
+              A+
+            </button>
+          </div>
+
           <button
             type="button"
             className="hud-button navbar-btn navbar-btn-creator"
@@ -848,7 +899,7 @@ function App() {
               setIsSettingsOpen(true);
               setIsMobileSidebarOpen(false);
             }}
-            title="大模型与 ComfyUI 配置"
+            title="大模型、界面排版与 ComfyUI 配置"
           >
             <span className="btn-icon">⚙️</span> <span className="btn-text">设置</span>
           </button>

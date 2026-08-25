@@ -11,6 +11,10 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
   const [compressThreshold, setCompressThreshold] = useState(20);
   const [showApiKey, setShowApiKey] = useState(false);
 
+  // Display & Typography states
+  const [chatFontSize, setChatFontSize] = useState(16);
+  const [chatLineHeight, setChatLineHeight] = useState(1.7);
+
   // Tracker states
   const [trackerApiKey, setTrackerApiKey] = useState('');
   const [trackerBaseUrl, setTrackerBaseUrl] = useState('');
@@ -41,6 +45,8 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
       setBaseUrl(config.baseUrl);
       setModelName(config.modelName);
       setCompressThreshold(config.compressThreshold || 20);
+      setChatFontSize(config.chatFontSize || 16);
+      setChatLineHeight(config.chatLineHeight || 1.7);
       setTrackerApiKey(config.trackerConfig?.apiKey || '');
       setTrackerBaseUrl(config.trackerConfig?.baseUrl || '');
       setTrackerModelName(config.trackerConfig?.modelName || '');
@@ -98,6 +104,8 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
       baseUrl,
       modelName,
       compressThreshold: Math.max(10, Number(compressThreshold) || 20),
+      chatFontSize: Math.min(28, Math.max(12, Number(chatFontSize) || 16)),
+      chatLineHeight: Math.min(2.4, Math.max(1.3, Number(chatLineHeight) || 1.7)),
       trackerConfig: {
         apiKey: trackerApiKey,
         baseUrl: trackerBaseUrl,
@@ -131,6 +139,14 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
             >
               <span className="tab-text-full">🤖 大模型与状态机 (LLM)</span>
               <span className="tab-text-short">🤖 大模型</span>
+            </button>
+            <button
+              type="button"
+              className={`settings-tab-btn ${activeTab === 'display' ? 'active' : ''}`}
+              onClick={() => setActiveTab('display')}
+            >
+              <span className="tab-text-full">💬 界面与阅读排版</span>
+              <span className="tab-text-short">💬 排版字号</span>
             </button>
             <button
               type="button"
@@ -299,6 +315,154 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                           {preset.label}
                         </button>
                       ))}
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {activeTab === 'display' && (
+              <>
+                <h4 className="settings-section-header">
+                  💬 界面文字与阅读排版 (Typography & Reading)
+                </h4>
+
+                {/* Font Size Selector */}
+                <div className="form-group">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                    <label className="hud-label" htmlFor="chat-font-size-slider" style={{ margin: 0 }}>
+                      对话气泡字体大小 (Chat Font Size)
+                    </label>
+                    <span className="font-size-badge" style={{
+                      background: 'rgba(0, 229, 255, 0.15)',
+                      border: '1px solid var(--hud-cyan)',
+                      color: 'var(--hud-cyan)',
+                      padding: '0.15rem 0.55rem',
+                      borderRadius: '4px',
+                      fontSize: '0.85rem',
+                      fontWeight: 600
+                    }}>
+                      {chatFontSize} px
+                    </span>
+                  </div>
+                  <input
+                    id="chat-font-size-slider"
+                    type="range"
+                    min="13"
+                    max="26"
+                    step="1"
+                    className="hud-slider"
+                    value={chatFontSize}
+                    onChange={(e) => setChatFontSize(Number(e.target.value))}
+                    style={{ width: '100%', accentColor: 'var(--hud-cyan)' }}
+                  />
+                  <div style={{ display: 'flex', gap: '0.35rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
+                    {[
+                      { label: '小 (14px)', val: 14 },
+                      { label: '标准 (16px)', val: 16 },
+                      { label: '中大 (18px · 推荐)', val: 18 },
+                      { label: '大 (20px)', val: 20 },
+                      { label: '特大 (22px)', val: 22 },
+                      { label: '超大 (24px)', val: 24 }
+                    ].map(preset => (
+                      <button
+                        key={preset.val}
+                        type="button"
+                        className="quick-res-btn"
+                        style={{
+                          background: chatFontSize === preset.val ? 'rgba(0, 229, 255, 0.25)' : 'rgba(255, 255, 255, 0.05)',
+                          borderColor: chatFontSize === preset.val ? 'var(--hud-cyan)' : 'transparent',
+                          color: chatFontSize === preset.val ? 'var(--hud-cyan)' : 'var(--text-muted)',
+                          fontSize: '0.8rem',
+                          padding: '0.3rem 0.6rem'
+                        }}
+                        onClick={() => setChatFontSize(preset.val)}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Line Height Selector */}
+                <div className="form-group" style={{ marginTop: '1rem' }}>
+                  <label className="hud-label">行高与阅读间距 (Line Height)</label>
+                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.3rem' }}>
+                    {[
+                      { label: '紧凑 (1.5)', val: 1.5 },
+                      { label: '舒适 (1.7 · 推荐)', val: 1.7 },
+                      { label: '宽松 (1.9)', val: 1.9 }
+                    ].map(preset => (
+                      <button
+                        key={preset.val}
+                        type="button"
+                        className="quick-res-btn"
+                        style={{
+                          flex: 1,
+                          background: chatLineHeight === preset.val ? 'rgba(168, 85, 247, 0.25)' : 'rgba(255, 255, 255, 0.05)',
+                          borderColor: chatLineHeight === preset.val ? '#c084fc' : 'transparent',
+                          color: chatLineHeight === preset.val ? '#e9d5ff' : 'var(--text-muted)',
+                          fontSize: '0.8rem',
+                          padding: '0.35rem 0.5rem'
+                        }}
+                        onClick={() => setChatLineHeight(preset.val)}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Live Real-Time Preview */}
+                <div className="form-group" style={{ marginTop: '1.2rem' }}>
+                  <label className="hud-label" style={{ color: 'var(--hud-blue)' }}>
+                    👁️ 实时效果预览 (Live Preview)
+                  </label>
+                  <div
+                    className="live-font-preview-container"
+                    style={{
+                      background: 'rgba(0, 0, 0, 0.4)',
+                      border: '1px solid rgba(56, 189, 248, 0.2)',
+                      borderRadius: '8px',
+                      padding: '1rem',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.75rem'
+                    }}
+                  >
+                    <div
+                      className="chat-bubble bubble-system"
+                      style={{
+                        fontSize: `${chatFontSize}px`,
+                        lineHeight: chatLineHeight,
+                        maxWidth: '100%',
+                        margin: 0
+                      }}
+                    >
+                      <div className="bubble-header" style={{ fontSize: '0.75rem' }}>
+                        <span>🎬 剧本：序幕</span>
+                      </div>
+                      <div className="bubble-text" style={{ fontSize: `${chatFontSize}px`, lineHeight: chatLineHeight }}>
+                        夜幕低垂，雨水顺着霓虹灯招牌滑落，在湿漉漉的街道上泛起斑驳的彩光。你拉紧了风衣领口，隐约感知到前方的阴影中有双眼睛正注视着你……
+                      </div>
+                    </div>
+
+                    <div
+                      className="chat-bubble bubble-player"
+                      style={{
+                        fontSize: `${chatFontSize}px`,
+                        lineHeight: chatLineHeight,
+                        maxWidth: '90%',
+                        alignSelf: 'flex-end',
+                        margin: 0
+                      }}
+                    >
+                      <div className="bubble-header" style={{ fontSize: '0.75rem' }}>
+                        <span>👤 你的行动</span>
+                      </div>
+                      <div className="bubble-text" style={{ fontSize: `${chatFontSize}px`, lineHeight: chatLineHeight }}>
+                        右手搭在剑柄上，加快脚步走向路口拐角的酒馆。
+                      </div>
                     </div>
                   </div>
                 </div>

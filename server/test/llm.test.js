@@ -839,7 +839,9 @@ test('Cloud save and config sync endpoints (POST/GET/DELETE /api/game/save and /
       config: {
         apiKey: 'test-sync-key',
         baseUrl: 'https://openrouter.ai/api/v1',
-        modelName: 'google/gemini-2.5-flash'
+        modelName: 'google/gemini-2.5-flash',
+        chatFontSize: 18,
+        chatLineHeight: 1.8
       }
     })
   });
@@ -849,6 +851,8 @@ test('Cloud save and config sync endpoints (POST/GET/DELETE /api/game/save and /
   assert.strictEqual(getConfigRes.status, 200);
   const configData = await getConfigRes.json();
   assert.strictEqual(configData.config.apiKey, 'test-sync-key');
+  assert.strictEqual(configData.config.chatFontSize, 18);
+  assert.strictEqual(configData.config.chatLineHeight, 1.8);
 
   // 2. Save game progress
   const savePayload = {

@@ -28,6 +28,8 @@ export const getStoredLLMConfig = () => {
         baseUrl: parsed.baseUrl || 'https://openrouter.ai/api/v1',
         modelName: parsed.modelName || 'google/gemini-2.5-flash',
         compressThreshold: Math.max(10, Number(parsed.compressThreshold) || 20),
+        chatFontSize: Math.min(28, Math.max(12, Number(parsed.chatFontSize) || 16)),
+        chatLineHeight: Math.min(2.4, Math.max(1.3, Number(parsed.chatLineHeight) || 1.7)),
         trackerConfig: parsed.trackerConfig || { apiKey: '', baseUrl: '', modelName: '' },
         comfyConfig: { ...DEFAULT_COMFY_CONFIG, ...(parsed.comfyConfig || {}) }
       };
@@ -40,6 +42,8 @@ export const getStoredLLMConfig = () => {
     baseUrl: 'https://openrouter.ai/api/v1',
     modelName: 'google/gemini-2.5-flash',
     compressThreshold: 20,
+    chatFontSize: 16,
+    chatLineHeight: 1.7,
     trackerConfig: { apiKey: '', baseUrl: '', modelName: '' },
     comfyConfig: DEFAULT_COMFY_CONFIG
   };
@@ -51,6 +55,8 @@ export const saveLLMConfig = (config) => {
     baseUrl: config.baseUrl || '',
     modelName: config.modelName || '',
     compressThreshold: Math.max(10, Number(config.compressThreshold) || 20),
+    chatFontSize: Math.min(28, Math.max(12, Number(config.chatFontSize) || 16)),
+    chatLineHeight: Math.min(2.4, Math.max(1.3, Number(config.chatLineHeight) || 1.7)),
     trackerConfig: config.trackerConfig || { apiKey: '', baseUrl: '', modelName: '' },
     comfyConfig: { ...DEFAULT_COMFY_CONFIG, ...(config.comfyConfig || {}) }
   };
