@@ -89,6 +89,8 @@ function App() {
   const [drawingSeconds, setDrawingSeconds] = useState(0);
   const [drawingStage, setDrawingStage] = useState(null); // 'synthesizing' | 'sampling' | null
   const [lightboxImage, setLightboxImage] = useState(null); // { url, prompt, title }
+  const messagesEndRef = useRef(null);
+  const hasBootstrappedRef = useRef(false);
 
   // Import story states
   const [importId, setImportId] = useState('');
@@ -103,9 +105,6 @@ function App() {
 
   // Server-side cloud save states
   const [serverSaves, setServerSaves] = useState([]);
-
-  // Ref for auto-scrolling
-  const messagesEndRef = useRef(null);
 
   const fetchServerSaves = useCallback(async () => {
     try {
@@ -162,6 +161,237 @@ function App() {
     return savePayload;
   }, [availableStories, activeStoryTitle, fetchServerSaves]);
 
+  const getAllLocalSaves = useCallback(() => {
+    const savesMap = new Map();
+
+    // 1. Load from serverSaves
+    (serverSaves || []).forEach(s => {
+      if (s && s.storyId) {
+        const targetStory = availableStories.find(st => st.id === s.storyId);
+        savesMap.set(s.storyId, {
+          key: `trpg_save_${s.storyId}`,
+          storyId: s.storyId,
+          storyTitle: s.storyTitle || targetStory?.title || s.storyId,
+          savedAt: s.savedAt || '',
+          savedAtFormatted: s.savedAtFormatted || (s.savedAt ? new Date(s.savedAt).toLocaleString() : '云端存档'),
+          turnCount: s.turnCount !== undefined ? s.turnCount : (s.gameState?.history ? s.gameState.history.filter(h => h.role === 'player').length : 0),
+          totalMessages: s.totalMessages || (s.gameState?.history?.length || 0),
+          currentLocation: s.currentLocation || s.gameState?.currentLocation || '未知地点',
+          currentTime: s.currentTime || s.gameState?.currentTime || '',
+          playerAttributes: s.playerAttributes || s.gameState?.playerAttributes || {},
+          gameState: s.gameState,
+          isCloud: true
+        });
+      }
+    });
+
+    // 2. Load from localStorage
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith('trpg_save_')) {
+        const storyId = key.replace('trpg_save_', '');
+        try {
+          const raw = localStorage.getItem(key);
+          const data = JSON.parse(raw);
+          const existing = savesMap.get(storyId);
+          if (!existing || new Date(data.savedAt || 0) >= new Date(existing.savedAt || 0)) {
+            const targetStory = availableStories.find(st => st.id === storyId);
+            savesMap.set(storyId, {
+              key,
+              storyId,
+              storyTitle: data.storyTitle || targetStory?.title || storyId,
+              savedAt: data.savedAt || '',
+              savedAtFormatted: data.savedAtFormatted || (data.savedAt ? new Date(data.savedAt).toLocaleString() : '未知时间'),
+              turnCount: data.turnCount !== undefined ? data.turnCount : (data.gameState?.history ? data.gameState.history.filter(h => h.role === 'player').length : 0),
+              totalMessages: data.totalMessages || (data.gameState?.history?.length || 0),
+              currentLocation: data.currentLocation || data.gameState?.currentLocation || '未知地点',
+              currentTime: data.currentTime || data.gameState?.currentTime || '',
+              playerAttributes: data.playerAttributes || data.gameState?.playerAttributes || {},
+              gameState: data.gameState,
+              isCloud: Boolean(existing?.isCloud)
+            });
+          }
+        } catch {
+          // ignore corrupted saves
+        }
+      }
+    }
+
+    return Array.from(savesMap.values()).sort((a, b) => new Date(b.savedAt || 0) - new Date(a.savedAt || 0));
+  }, [serverSaves, availableStories, savedSavesVersion]);
+
+  const loadGameProgress = useCallback((storyId, saveObj = null) => {
+    let parsed = saveObj;
+    if (!parsed) {
+      // Check serverSaves first, then localStorage
+      const sSave = (serverSaves || []).find(s => s.storyId === storyId);
+      const raw = localStorage.getItem(`trpg_save_${storyId}`);
+      if (raw) {
+        try {
+          const lSave = JSON.parse(raw);
+          if (sSave && lSave) {
+            parsed = (new Date(sSave.savedAt || 0) >= new Date(lSave.savedAt || 0)) ? sSave : lSave;
+          } else {
+            parsed = sSave || lSave;
+          }
+        } catch {}
+      } else {
+        parsed = sSave;
+      }
+    }
+
+    if (!parsed) {
+      alert('未找到该剧本的存档数据！');
+      return;
+    }
+
+    try {
+      const savedState = parsed.gameState || parsed;
+      if (!savedState || !savedState.storyId) {
+        throw new Error('存档数据结构不完整');
+      }
+
+      console.log('[loadGameProgress] Loading save for storyId:', storyId, 'savedState.storyId:', savedState.storyId, 'history length:', savedState.history?.length);
+
+      // Force React to re-render by first nulling the state, then setting the new value in next tick
+      setGameState(null);
+
+      // Clear all editing/rollback states
+      setPrevGameState(null);
+      setEditingMessageIndex(null);
+      setEditingText('');
+      setErrorMsg('');
+      setActionInput('');
+
+      const targetStory = availableStories.find(s => s.id === savedState.storyId);
+      const title = parsed.storyTitle || (targetStory ? targetStory.title : savedState.storyId);
+      setActiveStoryTitle(title);
+      setSelectedStoryId(savedState.storyId);
+      
+      if (targetStory && targetStory.globalAttributes) {
+        setGlobalAttributes(targetStory.globalAttributes);
+      }
+      
+      setIsStoryModalOpen(false);
+      setIsLoadModalOpen(false);
+      setImportError('');
+      setImportSuccess(false);
+      setCurrentView('game');
+
+      // Cache locally
+      localStorage.setItem(`trpg_save_${savedState.storyId}`, JSON.stringify(parsed));
+
+      // Use setTimeout to ensure the null state flush happens first, forcing a full re-render
+      setTimeout(() => {
+        setGameState(savedState);
+        console.log('[loadGameProgress] gameState applied for:', savedState.storyId, 'title:', title);
+      }, 0);
+
+    } catch (err) {
+      console.error('Load game error:', err);
+      alert('读取存档失败：数据已损坏或格式不兼容！');
+    }
+  }, [serverSaves, availableStories]);
+
+  const deleteGameSave = async (storyId, storyTitle) => {
+    if (window.confirm(`确定要删除剧本《${storyTitle || storyId}》的本地与云端存档吗？此操作无法恢复。`)) {
+      localStorage.removeItem(`trpg_save_${storyId}`);
+      try {
+        await fetch(`/api/game/save/${storyId}`, { method: 'DELETE' });
+        await fetchServerSaves();
+      } catch (e) {
+        console.error('Delete save error:', e);
+      }
+      setSavedSavesVersion(v => v + 1);
+    }
+  };
+
+  const fetchStories = useCallback(async () => {
+    try {
+      const res = await fetch('/api/stories');
+      if (!res.ok) throw new Error('获取故事列表失败');
+      const stories = await res.json();
+      setAvailableStories(stories);
+      setSelectedStoryId(prev => (prev || (stories.length > 0 ? stories[0].id : null)));
+      return stories;
+    } catch (err) {
+      console.error('Fetch stories error:', err);
+      setErrorMsg('无法连接服务器获取故事列表');
+      return [];
+    }
+  }, []);
+
+  const initGame = useCallback(async (storyId) => {
+    setIsSubmitting(true);
+    setErrorMsg('');
+    setPrevGameState(null);
+    setEditingMessageIndex(null);
+    setEditingText('');
+    try {
+      const res = await fetch('/api/game/init', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ storyId })
+      });
+      if (!res.ok) throw new Error('初始化游戏失败');
+      const data = await res.json();
+      setGameState(data.gameState);
+      setActiveStoryTitle(data.title || storyId);
+      setSelectedStoryId(storyId);
+      setGlobalAttributes(data.globalAttributes || []);
+      setIsStoryModalOpen(false);
+      setIsLoadModalOpen(false);
+      setImportError('');
+      setImportSuccess(false);
+      setCurrentView('game');
+    } catch (err) {
+      console.error('Init game error:', err);
+      setErrorMsg(err.message || '初始化游戏失败');
+    } finally {
+      setIsSubmitting(false);
+    }
+  }, []);
+
+  // Fetch stories, sync config & initialize default story or resume cloud save on mount only once
+  useEffect(() => {
+    if (hasBootstrappedRef.current) return;
+    hasBootstrappedRef.current = true;
+
+    let isMounted = true;
+    (async () => {
+      // 1. Sync config from server so mobile devices automatically inherit API keys
+      const syncedConfig = await fetchAndSyncConfig();
+      if (isMounted) setLlmConfig(syncedConfig);
+
+      // 2. Fetch server saves and stories
+      const [stories, sSaves] = await Promise.all([
+        fetchStories(),
+        fetchServerSaves()
+      ]);
+
+      if (isMounted && stories && stories.length > 0) {
+        const defaultStoryId = stories[0].id;
+        const serverSave = (sSaves || []).find(s => s.storyId === defaultStoryId);
+        const localRaw = localStorage.getItem(`trpg_save_${defaultStoryId}`);
+        const localSave = localRaw ? JSON.parse(localRaw) : null;
+
+        const bestSave = (serverSave && localSave)
+          ? (new Date(serverSave.savedAt || 0) >= new Date(localSave.savedAt || 0) ? serverSave : localSave)
+          : (serverSave || localSave);
+
+        if (bestSave && (bestSave.gameState || bestSave.history)) {
+          console.log('[App mount] Resuming existing save for:', defaultStoryId);
+          loadGameProgress(defaultStoryId, bestSave);
+        } else {
+          initGame(defaultStoryId);
+        }
+      }
+    })();
+    return () => {
+      isMounted = false;
+    };
+  }, [fetchStories, initGame, fetchServerSaves, loadGameProgress]);
+
   // Generate scene illustration via ComfyUI with async non-blocking polling and live timer
   const handleGenerateSceneImage = async (msgIndex, msg) => {
     if (drawingImageIndex !== null) {
@@ -169,12 +399,10 @@ function App() {
       return;
     }
 
-    const config = getStoredLLMConfig();
-    const comfy = config.comfyConfig || {};
-    const promptText = msg.imagePrompt || msg.content || 'Cinematic dramatic fantasy scene';
-    const comfyUrl = comfy.url || 'http://127.0.0.1:8188';
-
+    const currentConfig = (llmConfig.apiKey && llmConfig.apiKey.trim()) ? llmConfig : getStoredLLMConfig();
+    const comfy = currentConfig.comfyConfig || {};
     setDrawingImageIndex(msgIndex);
+    setDrawingSeconds(0);
     setDrawingStage('synthesizing');
 
     try {
@@ -185,8 +413,8 @@ function App() {
         body: JSON.stringify({
           storyId: gameState?.storyId,
           gameState,
-          currentSceneText: msg.content || promptText,
-          promptText,
+          currentSceneText: msg.content || 'Cinematic dramatic fantasy scene',
+          promptText: msg.imagePrompt || msg.content || 'Cinematic dramatic fantasy scene',
           negativePrompt: comfy.negativePrompt,
           checkpoint: comfy.checkpoint,
           width: comfy.width || 768,
@@ -196,14 +424,14 @@ function App() {
           sampler_name: comfy.sampler_name || 'euler',
           scheduler: comfy.scheduler || 'normal',
           stylePrefix: comfy.stylePrefix,
-          comfyUrl,
+          comfyUrl: comfy.url || 'http://127.0.0.1:8188',
           workflowMode: comfy.workflowMode || 'standard',
           customWorkflowJson: comfy.customWorkflowJson,
           positiveNodeId: comfy.positiveNodeId,
           negativeNodeId: comfy.negativeNodeId,
-          apiKey: config.apiKey,
-          baseUrl: config.baseUrl,
-          modelName: config.modelName
+          apiKey: currentConfig.apiKey,
+          baseUrl: currentConfig.baseUrl,
+          modelName: currentConfig.modelName
         })
       });
 
@@ -213,7 +441,7 @@ function App() {
       }
 
       const promptId = submitData.promptId;
-      const optimizedPositive = submitData.positivePrompt || promptText;
+      const optimizedPositive = submitData.positivePrompt || msg.content;
       setDrawingStage('sampling');
 
       // Step 2: Poll progress
@@ -222,7 +450,7 @@ function App() {
       for (let i = 0; i < maxTries; i++) {
         await new Promise(r => setTimeout(r, 2000));
         try {
-          const progRes = await fetch(`/api/comfyui/progress/${encodeURIComponent(promptId)}?comfyUrl=${encodeURIComponent(comfyUrl)}`);
+          const progRes = await fetch(`/api/comfyui/progress/${encodeURIComponent(promptId)}?comfyUrl=${encodeURIComponent(comfy.url || 'http://127.0.0.1:8188')}`);
           if (!progRes.ok) continue;
           const progData = await progRes.json();
           if (progData.completed) {
@@ -276,88 +504,13 @@ function App() {
     };
   }, [drawingImageIndex]);
 
-  const fetchStories = useCallback(async () => {
-    try {
-      const res = await fetch('/api/stories');
-      if (!res.ok) throw new Error('获取故事列表失败');
-      const stories = await res.json();
-      setAvailableStories(stories);
-      if (stories.length > 0 && !selectedStoryId) {
-        setSelectedStoryId(stories[0].id);
-      }
-      return stories;
-    } catch (err) {
-      console.error('Fetch stories error:', err);
-      setErrorMsg('无法连接服务器获取故事列表');
-      return [];
+  const saveGameProgress = () => {
+    if (!gameState) return;
+    const savePayload = persistGameState(gameState.storyId, gameState, activeStoryTitle);
+    if (savePayload) {
+      alert(`💾 剧本《${savePayload.storyTitle}》的进度已成功保存！\n\n• 保存时间: ${savePayload.savedAtFormatted}\n• 当前地点: ${savePayload.currentLocation}\n• 累计行动: ${savePayload.turnCount} 轮\n• 跨端同步: 🌐 局域网云端已同步\n\n在手机或任何设备上点击顶部导航栏「⏳ 读档」即可直接恢复。`);
     }
-  }, [selectedStoryId]);
-
-  const initGame = useCallback(async (storyId) => {
-    setIsSubmitting(true);
-    setErrorMsg('');
-    setPrevGameState(null);
-    setEditingMessageIndex(null);
-    setEditingText('');
-    try {
-      const res = await fetch('/api/game/init', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ storyId })
-      });
-      if (!res.ok) throw new Error('初始化游戏失败');
-      const data = await res.json();
-      setGameState(data.gameState);
-      setActiveStoryTitle(data.title || storyId);
-      setGlobalAttributes(data.globalAttributes || []);
-      setIsStoryModalOpen(false);
-      setIsLoadModalOpen(false);
-      setImportError('');
-      setImportSuccess(false);
-    } catch (err) {
-      console.error('Init game error:', err);
-      setErrorMsg(err.message || '初始化游戏失败');
-    } finally {
-      setIsSubmitting(false);
-    }
-  }, []);
-
-  // Fetch stories, sync config & initialize default story or resume cloud save on mount
-  useEffect(() => {
-    let isMounted = true;
-    (async () => {
-      // 1. Sync config from server so mobile devices automatically inherit API keys
-      const syncedConfig = await fetchAndSyncConfig();
-      if (isMounted) setLlmConfig(syncedConfig);
-
-      // 2. Fetch server saves and stories
-      const [stories, sSaves] = await Promise.all([
-        fetchStories(),
-        fetchServerSaves()
-      ]);
-
-      if (isMounted && stories && stories.length > 0) {
-        const defaultStoryId = stories[0].id;
-        const serverSave = (sSaves || []).find(s => s.storyId === defaultStoryId);
-        const localRaw = localStorage.getItem(`trpg_save_${defaultStoryId}`);
-        const localSave = localRaw ? JSON.parse(localRaw) : null;
-
-        const bestSave = (serverSave && localSave)
-          ? (new Date(serverSave.savedAt || 0) >= new Date(localSave.savedAt || 0) ? serverSave : localSave)
-          : (serverSave || localSave);
-
-        if (bestSave && (bestSave.gameState || bestSave.history)) {
-          console.log('[App mount] Resuming existing save for:', defaultStoryId);
-          loadGameProgress(defaultStoryId, bestSave);
-        } else {
-          initGame(defaultStoryId);
-        }
-      }
-    })();
-    return () => {
-      isMounted = false;
-    };
-  }, [fetchStories, initGame, fetchServerSaves]);
+  };
 
   const executeAction = async (text, customBaseState = null) => {
     const trimmed = text.trim();
@@ -548,168 +701,6 @@ function App() {
       setIsSubmitting(false);
     }
   };
-
-  const saveGameProgress = () => {
-    if (!gameState) return;
-    const savePayload = persistGameState(gameState.storyId, gameState, activeStoryTitle);
-    if (savePayload) {
-      alert(`💾 剧本《${savePayload.storyTitle}》的进度已成功保存！\n\n• 保存时间: ${savePayload.savedAtFormatted}\n• 当前地点: ${savePayload.currentLocation}\n• 累计行动: ${savePayload.turnCount} 轮\n• 跨端同步: 🌐 局域网云端已同步\n\n在手机或任何设备上点击顶部导航栏「⏳ 读档」即可直接恢复。`);
-    }
-  };
-
-  const loadGameProgress = (storyId, saveObj = null) => {
-    let parsed = saveObj;
-    if (!parsed) {
-      // Check serverSaves first, then localStorage
-      const sSave = (serverSaves || []).find(s => s.storyId === storyId);
-      const raw = localStorage.getItem(`trpg_save_${storyId}`);
-      if (raw) {
-        try {
-          const lSave = JSON.parse(raw);
-          if (sSave && lSave) {
-            parsed = (new Date(sSave.savedAt || 0) >= new Date(lSave.savedAt || 0)) ? sSave : lSave;
-          } else {
-            parsed = sSave || lSave;
-          }
-        } catch {}
-      } else {
-        parsed = sSave;
-      }
-    }
-
-    if (!parsed) {
-      alert('未找到该剧本的存档数据！');
-      return;
-    }
-
-    try {
-      const savedState = parsed.gameState || parsed;
-      if (!savedState || !savedState.storyId) {
-        throw new Error('存档数据结构不完整');
-      }
-
-      console.log('[loadGameProgress] Loading save for storyId:', storyId, 'savedState.storyId:', savedState.storyId, 'history length:', savedState.history?.length);
-
-      // Force React to re-render by first nulling the state, then setting the new value in next tick
-      setGameState(null);
-
-      // Clear all editing/rollback states
-      setPrevGameState(null);
-      setEditingMessageIndex(null);
-      setEditingText('');
-      setErrorMsg('');
-      setActionInput('');
-
-      const targetStory = availableStories.find(s => s.id === savedState.storyId);
-      const title = parsed.storyTitle || (targetStory ? targetStory.title : savedState.storyId);
-      setActiveStoryTitle(title);
-      
-      if (targetStory && targetStory.globalAttributes) {
-        setGlobalAttributes(targetStory.globalAttributes);
-      }
-      
-      setIsStoryModalOpen(false);
-      setIsLoadModalOpen(false);
-      setImportError('');
-      setImportSuccess(false);
-      setCurrentView('game');
-
-      // Cache locally
-      localStorage.setItem(`trpg_save_${savedState.storyId}`, JSON.stringify(parsed));
-
-      // Use setTimeout to ensure the null state flush happens first, forcing a full re-render
-      setTimeout(() => {
-        setGameState(savedState);
-        console.log('[loadGameProgress] gameState applied for:', savedState.storyId, 'title:', title);
-      }, 0);
-
-    } catch (err) {
-      console.error('Load game error:', err);
-      alert('读取存档失败：数据已损坏或格式不兼容！');
-    }
-  };
-
-  const deleteGameSave = async (storyId, storyTitle) => {
-    if (window.confirm(`确定要删除剧本《${storyTitle || storyId}》的本地与云端存档吗？此操作无法恢复。`)) {
-      localStorage.removeItem(`trpg_save_${storyId}`);
-      try {
-        await fetch(`/api/game/save/${storyId}`, { method: 'DELETE' });
-        await fetchServerSaves();
-      } catch (e) {
-        console.error('Delete save error:', e);
-      }
-      setSavedSavesVersion(v => v + 1);
-    }
-  };
-
-  const getAllLocalSaves = useCallback(() => {
-    const savesMap = new Map();
-
-    // 1. Load from serverSaves
-    (serverSaves || []).forEach(s => {
-      if (s && s.storyId) {
-        const targetStory = availableStories.find(st => st.id === s.storyId);
-        savesMap.set(s.storyId, {
-          key: `trpg_save_${s.storyId}`,
-          storyId: s.storyId,
-          storyTitle: s.storyTitle || targetStory?.title || s.storyId,
-          savedAt: s.savedAt || '',
-          savedAtFormatted: s.savedAtFormatted || (s.savedAt ? new Date(s.savedAt).toLocaleString() : '云端存档'),
-          turnCount: s.turnCount !== undefined ? s.turnCount : (s.gameState?.history ? s.gameState.history.filter(h => h.role === 'player').length : 0),
-          totalMessages: s.totalMessages || (s.gameState?.history?.length || 0),
-          currentLocation: s.currentLocation || s.gameState?.currentLocation || '未知地点',
-          currentTime: s.currentTime || s.gameState?.currentTime || '',
-          playerAttributes: s.playerAttributes || s.gameState?.playerAttributes || {},
-          gameState: s.gameState,
-          isCloud: true
-        });
-      }
-    });
-
-    // 2. Load from localStorage and merge
-    try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && key.startsWith('trpg_save_')) {
-          const storyId = key.replace('trpg_save_', '');
-          const raw = localStorage.getItem(key);
-          if (!raw) continue;
-          const parsed = JSON.parse(raw);
-          const state = parsed.gameState || parsed;
-          const targetStory = availableStories.find(s => s.id === storyId);
-          const existing = savesMap.get(storyId);
-
-          const localSave = {
-            key,
-            storyId,
-            storyTitle: parsed.storyTitle || targetStory?.title || (storyId === 'cyberpunk' ? '赛博朋克：霓虹深处' : storyId),
-            savedAt: parsed.savedAt || '',
-            savedAtFormatted: parsed.savedAtFormatted || (parsed.savedAt ? new Date(parsed.savedAt).toLocaleString() : '本地存档'),
-            turnCount: parsed.turnCount !== undefined ? parsed.turnCount : (state?.history ? state.history.filter(h => h.role === 'player').length : 0),
-            totalMessages: parsed.totalMessages || (state?.history?.length || 0),
-            currentLocation: parsed.currentLocation || state?.currentLocation || '未知地点',
-            currentTime: parsed.currentTime || state?.currentTime || '',
-            playerAttributes: parsed.playerAttributes || state?.playerAttributes || {},
-            gameState: state,
-            isCloud: Boolean(existing)
-          };
-
-          if (!existing || (parsed.savedAt && existing.savedAt && new Date(parsed.savedAt) > new Date(existing.savedAt))) {
-            savesMap.set(storyId, localSave);
-          }
-        }
-      }
-    } catch (e) {
-      console.error('Error scanning local saves:', e);
-    }
-
-    const saves = Array.from(savesMap.values());
-    saves.sort((a, b) => {
-      if (a.savedAt && b.savedAt) return new Date(b.savedAt) - new Date(a.savedAt);
-      return a.storyTitle.localeCompare(b.storyTitle);
-    });
-    return saves;
-  }, [serverSaves, availableStories]);
 
   const historyList = gameState?.history || [];
   const lastPlayerIndex = historyList.reduce((lastIdx, m, i) => m.role === 'player' ? i : lastIdx, -1);
@@ -1112,22 +1103,66 @@ function App() {
                   {availableStories.map((story) => {
                     const storySave = getAllLocalSaves().find(s => s.storyId === story.id);
                     const hasSave = Boolean(storySave);
+                    const isSelected = selectedStoryId === story.id;
                     return (
                       <div
                         key={story.id}
-                        className={`story-select-card ${selectedStoryId === story.id ? 'active' : ''}`}
+                        className={`story-select-card ${isSelected ? 'active' : ''}`}
                         onClick={() => setSelectedStoryId(story.id)}
                       >
                         <div className="story-select-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <span>📖 {story.title}</span>
-                          {hasSave && (
-                            <span className="save-indicator-badge">
-                              {storySave?.isCloud ? '🌐 云存档' : '💾 有存档'}
-                            </span>
-                          )}
+                          <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+                            {hasSave && (
+                              <span className="save-indicator-badge">
+                                {storySave?.isCloud ? '🌐 云存档' : '💾 有存档'}
+                              </span>
+                            )}
+                            {isSelected && (
+                              <span style={{ fontSize: '0.72rem', color: 'var(--hud-blue)', fontWeight: 600 }}>✓ 选中</span>
+                            )}
+                          </div>
                         </div>
                         <div className="story-select-desc">
                           {story.description}
+                        </div>
+                        <div className="story-card-quick-actions" style={{ display: 'flex', gap: '0.35rem', marginTop: '0.45rem', flexWrap: 'wrap' }}>
+                          {hasSave ? (
+                            <button
+                              type="button"
+                              className="hud-button hud-button-sm"
+                              style={{ borderColor: 'var(--hud-cyan)', color: '#bae6fd', fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                loadGameProgress(story.id, storySave);
+                              }}
+                            >
+                              ⏳ 读档继续
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="hud-button hud-button-sm hud-button-primary"
+                              style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                initGame(story.id);
+                              }}
+                            >
+                              🚀 开始游戏
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="hud-button hud-button-sm"
+                            style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              initGame(story.id);
+                            }}
+                          >
+                            🔄 新开局
+                          </button>
                         </div>
                       </div>
                     );

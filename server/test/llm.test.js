@@ -900,5 +900,23 @@ test('Cloud save and config sync endpoints (POST/GET/DELETE /api/game/save and /
   assert.strictEqual(checkDelRes.status, 404);
 });
 
+test('POST /api/game/init successfully switches and initializes different stories', async () => {
+  const storiesListRes = await fetch(`${baseUrl}/api/stories`);
+  assert.strictEqual(storiesListRes.status, 200);
+  const stories = await storiesListRes.json();
+  assert.ok(stories.length >= 3);
 
-
+  for (const story of stories) {
+    const initRes = await fetch(`${baseUrl}/api/game/init`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storyId: story.id })
+    });
+    assert.strictEqual(initRes.status, 200);
+    const data = await initRes.json();
+    assert.strictEqual(data.gameState.storyId, story.id);
+    assert.ok(data.gameState.history.length >= 1);
+    assert.strictEqual(data.gameState.history[0].role, 'system');
+    assert.strictEqual(data.title, story.title);
+  }
+});
