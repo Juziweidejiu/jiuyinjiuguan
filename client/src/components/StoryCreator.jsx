@@ -636,24 +636,46 @@ function StoryCreator({
         <div className="creator-header-left">
           <button
             type="button"
-            className="hud-button hud-button-sm"
+            className="hud-button hud-button-sm creator-back-btn"
             onClick={onClose}
-            style={{ marginRight: '0.5rem' }}
           >
-            ← 返回游戏
+            ← <span className="btn-text-full">返回游戏</span><span className="btn-text-short">返回</span>
           </button>
           <div className="creator-title-block">
             <span className="creator-badge">SillyTavern 风格</span>
             <h2 className="creator-main-title">
-              🖋️ 剧本与世界观工坊 <span className="creator-subtitle">Story & Lorebook Workshop</span>
+              🖋️ <span className="title-text-full">剧本与世界观工坊</span><span className="title-text-short">工坊</span>
+              <span className="creator-subtitle">Story & Lorebook Workshop</span>
             </h2>
+          </div>
+          <div className="creator-header-primary-actions">
+            <button
+              type="button"
+              className="hud-button hud-button-blue hud-button-sm creator-btn-save"
+              disabled={isSaving}
+              onClick={() => handleSaveToServer(false)}
+            >
+              {isSaving ? '...' : <>💾 <span className="btn-text-full">保存剧本</span><span className="btn-text-short">保存</span></>}
+            </button>
+
+            <button
+              type="button"
+              className="hud-button hud-button-primary hud-button-sm creator-btn-play"
+              disabled={isSaving}
+              onClick={() => handleSaveToServer(true)}
+            >
+              {isSaving ? '...' : <>🚀 <span className="btn-text-full">保存并立即试玩</span><span className="btn-text-short">试玩</span></>}
+            </button>
           </div>
         </div>
 
         <div className="creator-header-actions">
           {/* Quick Preset Selector */}
           <div className="preset-selector-group">
-            <label className="preset-label">✨ 加载预设:</label>
+            <label className="preset-label">
+              <span className="preset-text-full">✨ 加载预设:</span>
+              <span className="preset-text-short">✨ 预设:</span>
+            </label>
             <select
               className="hud-select"
               value={selectedPreset}
@@ -666,8 +688,8 @@ function StoryCreator({
             </select>
           </div>
 
-          <label className="hud-button hud-button-sm" style={{ cursor: 'pointer', margin: 0 }}>
-            📥 导入 JSON
+          <label className="hud-button hud-button-sm creator-btn-import" style={{ cursor: 'pointer', margin: 0 }}>
+            📥 <span className="btn-text-full">导入 JSON</span><span className="btn-text-short">导入</span>
             <input
               type="file"
               accept=".json"
@@ -678,15 +700,15 @@ function StoryCreator({
 
           <button
             type="button"
-            className="hud-button hud-button-sm"
+            className="hud-button hud-button-sm creator-btn-export"
             onClick={handleExportJson}
           >
-            📤 导出 JSON
+            📤 <span className="btn-text-full">导出 JSON</span><span className="btn-text-short">导出</span>
           </button>
 
           <button
             type="button"
-            className="hud-button hud-button-blue hud-button-sm"
+            className="hud-button hud-button-blue hud-button-sm creator-btn-save desktop-only-btn"
             disabled={isSaving}
             onClick={() => handleSaveToServer(false)}
           >
@@ -695,7 +717,7 @@ function StoryCreator({
 
           <button
             type="button"
-            className="hud-button hud-button-primary hud-button-sm"
+            className="hud-button hud-button-primary hud-button-sm creator-btn-play desktop-only-btn"
             disabled={isSaving}
             onClick={() => handleSaveToServer(true)}
           >
@@ -719,28 +741,28 @@ function StoryCreator({
           className={`creator-tab-btn ${activeTab === 'basic' ? 'active' : ''}`}
           onClick={() => setActiveTab('basic')}
         >
-          🌟 基础设定与世界观
+          🌟 <span className="tab-name-full">基础设定与世界观</span><span className="tab-name-short">基础设定</span>
         </button>
         <button
           type="button"
           className={`creator-tab-btn ${activeTab === 'attributes' ? 'active' : ''}`}
           onClick={() => setActiveTab('attributes')}
         >
-          👤 主角属性 ({story.globalAttributes?.length || 0})
+          👤 <span className="tab-name-full">主角属性</span><span className="tab-name-short">属性</span> ({story.globalAttributes?.length || 0})
         </button>
         <button
           type="button"
           className={`creator-tab-btn ${activeTab === 'npcs' ? 'active' : ''}`}
           onClick={() => setActiveTab('npcs')}
         >
-          🎭 NPC 阵容 ({story.npcTemplates?.length || 0})
+          🎭 <span className="tab-name-full">NPC 阵容</span><span className="tab-name-short">NPC</span> ({story.npcTemplates?.length || 0})
         </button>
         <button
           type="button"
           className={`creator-tab-btn ${activeTab === 'start' ? 'active' : ''}`}
           onClick={() => setActiveTab('start')}
         >
-          🎬 开局第一幕
+          🎬 <span className="tab-name-full">开局第一幕</span><span className="tab-name-short">第一幕</span>
         </button>
         <button
           type="button"
@@ -748,7 +770,7 @@ function StoryCreator({
           onClick={() => setActiveTab('triggers')}
           style={{ position: 'relative' }}
         >
-          ⚡️ 软触发器 (Triggers)
+          ⚡️ <span className="tab-name-full">软触发器 (Triggers)</span><span className="tab-name-short">触发器</span>
           <span className="tab-counter-badge">{story.triggers?.length || 0}</span>
         </button>
         <button
@@ -756,7 +778,7 @@ function StoryCreator({
           className={`creator-tab-btn ${activeTab === 'json' ? 'active' : ''}`}
           onClick={() => setActiveTab('json')}
         >
-          💻 实时 JSON / 调试
+          💻 <span className="tab-name-full">实时 JSON / 调试</span><span className="tab-name-short">JSON</span>
         </button>
       </nav>
 
