@@ -1,16 +1,17 @@
-# 🎲 L-TRPG Engine (大模型驱动沉浸式跑团与 AI 插画游戏引擎)
+# 🎲 L-TRPG Engine (ST-Light)
 
 <p align="center">
   <a href="#english">English</a> | <a href="#chinese">简体中文</a>
 </p>
 
 <p align="center">
-  <strong>LLM-powered immersive Tabletop RPG engine with real-time ComfyUI scene illustrations, SillyTavern-style visual story creator, and multi-device LAN synchronization.</strong>
+  <strong>The Modern, Lightweight SillyTavern Alternative for AI RPGs, Interactive Lorebooks & Storytelling with Local ComfyUI Scene Illustrations.</strong>
   <br/>
-  <strong>基于大语言模型（LLM）+ 本地 ComfyUI 扩散生图模型驱动的沉浸式文字 RPG、酒馆剧本工坊与局域网多端同步引擎。</strong>
+  <strong>更轻、更快、更现代的轻量级 AI 酒馆与跑团引擎（ST-Light）：原生内置 GM 状态机、本地 ComfyUI 插画与局域网多端云同步。</strong>
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/SillyTavern-Lightweight%20Alternative-blueviolet.svg" alt="ST Light" />
   <img src="https://img.shields.io/badge/Node.js-v18.0%2B-green.svg" alt="Node.js" />
   <img src="https://img.shields.io/badge/React-19-blue.svg" alt="React 19" />
   <img src="https://img.shields.io/badge/Vite-8-purple.svg" alt="Vite" />
@@ -24,6 +25,19 @@
 
 <a name="english"></a>
 ## 🌐 English Documentation
+
+### ⚔️ Why ST-Light vs. Traditional SillyTavern?
+
+| Feature / Dimension | Traditional SillyTavern (ST) | L-TRPG Engine (ST-Light) |
+|---|---|---|
+| 🚀 **Setup & Startup** | Heavy & complex (Termux/Node setup, reverse proxies, extra ports) | **Zero-Config 1-Click Launch**: Native `start.bat` / `start.sh`, out-of-the-box in seconds |
+| 🎭 **TRPG & State Tracking** | Primarily 1-on-1 chat; RPG state tracking requires complex regex & scripts | **Built-in Self-Healing GM Director**: Dynamic HP/Sanity bars, inventory, NPC affection, time & location state machine |
+| 🎨 **Scene Illustrations** | Requires complex SD WebUI extension setups; prompts often polluted | **Native ComfyUI Expert Pipeline**: Multi-dimensional prompt synthesizer + Uncensored dramatic prompt policy |
+| 📱 **Mobile & Multi-Device** | Tedious mobile setup, separate auth proxies & file syncing | **LAN Cloud Sync & Zero-Auth Mobile**: Scan/visit on phone, auto-inherits PC API keys & cloud saves |
+| ⚡ **Performance & UX** | Heavy memory footprint, cluttered UI with 100+ buttons | **Blazing Fast (<100ms UI, ~2.5s turn turnaround)**: Modern Cyberpunk HUD without cognitive fatigue |
+| 📝 **Lorebook & Triggers** | Lorebook JSON syntax learning curve | **Visual Story Creator & Soft Triggers**: Interactive UI for worldbuilding, character matrices, and condition triggers |
+
+---
 
 ### 🌟 Core Highlights
 
@@ -116,6 +130,19 @@ npm run build --prefix client
 
 <a name="chinese"></a>
 ## 🇨🇳 中文文档
+
+### ⚔️ 为什么选择 ST-Light？（与传统 SillyTavern 酒馆对比）
+
+| 对比维度 | 传统 SillyTavern (ST 酒馆) | L-TRPG Engine (ST-Light) |
+|---|---|---|
+| 🚀 **部署与启动** | 繁琐复杂（需配 Node/Termux、反向代理、端口映射与依赖） | **0 配置极速秒启**：原生跨平台 `start.bat` / `start.sh` 双击直接玩 |
+| 🎭 **TRPG 跑团与状态机** | 本质是 1 对 1 单聊；跑团需繁琐手写正则提取与复杂扩展 | **原生内置 AI 导演 (GM)**：动态生命/理智/真气能量条、NPC 好感度、时空流转自愈式状态机 |
+| 🎨 **场景插画生成** | 需折腾 SD WebUI 插件，提示词常被多重污染，画风难控 | **原生 ComfyUI 专家插画流水线**：多维语境提取纯英文 Prompt + 无审查戏剧张力策略 |
+| 📱 **移动端与多端畅玩** | 移动端适配繁琐，需额外搭建反代授权与文件同步 | **局域网免密全端同步**：手机扫码/输 IP 秒进，自动继承 PC 端 API Key 与云存档 |
+| ⚡ **响应速度与界面** | 插件越多越卡顿，界面堆砌 100+ 按钮易产生视觉疲劳 | **非阻塞极速推演（<100ms 交互，~2.5s 极速出字）**：现代 Cyberpunk HUD 风格，无认知负担 |
+| 📝 **剧本设定与软触发** | 世界书 (Lorebook) JSON 学习与配置门槛高 | **可视化剧本工坊 (Story Creator)**：可视化世界观构建、NPC 关系网与 SillyTavern 风格软触发器 |
+
+---
 
 ### 🌟 核心特性概览
 
