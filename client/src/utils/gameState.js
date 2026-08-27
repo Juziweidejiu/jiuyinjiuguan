@@ -113,3 +113,133 @@ export function reconcileGameStateWithStory(currentGameState, story) {
 
   return nextState;
 }
+
+/**
+ * Strict validator for non-empty text strings
+ */
+export function isValidTrackedString(val) {
+  if (typeof val !== 'string') return false;
+  const trimmed = val.trim();
+  if (trimmed.length === 0) return false;
+  const lower = trimmed.toLowerCase();
+  if (lower === 'null' || lower === 'undefined' || lower === 'none' || lower === 'n/a' || lower === '无') {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Sanitize and validate tracker output from LLM.
+ * "如果 llm 的 tracker 给的非法 就用上一个状态的"
+ * Strictly falls back to previous state for any missing, malformed, or illegal fields.
+ */
+export function sanitizeTrackerState(rawTracked, currentGameState) {
+  const prevState = currentGameState || {};
+  const prevNpcs = prevState.npcs || {};
+
+  // If rawTracked is completely invalid or non-object, preserve 100% of previous state
+  if (!rawTracked || typeof rawTracked !== 'object' || Array.isArray(rawTracked)) {
+    const fallbackNpcs = {};
+    Object.entries(prevNpcs).forEach(([id, npc]) => {
+      fallbackNpcs[id] = {
+        location: npc.location || prevState.currentLocation || '未知地点',
+        innerThought: npc.innerThought || '',
+        shortTermGoal: npc.shortTermGoal || '',
+        longTermGoal: npc.longTermGoal || ''
+      };
+    });
+    return {
+      currentTime: prevState.currentTime || '第1天 开始',
+      currentLocation: prevState.currentLocation || '未知地点',
+      questStatus: prevState.questStatus || '探索世界',
+      playerInnerThought: prevState.playerInnerThought || '',
+      playerShortTermGoal: prevState.playerShortTermGoal || '',
+      playerLongTermGoal: prevState.playerLongTermGoal || '',
+      activeNpcs: Array.isArray(prevState.activeNpcs) ? prevState.activeNpcs : [],
+      npcs: fallbackNpcs
+    };
+  }
+
+  // 1. Time
+  const currentTime = isValidTrackedString(rawTracked.currentTime)
+    ? rawTracked.currentTime.trim()
+    : (prevState.currentTime || '第1天 开始');
+
+  // 2. Location
+  const currentLocation = isValidTrackedString(rawTracked.currentLocation)
+    ? rawTracked.currentLocation.trim()
+    : (prevState.currentLocation || '未知地点');
+
+  // 3. Quest
+  const questStatus = isValidTrackedString(rawTracked.questStatus)
+    ? rawTracked.questStatus.trim()
+    : (prevState.questStatus || '探索世界');
+
+  // 4. Protagonist Inner Thought & Goals
+  const playerInnerThought = isValidTrackedString(rawTracked.playerInnerThought)
+    ? rawTracked.playerInnerThought.trim()
+    : (prevState.playerInnerThought || '');
+
+  const playerShortTermGoal = isValidTrackedString(rawTracked.playerShortTermGoal)
+    ? rawTracked.playerShortTermGoal.trim()
+    : (prevState.playerShortTermGoal || '');
+
+  const playerLongTermGoal = isValidTrackedString(rawTracked.playerLongTermGoal)
+    ? rawTracked.playerLongTermGoal.trim()
+    : (prevState.playerLongTermGoal || '');
+
+  // 5. Active NPCs
+  const activeNpcs = (Array.isArray(rawTracked.activeNpcs) && rawTracked.activeNpcs.every(id => typeof id === 'string'))
+    ? rawTracked.activeNpcs
+    : (Array.isArray(prevState.activeNpcs) ? prevState.activeNpcs : []);
+
+  // 6. NPC-specific tracking (location, innerThought, shortTermGoal, longTermGoal)
+  const sanitizedNpcs = {};
+  const rawNpcs = (rawTracked.npcs && typeof rawTracked.npcs === 'object' && !Array.isArray(rawTracked.npcs))
+    ? rawTracked.npcs
+    : {};
+
+  const allNpcIds = new Set([...Object.keys(prevNpcs), ...Object.keys(rawNpcs)]);
+
+  allNpcIds.forEach(id => {
+    const prevNpc = prevNpcs[id] || {};
+    const trackedNpc = rawNpcs[id];
+
+    if (trackedNpc && typeof trackedNpc === 'object' && !Array.isArray(trackedNpc)) {
+      sanitizedNpcs[id] = {
+        location: isValidTrackedString(trackedNpc.location)
+          ? trackedNpc.location.trim()
+          : (prevNpc.location || currentLocation || '未知地点'),
+        innerThought: isValidTrackedString(trackedNpc.innerThought)
+          ? trackedNpc.innerThought.trim()
+          : (prevNpc.innerThought || ''),
+        shortTermGoal: isValidTrackedString(trackedNpc.shortTermGoal)
+          ? trackedNpc.shortTermGoal.trim()
+          : (prevNpc.shortTermGoal || ''),
+        longTermGoal: isValidTrackedString(trackedNpc.longTermGoal)
+          ? trackedNpc.longTermGoal.trim()
+          : (prevNpc.longTermGoal || '')
+      };
+    } else {
+      // Fall back 100% to previous NPC state
+      sanitizedNpcs[id] = {
+        location: prevNpc.location || currentLocation || '未知地点',
+        innerThought: prevNpc.innerThought || '',
+        shortTermGoal: prevNpc.shortTermGoal || '',
+        longTermGoal: prevNpc.longTermGoal || ''
+      };
+    }
+  });
+
+  return {
+    currentTime,
+    currentLocation,
+    questStatus,
+    playerInnerThought,
+    playerShortTermGoal,
+    playerLongTermGoal,
+    activeNpcs,
+    npcs: sanitizedNpcs
+  };
+}
+

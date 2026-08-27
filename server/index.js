@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { parseMarkdownStory } from './utils/storyParser.js';
-import { reconcileGameStateWithStory } from './utils/gameState.js';
+import { reconcileGameStateWithStory, sanitizeTrackerState } from './utils/gameState.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -1458,28 +1458,80 @@ export const fetchWorldStateTracker = async ({
   const oldTime = currentGameState.currentTime || '第1天 开始';
   const oldLoc = currentGameState.currentLocation || '未知地点';
   const oldQuest = currentGameState.questStatus || '暂无核心目标';
-  const availableNpcIds = Object.keys(currentGameState.npcs || {});
+  const oldPlayerOs = currentGameState.playerInnerThought || '';
+  const oldPlayerShort = currentGameState.playerShortTermGoal || '';
+  const oldPlayerLong = currentGameState.playerLongTermGoal || '';
+  const playerAttrs = currentGameState.playerAttributes || {};
+  const currentNpcs = currentGameState.npcs || {};
+  const availableNpcIds = Object.keys(currentNpcs);
 
-  const systemPrompt = `你是一个高精度的 TRPG 游戏世界状态追踪器。你的唯一职责是阅读游戏最新一轮的发展（玩家做出的选择行动与导演推演出的最新一幕剧情），并精准提取更新后的世界状态。
+  const npcsContext = {};
+  Object.entries(currentNpcs).forEach(([id, npc]) => {
+    npcsContext[id] = {
+      name: npc.name || id,
+      location: npc.location || oldLoc,
+      innerThought: npc.innerThought || '',
+      shortTermGoal: npc.shortTermGoal || '',
+      longTermGoal: npc.longTermGoal || '',
+      status: npc.status || {}
+    };
+  });
 
-系统上一轮的状态如下：
+  const systemPrompt = `你是一个高精度的 TRPG 游戏世界与角色状态追踪器。
+你的职责是仔细阅读最新发生的一幕剧情（玩家做出的选择行动与导演推演出的最新剧情），精准提取并更新【世界状态】、【主角心理与目标】以及【登场 NPC 的全套动态追踪信息】。
+
+【系统上一轮状态】：
+1. 世界环境：
 - 当前时间 (currentTime): "${oldTime}"
 - 当前地点 (currentLocation): "${oldLoc}"
-- 全局核心目标/任务监控 (questStatus): "${oldQuest}"
-- 系统已注册的所有 NPC ID 列表: ${JSON.stringify(availableNpcIds)}
+- 核心任务 (questStatus): "${oldQuest}"
+- 系统已注册的 NPC ID 列表: ${JSON.stringify(availableNpcIds)}
 
-请结合上一轮状态，阅读最新发生的这一幕，提取更新这 4 个状态：
-1. "currentTime" (当前时间): 经过这一轮剧情后，时间是否有明显的推移？（若是历经了一场战斗、长途跋涉或大段的场景切换，请按常理顺延天数或修改时段；若是极短暂或一瞬间的谈话，时间可维持原状不变。字数在 10 字以内）。
-2. "currentLocation" (当前地点): 经过这一轮剧情后，主角是否走动或移动到了新的地点？如果是，请精准提取该新地点；若没有移动，请严格维持原样。字数在 10 字以内。
-3. "activeNpcs" (当前在场的 NPC 列表): 请分析在最新的这一轮剧情中，有哪些 NPC（必须从已注册的 NPC ID 列表中匹配，或者是本轮最新出现的 NPC ID，通常是英文字母/数字格式，如 'npc-temp-xxx' 或 'npc-k'）在当前场景中同主角共处一室、正与主角对话或参与在场互动？请以字符串数组的形式返回这些 NPC ID。
-4. "questStatus" (核心目标/任务): 请分析当前的情势发展，用最客观的字句精简归纳当下的核心目标（字数控制在 25 字以内）。
+2. 主角全套状态：
+- 主角当前所有属性数值: ${JSON.stringify(playerAttrs)}
+- 上一轮主角内心OS: "${oldPlayerOs}"
+- 上一轮主角短期目标: "${oldPlayerShort}"
+- 上一轮主角长期目标: "${oldPlayerLong}"
 
-你必须只输出如下格式的 JSON 块，不要有任何 Markdown 包裹，不要有任何其他多余文本：
+3. 登场 NPC 上一轮状态：
+${JSON.stringify(npcsContext, null, 2)}
+
+请结合上一轮状态，阅读最新发生的这一幕，提取更新以下状态（如果某项信息在剧情中未涉及或无法推断，必须严格维持上一轮状态）：
+一、世界环境：
+1. "currentTime": 时间是否有明显推移？（若无明显推移维持原样，10字以内）
+2. "currentLocation": 主角当前所在的新地点？（未移动则维持原样，15字以内）
+3. "questStatus": 当前全局核心目标（25字以内）
+4. "activeNpcs": 当前场景中在场、正与主角对话或参与互动的 NPC ID 数组
+
+二、主角心理与目标：
+5. "playerInnerThought": 主角此时此刻表面之下的内心OS/隐秘心理活动（30字以内）
+6. "playerShortTermGoal": 主角当下的即时/短期行动目的（20字以内）
+7. "playerLongTermGoal": 主角的长远执念或终极目标（20字以内）
+
+三、登场 NPC 深度追踪 (npcs)：
+8. "npcs": 以 NPC ID 为键的对象，更新每个涉及或在场 NPC 的动态信息：
+   - "location": 该 NPC 当前所在地（具体场景位置）
+   - "innerThought": 该 NPC 此刻表面之下的内心真实OS/心理活动（30字以内）
+   - "shortTermGoal": 该 NPC 当前的即时/短期目的（20字以内）
+   - "longTermGoal": 该 NPC 的长远目标/执念图谋（20字以内）
+
+你必须只输出如下格式的严格合规 JSON 块，不要有任何 Markdown 包裹，不要有任何其他文字：
 {
   "currentTime": "...",
   "currentLocation": "...",
-  "activeNpcs": ["...", "..."],
-  "questStatus": "..."
+  "questStatus": "...",
+  "playerInnerThought": "...",
+  "playerShortTermGoal": "...",
+  "playerLongTermGoal": "...",
+  "activeNpcs": ["..."],
+  "npcs": {
+    "npcId": {
+      "location": "...",
+      "innerThought": "...",
+      "shortTermGoal": "...",
+      "longTermGoal": "..."
+    }
+  }
 }`;
 
   const promptContent = `最新发生的剧情如下：
@@ -1516,13 +1568,14 @@ export const fetchWorldStateTracker = async ({
       body: JSON.stringify(requestParams)
     });
 
-    if (!response.ok) return null;
+    if (!response.ok) return sanitizeTrackerState(null, currentGameState);
     const resData = await response.json();
     const rawText = resData.choices?.[0]?.message?.content || '';
-    return extractJson(rawText);
+    const parsed = extractJson(rawText);
+    return sanitizeTrackerState(parsed, currentGameState);
   } catch (err) {
     console.error('Tracker LLM call failed:', err);
-    return null;
+    return sanitizeTrackerState(null, currentGameState);
   }
 };
 
@@ -1801,7 +1854,7 @@ if (isDirectRun && process.env.NODE_ENV !== 'test') {
   });
 }
 
-export { reconcileGameStateWithStory };
+export { reconcileGameStateWithStory, sanitizeTrackerState };
 export default app;
 
 

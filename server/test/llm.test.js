@@ -1144,4 +1144,108 @@ test('triggers added and deleted in story dynamically synchronize and activate i
   await fetch(`${baseUrl}/api/stories/${dynamicStoryId}`, { method: 'DELETE' });
 });
 
+test('sanitizeTrackerState falls back to previous state when tracker output is invalid, null, or has illegal fields', async () => {
+  const { sanitizeTrackerState } = await import('../utils/gameState.js');
+
+  const prevGameState = {
+    storyId: 'cyberpunk',
+    currentTime: '第1天 下午',
+    currentLocation: '老K的黑诊所',
+    questStatus: '向老K打探芯片情报',
+    playerInnerThought: '必须步步为营，老K眼神很不自然。',
+    playerShortTermGoal: '确认芯片真伪',
+    playerLongTermGoal: '赎回自己的神经义体',
+    activeNpcs: ['npc-k'],
+    npcs: {
+      'npc-k': {
+        name: '老K',
+        location: '诊所内室工作台',
+        innerThought: '这芯片价值连城，我绝不能放他走。',
+        shortTermGoal: '拖延时间进行深度扫描',
+        longTermGoal: '赚大钱脱离底层',
+        status: { 信任度: 40 }
+      }
+    }
+  };
+
+  // Case 1: Tracker gives completely illegal / null / non-object output -> fallback 100% to previous state
+  const fallback1 = sanitizeTrackerState(null, prevGameState);
+  assert.strictEqual(fallback1.currentTime, '第1天 下午');
+  assert.strictEqual(fallback1.currentLocation, '老K的黑诊所');
+  assert.strictEqual(fallback1.questStatus, '向老K打探芯片情报');
+  assert.strictEqual(fallback1.playerInnerThought, '必须步步为营，老K眼神很不自然。');
+  assert.strictEqual(fallback1.playerShortTermGoal, '确认芯片真伪');
+  assert.strictEqual(fallback1.playerLongTermGoal, '赎回自己的神经义体');
+  assert.deepStrictEqual(fallback1.activeNpcs, ['npc-k']);
+  assert.strictEqual(fallback1.npcs['npc-k'].location, '诊所内室工作台');
+  assert.strictEqual(fallback1.npcs['npc-k'].innerThought, '这芯片价值连城，我绝不能放他走。');
+  assert.strictEqual(fallback1.npcs['npc-k'].shortTermGoal, '拖延时间进行深度扫描');
+  assert.strictEqual(fallback1.npcs['npc-k'].longTermGoal, '赚大钱脱离底层');
+
+  // Case 2: Tracker gives partial / illegal fields (e.g. empty string, 'null', invalid types) -> illegal fields fall back to previous state
+  const badTrackerOutput = {
+    currentTime: '   ', // whitespace only -> illegal
+    currentLocation: 'null', // illegal string
+    questStatus: 12345, // non-string -> illegal
+    playerInnerThought: '', // empty -> illegal
+    playerShortTermGoal: '找到暗门逃离', // valid!
+    playerLongTermGoal: 'undefined', // illegal
+    activeNpcs: 'npc-k', // not an array -> illegal
+    npcs: {
+      'npc-k': {
+        location: '', // illegal -> fallback to previous
+        innerThought: 'none', // illegal -> fallback
+        shortTermGoal: '拔枪威吓', // valid!
+        longTermGoal: null // illegal -> fallback
+      }
+    }
+  };
+
+  const fallback2 = sanitizeTrackerState(badTrackerOutput, prevGameState);
+  assert.strictEqual(fallback2.currentTime, '第1天 下午'); // kept
+  assert.strictEqual(fallback2.currentLocation, '老K的黑诊所'); // kept
+  assert.strictEqual(fallback2.questStatus, '向老K打探芯片情报'); // kept
+  assert.strictEqual(fallback2.playerInnerThought, '必须步步为营，老K眼神很不自然。'); // kept
+  assert.strictEqual(fallback2.playerShortTermGoal, '找到暗门逃离'); // updated
+  assert.strictEqual(fallback2.playerLongTermGoal, '赎回自己的神经义体'); // kept
+  assert.deepStrictEqual(fallback2.activeNpcs, ['npc-k']); // kept
+  assert.strictEqual(fallback2.npcs['npc-k'].location, '诊所内室工作台'); // kept
+  assert.strictEqual(fallback2.npcs['npc-k'].innerThought, '这芯片价值连城，我绝不能放他走。'); // kept
+  assert.strictEqual(fallback2.npcs['npc-k'].shortTermGoal, '拔枪威吓'); // updated
+  assert.strictEqual(fallback2.npcs['npc-k'].longTermGoal, '赚大钱脱离底层'); // kept
+
+  // Case 3: Valid tracker output -> completely updates
+  const goodTrackerOutput = {
+    currentTime: '第1天 傍晚',
+    currentLocation: '下层霓虹小巷',
+    questStatus: '甩掉追兵',
+    playerInnerThought: '老K果然不可信，幸好溜得快。',
+    playerShortTermGoal: '隐入雨夜人潮',
+    playerLongTermGoal: '寻找反抗军联络点',
+    activeNpcs: [],
+    npcs: {
+      'npc-k': {
+        location: '诊所门前',
+        innerThought: '居然让他跑了，得立刻向帮派汇报。',
+        shortTermGoal: '联系虎爪帮打手封锁街区',
+        longTermGoal: '免遭帮派惩罚'
+      }
+    }
+  };
+
+  const result3 = sanitizeTrackerState(goodTrackerOutput, prevGameState);
+  assert.strictEqual(result3.currentTime, '第1天 傍晚');
+  assert.strictEqual(result3.currentLocation, '下层霓虹小巷');
+  assert.strictEqual(result3.questStatus, '甩掉追兵');
+  assert.strictEqual(result3.playerInnerThought, '老K果然不可信，幸好溜得快。');
+  assert.strictEqual(result3.playerShortTermGoal, '隐入雨夜人潮');
+  assert.strictEqual(result3.playerLongTermGoal, '寻找反抗军联络点');
+  assert.deepStrictEqual(result3.activeNpcs, []);
+  assert.strictEqual(result3.npcs['npc-k'].location, '诊所门前');
+  assert.strictEqual(result3.npcs['npc-k'].innerThought, '居然让他跑了，得立刻向帮派汇报。');
+  assert.strictEqual(result3.npcs['npc-k'].shortTermGoal, '联系虎爪帮打手封锁街区');
+  assert.strictEqual(result3.npcs['npc-k'].longTermGoal, '免遭帮派惩罚');
+});
+
+
 

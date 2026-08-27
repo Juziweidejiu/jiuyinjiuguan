@@ -3,7 +3,7 @@ import SettingsModal from './components/SettingsModal';
 import StatusPanel from './components/StatusPanel';
 import StoryCreator from './components/StoryCreator';
 import { getStoredLLMConfig, fetchAndSyncConfig } from './utils/storage';
-import { reconcileGameStateWithStory } from './utils/gameState';
+import { reconcileGameStateWithStory, sanitizeTrackerState } from './utils/gameState';
 
 const DEFAULT_JSON_TEMPLATE = `{
   "title": "修真大劫",
@@ -617,15 +617,34 @@ function App() {
           .then(res => res.json())
           .then(trackData => {
             if (trackData && trackData.trackerState) {
-              const { currentTime, currentLocation, questStatus, activeNpcs } = trackData.trackerState;
               setGameState(prev => {
                 if (!prev || prev.storyId !== updatedGameState.storyId) return prev;
+                const sanitized = sanitizeTrackerState(trackData.trackerState, prev);
+
+                const updatedNpcs = { ...(prev.npcs || {}) };
+                if (sanitized.npcs && typeof sanitized.npcs === 'object') {
+                  Object.entries(sanitized.npcs).forEach(([npcId, trackedNpc]) => {
+                    const prevNpc = updatedNpcs[npcId] || { name: npcId, status: {} };
+                    updatedNpcs[npcId] = {
+                      ...prevNpc,
+                      location: trackedNpc.location || prevNpc.location || sanitized.currentLocation,
+                      innerThought: trackedNpc.innerThought || prevNpc.innerThought || '',
+                      shortTermGoal: trackedNpc.shortTermGoal || prevNpc.shortTermGoal || '',
+                      longTermGoal: trackedNpc.longTermGoal || prevNpc.longTermGoal || ''
+                    };
+                  });
+                }
+
                 const nextState = {
                   ...prev,
-                  currentTime: currentTime || prev.currentTime,
-                  currentLocation: currentLocation || prev.currentLocation,
-                  questStatus: questStatus || prev.questStatus,
-                  activeNpcs: Array.isArray(activeNpcs) ? activeNpcs : prev.activeNpcs
+                  currentTime: sanitized.currentTime || prev.currentTime,
+                  currentLocation: sanitized.currentLocation || prev.currentLocation,
+                  questStatus: sanitized.questStatus || prev.questStatus,
+                  playerInnerThought: sanitized.playerInnerThought || prev.playerInnerThought || '',
+                  playerShortTermGoal: sanitized.playerShortTermGoal || prev.playerShortTermGoal || '',
+                  playerLongTermGoal: sanitized.playerLongTermGoal || prev.playerLongTermGoal || '',
+                  activeNpcs: Array.isArray(sanitized.activeNpcs) ? sanitized.activeNpcs : prev.activeNpcs,
+                  npcs: updatedNpcs
                 };
                 persistGameState(nextState.storyId, nextState);
                 return nextState;
@@ -986,6 +1005,9 @@ function App() {
             currentTime={gameState?.currentTime}
             currentLocation={gameState?.currentLocation}
             questStatus={gameState?.questStatus}
+            playerInnerThought={gameState?.playerInnerThought}
+            playerShortTermGoal={gameState?.playerShortTermGoal}
+            playerLongTermGoal={gameState?.playerLongTermGoal}
             activeNpcs={gameState?.activeNpcs}
           />
         </aside>

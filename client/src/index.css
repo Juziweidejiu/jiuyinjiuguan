@@ -554,6 +554,111 @@ body {
   font-family: var(--font-mono);
 }
 
+.protagonist-os-box {
+  margin-top: 0.35rem;
+  padding: 0.45rem 0.6rem;
+  background: rgba(14, 165, 233, 0.08);
+  border-left: 3px solid #38bdf8;
+  border-radius: 4px;
+}
+
+.protagonist-os-box .os-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #38bdf8;
+  margin-bottom: 0.2rem;
+}
+
+.protagonist-os-box .os-text {
+  font-size: 0.78rem;
+  color: #e0f2fe;
+  font-style: italic;
+  line-height: 1.4;
+}
+
+.npc-card-active {
+  border-color: rgba(34, 197, 94, 0.4) !important;
+  box-shadow: 0 0 10px rgba(34, 197, 94, 0.08);
+}
+
+.npc-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  margin-bottom: 0.35rem;
+}
+
+.npc-location-row {
+  color: #7dd3fc;
+  background: rgba(14, 165, 233, 0.06);
+  padding: 0.2rem 0.4rem;
+  border-radius: 4px;
+}
+
+.npc-meta-label {
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.npc-location-val {
+  font-weight: 500;
+}
+
+.npc-os-box {
+  margin: 0.4rem 0;
+  padding: 0.35rem 0.5rem;
+  background: rgba(168, 85, 247, 0.08);
+  border-left: 2px solid #a855f7;
+  border-radius: 3px;
+  font-size: 0.77rem;
+  line-height: 1.4;
+}
+
+.npc-os-label {
+  color: #c084fc;
+  font-weight: 600;
+  margin-right: 0.3rem;
+}
+
+.npc-os-text {
+  color: #f3e8ff;
+  font-style: italic;
+}
+
+.npc-goals-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0.35rem 0 0.5rem 0;
+}
+
+.npc-goal-item {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: 0.76rem;
+  line-height: 1.35;
+}
+
+.npc-goal-tag {
+  font-weight: 600;
+  flex-shrink: 0;
+  font-size: 0.72rem;
+}
+
+.npc-goal-short {
+  color: #34d399;
+}
+
+.npc-goal-long {
+  color: #a78bfa;
+}
+
+.npc-goal-text {
+  color: var(--text-muted);
+}
+
 /* Chat Message Console */
 .chat-log {
   flex: 1;
