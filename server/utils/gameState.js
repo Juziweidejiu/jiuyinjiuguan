@@ -105,5 +105,11 @@ export function reconcileGameStateWithStory(currentGameState, story) {
     });
   }
 
+  // 3. Reconcile Triggered Events (prune IDs that no longer exist in story triggers)
+  if (Array.isArray(currentGameState.triggeredEvents) && Array.isArray(story.triggers)) {
+    const validTriggerIds = new Set(story.triggers.map(t => t.id).filter(Boolean));
+    currentGameState.triggeredEvents = currentGameState.triggeredEvents.filter(id => validTriggerIds.has(id));
+  }
+
   return currentGameState;
 }

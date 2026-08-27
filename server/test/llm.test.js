@@ -1038,3 +1038,110 @@ test('POST /api/game/action automatically reconciles game state with modified st
   assert.ok(typeof actionData.title === 'string');
 });
 
+test('triggers added and deleted in story dynamically synchronize and activate in actions', async () => {
+  const dynamicStoryId = 'test_dynamic_trig_story';
+  const customStory = {
+    id: dynamicStoryId,
+    title: '触发器动态测试',
+    description: '测试触发器动态添加与删除',
+    globalAttributes: [{ key: 'hp', name: '生命', default: 100 }],
+    npcTemplates: [],
+    startNode: {
+      text: '测试开局',
+      currentTime: '第1天',
+      currentLocation: '起始大厅',
+      questStatus: '进行中',
+      activeNpcs: []
+    },
+    triggers: [
+      {
+        id: 'trig_secret_room',
+        name: '发现暗室',
+        conditions: { contains: '暗室' },
+        prompt: '【剧情演义】玩家发现暗室，触发隐藏剧情'
+      }
+    ]
+  };
+
+  // 1. Save initial story with trig_secret_room
+  const saveRes = await fetch(`${baseUrl}/api/stories/save`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(customStory)
+  });
+  assert.strictEqual(saveRes.status, 200);
+
+  // 2. Initialize game state
+  const initRes = await fetch(`${baseUrl}/api/game/init`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ storyId: dynamicStoryId })
+  });
+  assert.strictEqual(initRes.status, 200);
+  let { gameState } = await initRes.json();
+
+  // 3. Trigger condition met: input contains '暗室' -> trig_secret_room activates!
+  const actionRes1 = await fetch(`${baseUrl}/api/game/action`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      playerInput: '我搜索墙壁上的暗室开关',
+      gameState,
+      apiKey: ''
+    })
+  });
+  assert.strictEqual(actionRes1.status, 200);
+  const data1 = await actionRes1.json();
+  assert.ok(data1.triggeredEvents.some(t => t.id === 'trig_secret_room'));
+  gameState = data1.gameState;
+
+  // 4. Now update story: DELETE trig_secret_room and ADD trig_trap
+  customStory.triggers = [
+    {
+      id: 'trig_trap',
+      name: '触发毒刺陷阱',
+      conditions: { contains: '踩雷' },
+      prompt: '【剧情演义】玩家踩中机关毒刺'
+    }
+  ];
+  const saveRes2 = await fetch(`${baseUrl}/api/stories/save`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(customStory)
+  });
+  assert.strictEqual(saveRes2.status, 200);
+
+  // 5. Action with old keyword '暗室' -> must NOT trigger anymore because it was deleted
+  const actionRes2 = await fetch(`${baseUrl}/api/game/action`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      playerInput: '我再次观察暗室',
+      gameState,
+      apiKey: ''
+    })
+  });
+  assert.strictEqual(actionRes2.status, 200);
+  const data2 = await actionRes2.json();
+  assert.strictEqual(data2.triggeredEvents.some(t => t.id === 'trig_secret_room'), false);
+  gameState = data2.gameState;
+
+  // 6. Action with new keyword '踩雷' -> newly added trig_trap activates!
+  const actionRes3 = await fetch(`${baseUrl}/api/game/action`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      playerInput: '我不小心踩雷了',
+      gameState,
+      apiKey: ''
+    })
+  });
+  assert.strictEqual(actionRes3.status, 200);
+  const data3 = await actionRes3.json();
+  assert.ok(data3.triggeredEvents.some(t => t.id === 'trig_trap'));
+
+  // Clean up test story
+  await fetch(`${baseUrl}/api/stories/${dynamicStoryId}`, { method: 'DELETE' });
+});
+
+
