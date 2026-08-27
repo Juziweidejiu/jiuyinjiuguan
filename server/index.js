@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { parseMarkdownStory } from './utils/storyParser.js';
+import { reconcileGameStateWithStory } from './utils/gameState.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -1648,6 +1649,8 @@ app.post('/api/game/action', async (req, res) => {
     }
 
     const currentGameState = JSON.parse(JSON.stringify(gameState));
+    // Reconcile currentGameState with latest story definition (NPCs, playerAttributes, etc.)
+    reconcileGameStateWithStory(currentGameState, story);
     const inputStr = playerInput || '';
 
     // Run progressive summary rollup if history grows too long
@@ -1732,6 +1735,8 @@ app.post('/api/game/action', async (req, res) => {
 
       return res.json({
         gameState: currentGameState,
+        globalAttributes: story.globalAttributes,
+        title: story.title,
         storyText: parsed.storyText,
         imagePrompt: parsed.imagePrompt || '',
         choices,
@@ -1756,6 +1761,8 @@ app.post('/api/game/action', async (req, res) => {
 
     return res.json({
       gameState: currentGameState,
+      globalAttributes: story.globalAttributes,
+      title: story.title,
       storyText: FALLBACK_TEXT,
       choices: safeChoices,
       isFallback: true,
@@ -1794,6 +1801,7 @@ if (isDirectRun && process.env.NODE_ENV !== 'test') {
   });
 }
 
+export { reconcileGameStateWithStory };
 export default app;
 
 

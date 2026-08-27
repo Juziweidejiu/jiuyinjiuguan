@@ -3,6 +3,7 @@ import SettingsModal from './components/SettingsModal';
 import StatusPanel from './components/StatusPanel';
 import StoryCreator from './components/StoryCreator';
 import { getStoredLLMConfig, fetchAndSyncConfig } from './utils/storage';
+import { reconcileGameStateWithStory } from './utils/gameState';
 
 const DEFAULT_JSON_TEMPLATE = `{
   "title": "修真大劫",
@@ -270,8 +271,12 @@ function App() {
       setActiveStoryTitle(title);
       setSelectedStoryId(savedState.storyId);
       
-      if (targetStory && targetStory.globalAttributes) {
-        setGlobalAttributes(targetStory.globalAttributes);
+      let finalState = savedState;
+      if (targetStory) {
+        if (targetStory.globalAttributes) {
+          setGlobalAttributes(targetStory.globalAttributes);
+        }
+        finalState = reconcileGameStateWithStory(savedState, targetStory);
       }
       
       setIsStoryModalOpen(false);
@@ -281,11 +286,16 @@ function App() {
       setCurrentView('game');
 
       // Cache locally
-      localStorage.setItem(`trpg_save_${savedState.storyId}`, JSON.stringify(parsed));
+      const updatedSaveObj = {
+        ...parsed,
+        storyTitle: title,
+        gameState: finalState
+      };
+      localStorage.setItem(`trpg_save_${savedState.storyId}`, JSON.stringify(updatedSaveObj));
 
       // Use setTimeout to ensure the null state flush happens first, forcing a full re-render
       setTimeout(() => {
-        setGameState(savedState);
+        setGameState(finalState);
         console.log('[loadGameProgress] gameState applied for:', savedState.storyId, 'title:', title);
       }, 0);
 
@@ -563,6 +573,13 @@ function App() {
         }
       }
 
+      if (data.globalAttributes && Array.isArray(data.globalAttributes)) {
+        setGlobalAttributes(data.globalAttributes);
+      }
+      if (data.title) {
+        setActiveStoryTitle(data.title);
+      }
+
       setGameState(updatedGameState);
       setActionInput('');
       setEditingMessageIndex(null);
@@ -764,9 +781,41 @@ function App() {
       <StoryCreator
         initialStoryId={creatorStoryId}
         availableStories={availableStories}
-        onClose={() => setCurrentView('game')}
-        onSaveStory={async () => {
+        onClose={async () => {
+          setCurrentView('game');
+          if (gameState?.storyId) {
+            try {
+              const res = await fetch(`/api/stories/${encodeURIComponent(gameState.storyId)}`);
+              if (res.ok) {
+                const latestStory = await res.json();
+                if (latestStory && latestStory.id === gameState.storyId) {
+                  setGlobalAttributes(latestStory.globalAttributes || []);
+                  setActiveStoryTitle(latestStory.title || activeStoryTitle);
+                  setGameState(prev => {
+                    if (!prev) return prev;
+                    const synced = reconcileGameStateWithStory(prev, latestStory);
+                    persistGameState(synced.storyId, synced);
+                    return synced;
+                  });
+                }
+              }
+            } catch (e) {
+              console.error('Failed to sync story on creator close:', e);
+            }
+          }
+        }}
+        onSaveStory={async (savedStory) => {
           await fetchStories();
+          if (savedStory && gameState && savedStory.id === gameState.storyId) {
+            setGlobalAttributes(savedStory.globalAttributes || []);
+            setActiveStoryTitle(savedStory.title || activeStoryTitle);
+            setGameState(prev => {
+              if (!prev) return prev;
+              const synced = reconcileGameStateWithStory(prev, savedStory);
+              persistGameState(synced.storyId, synced);
+              return synced;
+            });
+          }
         }}
         onPlayStory={async (storyId) => {
           await fetchStories();

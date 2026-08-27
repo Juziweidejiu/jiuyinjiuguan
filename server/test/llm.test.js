@@ -924,3 +924,117 @@ test('POST /api/game/init successfully switches and initializes different storie
     assert.strictEqual(data.title, story.title);
   }
 });
+
+test('reconcileGameStateWithStory correctly synchronizes edited, added, and removed NPCs', async () => {
+  const { reconcileGameStateWithStory } = await import('../utils/gameState.js');
+
+  const initialGameState = {
+    storyId: 'test_story',
+    playerAttributes: { hp: 80, old_attr: 10 },
+    npcs: {
+      'npc-k': {
+        name: '老K',
+        description: '原黑市医生',
+        status: { favor: 65, injury: 'none' }
+      },
+      'npc-deleted': {
+        name: '将被删除的角色',
+        description: '即将离开',
+        status: { favor: 10 }
+      },
+      'npc-temp-1': {
+        name: '路过的巡警',
+        description: 'GM临场生成NPC',
+        status: { alert: true }
+      }
+    },
+    activeNpcs: ['npc-k', 'npc-deleted']
+  };
+
+  const updatedStory = {
+    id: 'test_story',
+    title: '更新后的故事标题',
+    globalAttributes: [
+      { key: 'hp', name: '生命', default: 100 },
+      { key: 'mana', name: '魔力', default: 50 }
+    ],
+    npcTemplates: [
+      {
+        id: 'npc-k',
+        name: '李医生（原老K）',
+        description: '反抗军核心医生，已脱离黑市',
+        attributes: {
+          favor: { default: 50 },
+          trust: { default: 30 }
+        }
+      },
+      {
+        id: 'npc-new-ally',
+        name: '新盟友阿尔法',
+        description: '刚刚加入的同伴',
+        attributes: {
+          favor: { default: 40 }
+        }
+      }
+    ]
+  };
+
+  const reconciled = reconcileGameStateWithStory(initialGameState, updatedStory);
+
+  // 1. Existing NPC npc-k: name and description updated, in-game favor (65) preserved, missing 'trust' added (30)
+  assert.strictEqual(reconciled.npcs['npc-k'].name, '李医生（原老K）');
+  assert.strictEqual(reconciled.npcs['npc-k'].description, '反抗军核心医生，已脱离黑市');
+  assert.strictEqual(reconciled.npcs['npc-k'].status.favor, 65);
+  assert.strictEqual(reconciled.npcs['npc-k'].status.trust, 30);
+
+  // 2. Newly added NPC npc-new-ally created with default status
+  assert.ok(reconciled.npcs['npc-new-ally']);
+  assert.strictEqual(reconciled.npcs['npc-new-ally'].name, '新盟友阿尔法');
+  assert.strictEqual(reconciled.npcs['npc-new-ally'].status.favor, 40);
+
+  // 3. Removed template NPC deleted, but dynamic in-game NPC npc-temp-1 preserved
+  assert.strictEqual(reconciled.npcs['npc-deleted'], undefined);
+  assert.ok(reconciled.npcs['npc-temp-1']);
+  assert.strictEqual(reconciled.npcs['npc-temp-1'].name, '路过的巡警');
+
+  // 4. activeNpcs pruned
+  assert.deepStrictEqual(reconciled.activeNpcs, ['npc-k']);
+
+  // 5. Player attributes: hp (80) preserved, old_attr removed, mana (50) added
+  assert.strictEqual(reconciled.playerAttributes.hp, 80);
+  assert.strictEqual(reconciled.playerAttributes.old_attr, undefined);
+  assert.strictEqual(reconciled.playerAttributes.mana, 50);
+});
+
+test('POST /api/game/action automatically reconciles game state with modified story on disk', async () => {
+  // Init game with cyberpunk
+  const initRes = await fetch(`${baseUrl}/api/game/init`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ storyId: 'cyberpunk' })
+  });
+  assert.strictEqual(initRes.status, 200);
+  const initData = await initRes.json();
+
+  // Send an action with outdated NPC name in gameState
+  const modifiedClientState = JSON.parse(JSON.stringify(initData.gameState));
+  modifiedClientState.npcs['npc-k'].name = '已被客户端覆盖的旧名';
+
+  const actionRes = await fetch(`${baseUrl}/api/game/action`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      playerInput: '环顾四周',
+      gameState: modifiedClientState,
+      apiKey: '' // triggers safe fallback
+    })
+  });
+  assert.strictEqual(actionRes.status, 200);
+  const actionData = await actionRes.json();
+
+  // The server must reconcile with cyberpunk.json on disk where npc-k name is '老K'
+  assert.strictEqual(actionData.gameState.npcs['npc-k'].name, '老K');
+  assert.ok(Array.isArray(actionData.globalAttributes));
+  assert.ok(typeof actionData.title === 'string');
+});
+
