@@ -7,3 +7,5 @@ build/
 .DS_Store
 server/saves/*
 !server/saves/.gitkeep
+*.apk
+build-output/
