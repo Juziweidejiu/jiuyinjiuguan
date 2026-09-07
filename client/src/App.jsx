@@ -2,8 +2,21 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import SettingsModal from './components/SettingsModal';
 import StatusPanel from './components/StatusPanel';
 import StoryCreator from './components/StoryCreator';
-import { getStoredLLMConfig, fetchAndSyncConfig } from './utils/storage';
+import { getStoredLLMConfig, saveLLMConfig, fetchAndSyncConfig } from './utils/storage';
 import { reconcileGameStateWithStory, sanitizeTrackerState } from './utils/gameState';
+import {
+  getAvailableStories as getStandaloneStories,
+  getStoryDetail as getStandaloneStoryDetail,
+  initGameState as initStandaloneGame,
+  executeAction as executeStandaloneAction,
+  fetchWorldStateTracker as fetchStandaloneWorldStateTracker
+} from './services/standaloneEngine';
+
+const triggerHaptic = (duration = 15) => {
+  if (typeof navigator !== 'undefined' && navigator.vibrate) {
+    try { navigator.vibrate(duration); } catch {}
+  }
+};
 
 const DEFAULT_JSON_TEMPLATE = `{
   "title": "修真大劫",
@@ -327,9 +340,11 @@ function App() {
       setSelectedStoryId(prev => (prev || (stories.length > 0 ? stories[0].id : null)));
       return stories;
     } catch (err) {
-      console.error('Fetch stories error:', err);
-      setErrorMsg('无法连接服务器获取故事列表');
-      return [];
+      console.warn('Fetch server stories failed, falling back to standalone stories:', err);
+      const standalone = getStandaloneStories();
+      setAvailableStories(standalone);
+      setSelectedStoryId(prev => (prev || (standalone.length > 0 ? standalone[0].id : null)));
+      return standalone;
     }
   }, []);
 
@@ -351,18 +366,23 @@ function App() {
       setActiveStoryTitle(data.title || storyId);
       setSelectedStoryId(storyId);
       setGlobalAttributes(data.globalAttributes || []);
+    } catch (err) {
+      console.warn('Server init failed, falling back to standalone engine:', err);
+      const targetStory = availableStories.find(s => s.id === storyId) || getStandaloneStoryDetail(storyId);
+      const data = initStandaloneGame(targetStory);
+      setGameState(data.gameState);
+      setActiveStoryTitle(data.title || storyId);
+      setSelectedStoryId(storyId);
+      setGlobalAttributes(data.globalAttributes || []);
+    } finally {
       setIsStoryModalOpen(false);
       setIsLoadModalOpen(false);
       setImportError('');
       setImportSuccess(false);
       setCurrentView('game');
-    } catch (err) {
-      console.error('Init game error:', err);
-      setErrorMsg(err.message || '初始化游戏失败');
-    } finally {
       setIsSubmitting(false);
     }
-  }, []);
+  }, [availableStories]);
 
   // Fetch stories, sync config & initialize default story or resume cloud save on mount only once
   useEffect(() => {
@@ -546,23 +566,36 @@ function App() {
 
     setIsSubmitting(true);
     setErrorMsg('');
+    triggerHaptic(20);
     try {
-      const res = await fetch('/api/game/action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      let data;
+      try {
+        const res = await fetch('/api/game/action', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            playerInput: trimmed,
+            gameState: targetBaseState,
+            apiKey: currentConfig.apiKey,
+            baseUrl: currentConfig.baseUrl,
+            modelName: currentConfig.modelName,
+            compressThreshold: currentConfig.compressThreshold || 20,
+            trackerConfig: currentConfig.trackerConfig || null
+          })
+        });
+
+        if (!res.ok) throw new Error('行动请求处理失败');
+        data = await res.json();
+      } catch (backendErr) {
+        console.warn('Backend server unreachable, executing via standalone engine:', backendErr);
+        const story = availableStories.find(s => s.id === targetBaseState.storyId) || getStandaloneStoryDetail(targetBaseState.storyId);
+        data = await executeStandaloneAction({
           playerInput: trimmed,
           gameState: targetBaseState,
-          apiKey: currentConfig.apiKey,
-          baseUrl: currentConfig.baseUrl,
-          modelName: currentConfig.modelName,
-          compressThreshold: currentConfig.compressThreshold || 20,
-          trackerConfig: currentConfig.trackerConfig || null
-        })
-      });
-
-      if (!res.ok) throw new Error('行动请求处理失败');
-      const data = await res.json();
+          story,
+          config: currentConfig
+        });
+      }
 
       // Update history so director narrative has role 'director'
       const updatedGameState = data.gameState;
@@ -615,6 +648,19 @@ function App() {
             })
           })
           .then(res => res.json())
+          .catch(() => {
+            return fetchStandaloneWorldStateTracker({
+              playerInput: trimmed,
+              storyText: data.storyText,
+              currentGameState: updatedGameState,
+              trackerConfig: currentConfig.trackerConfig || null,
+              mainConfig: {
+                apiKey: currentConfig.apiKey,
+                baseUrl: currentConfig.baseUrl,
+                modelName: currentConfig.modelName
+              }
+            }).then(trackerState => ({ trackerState }));
+          })
           .then(trackData => {
             if (trackData && trackData.trackerState) {
               setGameState(prev => {
@@ -1202,6 +1248,54 @@ function App() {
           </div>
         </main>
       </div>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav className="mobile-bottom-nav">
+        <button
+          type="button"
+          className={`bottom-nav-item ${!isMobileSidebarOpen ? 'active' : ''}`}
+          onClick={() => {
+            setIsMobileSidebarOpen(false);
+            triggerHaptic(15);
+          }}
+        >
+          <span className="bottom-nav-icon">💬</span>
+          <span className="bottom-nav-label">剧情对话</span>
+        </button>
+        <button
+          type="button"
+          className={`bottom-nav-item ${isMobileSidebarOpen ? 'active' : ''}`}
+          onClick={() => {
+            setIsMobileSidebarOpen(prev => !prev);
+            triggerHaptic(15);
+          }}
+        >
+          <span className="bottom-nav-icon">📊</span>
+          <span className="bottom-nav-label">角色状态</span>
+        </button>
+        <button
+          type="button"
+          className="bottom-nav-item"
+          onClick={() => {
+            handleSaveCurrentGame();
+            triggerHaptic(25);
+          }}
+        >
+          <span className="bottom-nav-icon">💾</span>
+          <span className="bottom-nav-label">保存进度</span>
+        </button>
+        <button
+          type="button"
+          className="bottom-nav-item"
+          onClick={() => {
+            setIsSettingsOpen(true);
+            triggerHaptic(15);
+          }}
+        >
+          <span className="bottom-nav-icon">⚙️</span>
+          <span className="bottom-nav-label">系统设置</span>
+        </button>
+      </nav>
 
       {/* Story Switcher Modal */}
       {isStoryModalOpen && (() => {

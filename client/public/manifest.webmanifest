@@ -1,0 +1,20 @@
+{
+  "name": "L-TRPG 跑团引擎",
+  "short_name": "L-TRPG",
+  "description": "轻量级大模型驱动的沉浸式跑团与酒馆剧本游戏系统",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0a0d14",
+  "theme_color": "#0a0d14",
+  "orientation": "portrait-primary",
+  "categories": ["games", "entertainment", "roleplaying"],
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1424,7 +1424,16 @@ ${triggersNotice}
   });
 
   if (!response.ok) {
-    throw new Error(`LLM API error: ${response.status} ${response.statusText}`);
+    let errorDetail = '';
+    try {
+      const errData = await response.json();
+      errorDetail = errData.error?.message || (typeof errData === 'string' ? errData : JSON.stringify(errData));
+    } catch {
+      try {
+        errorDetail = await response.text();
+      } catch {}
+    }
+    throw new Error(`LLM API error: ${response.status} ${response.statusText}${errorDetail ? ` - ${errorDetail}` : ''}`);
   }
 
   const data = await response.json();
@@ -1568,7 +1577,19 @@ ${JSON.stringify(npcsContext, null, 2)}
       body: JSON.stringify(requestParams)
     });
 
-    if (!response.ok) return sanitizeTrackerState(null, currentGameState);
+    if (!response.ok) {
+      let errorDetail = '';
+      try {
+        const errData = await response.json();
+        errorDetail = errData.error?.message || (typeof errData === 'string' ? errData : JSON.stringify(errData));
+      } catch {
+        try {
+          errorDetail = await response.text();
+        } catch {}
+      }
+      console.error(`Tracker LLM API error: ${response.status} ${response.statusText}${errorDetail ? ` - ${errorDetail}` : ''}`);
+      return sanitizeTrackerState(null, currentGameState);
+    }
     const resData = await response.json();
     const rawText = resData.choices?.[0]?.message?.content || '';
     const parsed = extractJson(rawText);

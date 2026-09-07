@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">L-TRPG 跑团引擎</string>
+    <string name="title_activity_main">L-TRPG</string>
+    <string name="package_name">com.ltrpg.engine</string>
+    <string name="custom_url_scheme">com.ltrpg.engine</string>
+</resources>
