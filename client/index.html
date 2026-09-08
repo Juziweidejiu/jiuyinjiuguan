@@ -10,6 +10,18 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/favicon.svg" />
     <title>L-TRPG Engine (ST-Light) - 轻量级 AI 跑团与酒馆剧本引擎</title>
+    <script>
+      (function() {
+        try {
+          var isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) ||
+                         window.location.protocol === 'capacitor:' ||
+                         (window.location.origin && window.location.origin.includes('localhost') && !window.location.port);
+          var isStandalone = window.matchMedia && (window.matchMedia('(display-mode: standalone)').matches || !!window.navigator.standalone);
+          if (isNative) document.documentElement.classList.add('is-native-app');
+          if (isStandalone) document.documentElement.classList.add('is-standalone-app');
+        } catch(e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
