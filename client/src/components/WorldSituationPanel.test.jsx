@@ -1,0 +1,216 @@
+/* @vitest-environment jsdom */
+
+import React from 'react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import WorldSituationPanelDefault, { WorldSituationPanel } from './WorldSituationPanel';
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('WorldSituationPanel', () => {
+  it('exports both named and default WorldSituationPanel', () => {
+    expect(WorldSituationPanelDefault).toBe(WorldSituationPanel);
+  });
+
+  it('omits .jy-drawing-pill when drawingStatus is null and renders synthesizing/sampling states when provided', () => {
+    const { container, rerender } = render(<WorldSituationPanel drawingStatus={null} />);
+    expect(container.querySelector('.jy-drawing-pill')).toBeNull();
+
+    rerender(<WorldSituationPanel drawingStatus={{ stage: 'sampling', seconds: 12 }} />);
+    const samplingPill = container.querySelector('.jy-drawing-pill');
+    expect(samplingPill).not.toBeNull();
+    expect(samplingPill.getAttribute('role')).toBe('status');
+    expect(samplingPill.getAttribute('aria-live')).toBe('polite');
+    expect(samplingPill.textContent).toContain('正在绘制本幕画境…');
+    expect(samplingPill.textContent).toContain('12s');
+
+    rerender(<WorldSituationPanel drawingStatus={{ stage: 'synthesizing', seconds: 3 }} />);
+    const synthPill = container.querySelector('.jy-drawing-pill');
+    expect(synthPill).not.toBeNull();
+    expect(synthPill.textContent).toContain('正在构想本幕画境…');
+    expect(synthPill.textContent).toContain('3s');
+
+    rerender(<WorldSituationPanel drawingStatus={{ stage: 'sampling', seconds: 'invalid' }} />);
+    expect(container.querySelector('.jy-drawing-pill').textContent).toContain('0s');
+  });
+
+  it('renders chaos tiers, isCompactCalm class, and up to 3 unresolved world clocks', () => {
+    const { container, rerender } = render(<WorldSituationPanel chaosLevel={20} worldClocks={[]} />);
+
+    const chaosPanelCalm = container.querySelector('.jy-chaos-panel');
+    expect(chaosPanelCalm.classList.contains('jy-chaos-compact')).toBe(true);
+    const badgeCalm = container.querySelector('.jy-chaos-badge');
+    expect(badgeCalm.getAttribute('data-level')).toBe('calm');
+    expect(badgeCalm.textContent).toContain('风平浪静 · 动荡度 20');
+    expect(container.querySelector('.jy-clock-list')).toBeNull();
+
+    rerender(<WorldSituationPanel chaosLevel={45} worldClocks={[]} />);
+    expect(container.querySelector('.jy-chaos-panel').classList.contains('jy-chaos-compact')).toBe(false);
+    expect(container.querySelector('.jy-chaos-badge').getAttribute('data-level')).toBe('stirring');
+    expect(container.querySelector('.jy-chaos-badge').textContent).toContain('暗潮涌动 · 动荡度 45');
+
+    const worldClocks = [
+      { id: 'done', title: '已散风波', category: 'threat', progress: 4, segments: 4, status: 'completed', consequence: '不应出现' },
+      { id: 'trig', title: '英雄帖至', category: 'opportunity', progress: 1, segments: 4, status: 'triggered', consequence: '城南茶肆一聚' },
+      { id: 'act1', title: '六扇门封街', category: 'threat', progress: 3, segments: 4, status: 'active', consequence: '城门盘查趋严' },
+      { id: 'act2', title: '漕帮暗桩', category: 'faction', progress: 4, segments: 6, status: 'active', consequence: '码头眼线暴露' },
+      { id: 'act3', title: '寒毒未清', category: 'injury', progress: 2, segments: 6, status: 'active', consequence: '内息运转滞涩' }
+    ];
+
+    rerender(<WorldSituationPanel chaosLevel={75} worldClocks={worldClocks} />);
+    expect(container.querySelector('.jy-chaos-panel').classList.contains('jy-chaos-compact')).toBe(false);
+    expect(container.querySelector('.jy-chaos-badge').getAttribute('data-level')).toBe('storm');
+    expect(container.querySelector('.jy-chaos-badge').textContent).toContain('风雨欲来 · 动荡度 75');
+
+    const clockItems = container.querySelectorAll('.jy-clock-item');
+    expect(clockItems.length).toBe(3);
+    expect(container.textContent).not.toContain('已散风波');
+    expect(container.textContent).not.toContain('英雄帖至');
+    expect(clockItems[0].querySelector('.jy-clock-title').textContent).toBe('六扇门封街');
+    expect(clockItems[0].querySelector('.jy-clock-cat').textContent).toBe('威胁');
+    expect(clockItems[0].querySelectorAll('.jy-clock-dot').length).toBe(4);
+    expect(clockItems[0].querySelectorAll('.jy-clock-dot.filled').length).toBe(3);
+    expect(clockItems[0].querySelector('.jy-clock-count').textContent).toBe('3/4');
+    expect(clockItems[0].querySelector('.jy-clock-consequence').textContent).toBe('城门盘查趋严');
+  });
+
+  it('sorts active NPCs first, expands active by default, collapses inactive by default, and toggles individually', () => {
+    const npcs = {
+      'npc-inactive-1': {
+        name: '沈掌柜',
+        disposition: 'friendly',
+        location: '悦来客栈',
+        stanceIntent: '暗中照应江湖客',
+        description: '笑眯眯的客栈东家。',
+        innerThought: '今夜风声太紧。',
+        shortTermGoal: '打发走官差',
+        longTermGoal: '保住祖传客栈',
+        status: { 交情: 30 }
+      },
+      'npc-active-1': {
+        name: '白衣剑客',
+        disposition: 'wary',
+        location: '客栈二楼',
+        stanceIntent: '静观其变',
+        description: '腰悬长剑，神色冷峻。',
+        innerThought: '此人步法似出名门。',
+        shortTermGoal: '探明来者底细',
+        longTermGoal: '追查失窃剑谱',
+        status: { 警惕: 60 }
+      },
+      'npc-temp-inactive': {
+        name: '青衫书生',
+        isDynamic: true,
+        disposition: 'neutral',
+        location: '街角茶摊',
+        stanceIntent: '旁听风声'
+      },
+      'npc-active-2': {
+        name: '铁面捕头',
+        disposition: 'hostile',
+        location: '客栈大堂',
+        stanceIntent: '伺机拿人'
+      }
+    };
+
+    const { container } = render(
+      <WorldSituationPanel npcs={npcs} activeNpcs={['npc-active-1', 'npc-active-2']} />
+    );
+
+    const cards = Array.from(container.querySelectorAll('.npc-card'));
+    expect(cards.map((card) => card.querySelector('.npc-name').textContent)).toEqual([
+      '白衣剑客',
+      '铁面捕头',
+      '沈掌柜',
+      '青衫书生'
+    ]);
+
+    // Active NPCs expanded by default
+    expect(cards[0].classList.contains('npc-card-active')).toBe(true);
+    expect(cards[0].classList.contains('npc-card-collapsed')).toBe(false);
+    expect(cards[0].querySelector('.npc-collapse-toggle').getAttribute('aria-expanded')).toBe('true');
+    expect(cards[0].querySelector('.npc-chevron').textContent).toBe('▾');
+    expect(cards[0].querySelector('.npc-badge-active').textContent.trim()).toBe('🟢 在场');
+    expect(cards[0].querySelector('.npc-location-compact')).toBeNull();
+    expect(cards[0].querySelector('.npc-stance-intent').textContent).toBe('盘算：静观其变');
+    expect(cards[0].querySelector('.npc-location-row').textContent).toContain('客栈二楼');
+    expect(cards[0].querySelector('.npc-desc').textContent).toBe('腰悬长剑，神色冷峻。');
+    expect(cards[0].querySelector('.npc-os-box').textContent).toContain('此人步法似出名门。');
+    expect(cards[0].querySelector('.npc-goals-box').textContent).toContain('探明来者底细');
+    expect(cards[0].querySelector('.npc-status-grid').textContent).toContain('警惕: 60');
+
+    // Inactive NPCs collapsed by default
+    expect(cards[2].classList.contains('npc-card-active')).toBe(false);
+    expect(cards[2].classList.contains('npc-card-collapsed')).toBe(true);
+    expect(cards[2].querySelector('.npc-collapse-toggle').getAttribute('aria-expanded')).toBe('false');
+    expect(cards[2].querySelector('.npc-chevron').textContent).toBe('▸');
+    expect(cards[2].querySelector('.npc-disposition-tag').textContent).toBe('友善');
+    expect(cards[2].querySelector('.npc-location-compact').textContent).toBe('悦来客栈');
+    expect(cards[2].querySelector('.npc-stance-intent')).toBeNull();
+    expect(cards[2].querySelector('.npc-location-row')).toBeNull();
+
+    // Dynamic temp badge hidden while collapsed, shown once expanded
+    expect(cards[3].textContent).not.toContain('萍水相逢');
+    fireEvent.click(cards[3].querySelector('.npc-collapse-toggle'));
+    expect(cards[3].classList.contains('npc-card-collapsed')).toBe(false);
+    expect(cards[3].querySelector('.npc-collapse-toggle').getAttribute('aria-expanded')).toBe('true');
+    expect(cards[3].textContent).toContain('萍水相逢');
+    expect(cards[3].querySelector('.npc-stance-intent').textContent).toBe('盘算：旁听风声');
+
+    // Expand inactive NPC-1 and collapse active NPC-1 individually
+    fireEvent.click(cards[2].querySelector('.npc-collapse-toggle'));
+    expect(cards[2].classList.contains('npc-card-collapsed')).toBe(false);
+    expect(cards[2].querySelector('.npc-stance-intent').textContent).toBe('盘算：暗中照应江湖客');
+    expect(cards[2].querySelector('.npc-location-compact')).toBeNull();
+
+    fireEvent.click(cards[0].querySelector('.npc-collapse-toggle'));
+    expect(cards[0].classList.contains('npc-card-collapsed')).toBe(true);
+    expect(cards[0].querySelector('.npc-collapse-toggle').getAttribute('aria-expanded')).toBe('false');
+    expect(cards[0].querySelector('.npc-stance-intent')).toBeNull();
+    expect(cards[0].querySelector('.npc-location-compact').textContent).toBe('客栈二楼');
+  });
+
+  it('resets manual expand/collapse overrides when storyKey changes', () => {
+    const npcs = {
+      'npc-a': {
+        name: '风清扬',
+        disposition: 'friendly',
+        location: '思过崖',
+        stanceIntent: '指点剑意'
+      },
+      'npc-b': {
+        name: '余沧海',
+        disposition: 'hostile',
+        location: '青城山',
+        stanceIntent: '图谋辟邪剑谱'
+      }
+    };
+
+    const { container, rerender } = render(
+      <WorldSituationPanel npcs={npcs} activeNpcs={['npc-a']} storyKey="story-1" />
+    );
+
+    const getToggle = (idx) => container.querySelectorAll('.npc-collapse-toggle')[idx];
+    const getCard = (idx) => container.querySelectorAll('.npc-card')[idx];
+
+    // Manually collapse active npc-a and expand inactive npc-b
+    fireEvent.click(getToggle(0));
+    fireEvent.click(getToggle(1));
+    expect(getCard(0).classList.contains('npc-card-collapsed')).toBe(true);
+    expect(getCard(1).classList.contains('npc-card-collapsed')).toBe(false);
+
+    // Same storyKey keeps overrides
+    rerender(<WorldSituationPanel npcs={npcs} activeNpcs={['npc-a']} storyKey="story-1" />);
+    expect(getCard(0).classList.contains('npc-card-collapsed')).toBe(true);
+    expect(getCard(1).classList.contains('npc-card-collapsed')).toBe(false);
+
+    // Changing storyKey resets overrides back to default (active expanded, inactive collapsed)
+    rerender(<WorldSituationPanel npcs={npcs} activeNpcs={['npc-a']} storyKey="story-2" />);
+    expect(getCard(0).classList.contains('npc-card-collapsed')).toBe(false);
+    expect(getToggle(0).getAttribute('aria-expanded')).toBe('true');
+    expect(getCard(1).classList.contains('npc-card-collapsed')).toBe(true);
+    expect(getToggle(1).getAttribute('aria-expanded')).toBe('false');
+  });
+});

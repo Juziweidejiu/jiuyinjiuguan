@@ -1,21 +1,21 @@
 # CURRENT_SPRINT.md — 当前迭代接力棒（硬限 ≤ 100 行）
 
-> 当前状态：**PLAN-001 高动荡开放沙盒引擎已完成全部 4 Wave 开发、QA 缺陷闭环修复与红队复测 PASS，待按需部署线上与推送远端。**
+> 当前状态：**PLAN-002（桌面三栏典籍布局与侧栏信息减负）已完成全部 4 Wave 开发、独立红队 QA 验收（PASS）与模块登记，待按需部署线上并推送远端。**
 
-## 1. 本轮已完成
-- [x] 初始化 Full 档 Engineering Harness 基线文档与 `scripts/check-scope.mjs`。
-- [x] **Wave 1**：完成双端同构 `chaosEngine.js` 纯函数底座（2d6 三段式裁决 / 分池神谕 / 暗流时钟 / L0-L1 黑名单）与双端 `gameState.js` 扩展字段及 NPC 态度追踪。
-- [x] **Wave 2**：接入 `server/index.js`（`/api/game/init` & `/api/game/action`）与 `client/src/services/standaloneEngine.js`，修复旧版丢失 NPC 心思与 `newNpc.isDynamic` 缺陷。
-- [x] **Wave 3**：完成 `StatusPanel.jsx` 江湖暗流刻痕时钟与 NPC 态度展示、`App.jsx` 剧情流可折叠古风签文条与底部「稳妥/寻常/搏命」开关、`jiuyinTheme.css` 双主题适配。
-- [x] **Wave 4（红队复测 & 修复闭环）**：修复 `FIX-001 ~ FIX-004`，由全新 `role-qa` 复测确认 **PASS**，并同步登记 `CODE_REGISTRY.md` 与 `TODO.md`。
+## 1. 本轮已完成（PLAN-002）
+- [x] **角色 00 设计与用户拍板**：完成 [PLAN-002-three-column-layout.md](../plans/PLAN-002-three-column-layout.md) 并拍板全部 5 项设计决策。
+- [x] **Wave 1（1A）**：新建 `WorldSituationPanel.jsx` + `WorldSituationPanel.test.jsx`（江湖暗流 + 可选生图条 + 在场置顶默认展开/离场单行折叠江湖名录）。
+- [x] **Wave 2（2A / 2B）**：改造 `StatusPanel.jsx` 支持 `layoutMode` 分段、极境同行角标 + 悬停 `title`、行迹紧凑化；在 `App.jsx` 与 `index.css` 装配 `>= 1280px` 三栏断点与 `< 1280px` / `<= 768px` 降级隔离。
+- [x] **Wave 3（3A）**：在 `jiuyinTheme.css` 适配古卷苍黄 / 玄檀泥金双主题右栏、防套娃嵌套重置、折叠交互与 `1280px+` `820px` 中栏阅读宽。
+- [x] **Wave 4（独立红队验收 & 登记）**：全新 `role-qa` 审计确认 **PASS**，同步登记 [CODE_REGISTRY.md](./CODE_REGISTRY.md) 与 [TODO.md](../../TODO.md)。
 
 ## 2. 最新全量门禁基线（2026-12-05）
 - `$env:NODE_ENV='test'; node --test server/test/*.test.js`：**55/55 passed**
 - `npm run lint --prefix client`：**0 errors**（4 pre-existing warnings）
-- `npx --prefix client vitest run src/components/StatusPanel.test.jsx src/services/standaloneEngine.test.js`：**2 files, 22 passed**
+- `npx --prefix client vitest run src/components/StatusPanel.test.jsx src/components/WorldSituationPanel.test.jsx src/services/standaloneEngine.test.js`：**3 files, 28 passed**
 - `npm run build --prefix client`：**passed**
-- `node scripts/check-scope.mjs --strict`：待终检确认通过
+- `node scripts/check-scope.mjs --strict`：**OK: 范围核对通过**
 
 ## 3. 交接备注
-- 若需上线体验：可本地构建/上传变动文件至美西服务器重建 Docker 容器，并推送至 `origin/master`。
-- 建议本轮收尾后执行 `/compact` 释放长对话上下文窗口。
+- `client/src/App.illustration.test.jsx` 在 Node `v26.13.1` 无 `--localstorage-file` 时因历史 `localStorage.clear()` 调用失败（与本轮改动无关）。
+- 如需线上体验：可上传前端构建/变动文件至美西服务器重建 Docker 容器，并推送至 `origin/master`。

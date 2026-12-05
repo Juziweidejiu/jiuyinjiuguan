@@ -33,7 +33,8 @@
 | 文件路径 | 职责说明 | 关键导出 |
 | :--- | :--- | :--- |
 | `client/src/App.jsx` | 主舞台、导航栏快捷字号/字体/主题切换、剧情消息流与 `renderNarrativeContent` | `App`、`READING_FONT_MODES` |
-| `client/src/components/StatusPanel.jsx` | 主角属性条（含动态上限）、心念目标、在场与登场 NPC 卡片、日志抽屉 | `StatusPanel` |
+| `client/src/components/StatusPanel.jsx` | 主角行迹与根骨修为展示（含 `layoutMode` 分段、`attr-cap-badge` 极境角标与组合 `WorldSituationPanel`） | `StatusPanel` |
+| `client/src/components/WorldSituationPanel.jsx` | 江湖暗流、世界时钟、生图进度条与可折叠江湖名录（在场置顶展开、离场折叠单行） | `WorldSituationPanel` |
 | `client/src/components/SettingsModal.jsx` | API / 追踪器 / ComfyUI / 外观排版实时预览弹窗 | `SettingsModal` |
 | `client/src/components/StoryCreator.jsx` | 剧本工坊可视化编辑器 | `StoryCreator` |
 | `client/src/styles/jiuyinTheme.css` | 藏经阁·古卷苍黄 / 玄檀泥金双主题变量与阅读字体样式覆盖 | `--jy-*`、`--font-*-cn` |

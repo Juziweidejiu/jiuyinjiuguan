@@ -1,10 +1,14 @@
 /* @vitest-environment jsdom */
 
 import React from 'react';
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
 import { StatusPanel } from './StatusPanel';
 import { reconcileGameStateWithStory, sanitizeTrackerState } from '../utils/gameState';
+
+afterEach(() => {
+  cleanup();
+});
 
 describe('StatusPanel & NPC Inner OS', () => {
   it('renders protagonist inner OS, goals, and world state', () => {
@@ -82,7 +86,7 @@ describe('StatusPanel & NPC Inner OS', () => {
       { key: 'hp', name: '气血', default: 100, min: 0, max: 100, hardMax: 5000, growthSource: '境界 / 内功' },
       { key: 'neili', name: '内力修为', default: 10, min: 0, max: 300, hardMax: 5000, growthSource: '境界 / 内功' }
     ];
-    render(
+    const { container } = render(
       <StatusPanel
         playerAttributes={{ hp: 180, neili: 25 }}
         playerAttributeMax={{ hp: 250, neili: 300 }}
@@ -93,8 +97,13 @@ describe('StatusPanel & NPC Inner OS', () => {
 
     expect(screen.getByText('180 / 250')).toBeDefined();
     expect(screen.getByText('25 / 300')).toBeDefined();
-    expect(screen.getAllByText(/极境 5000/).length).toBe(2);
-    expect(screen.getAllByText(/随境界 \/ 内功提升上限/).length).toBe(2);
+    const badges = Array.from(container.querySelectorAll('.attr-cap-badge'));
+    expect(badges.length).toBe(2);
+    badges.forEach((badge) => {
+      expect(badge.textContent).toContain('极境 5000');
+    });
+    expect(screen.getAllByTitle(/随境界 \/ 内功提升上限/).length).toBe(2);
+    expect(container.querySelector('.attr-cap-hint')).toBeNull();
   });
 
   it('reconcileGameStateWithStory backfills legacy saves with turbulence defaults and validates clocks/hooks', () => {
@@ -259,18 +268,29 @@ describe('StatusPanel & NPC Inner OS', () => {
     expect(tags.length).toBe(4);
     expect(tags[0].getAttribute('data-disposition')).toBe('friendly');
     expect(tags[0].textContent).toBe('友善');
-    expect(tags[1].getAttribute('data-disposition')).toBe('neutral');
-    expect(tags[1].textContent).toBe('中立');
-    expect(tags[2].getAttribute('data-disposition')).toBe('wary');
-    expect(tags[2].textContent).toBe('警惕');
-    expect(tags[3].getAttribute('data-disposition')).toBe('hostile');
-    expect(tags[3].textContent).toBe('敌意');
+    expect(tags[1].getAttribute('data-disposition')).toBe('hostile');
+    expect(tags[1].textContent).toBe('敌意');
+    expect(tags[2].getAttribute('data-disposition')).toBe('neutral');
+    expect(tags[2].textContent).toBe('中立');
+    expect(tags[3].getAttribute('data-disposition')).toBe('wary');
+    expect(tags[3].textContent).toBe('警惕');
 
-    const intents = container.querySelectorAll('.npc-stance-intent');
-    expect(intents.length).toBe(3);
-    expect(intents[0].textContent).toBe('盘算：暗中相助渡江');
-    expect(intents[1].textContent).toBe('盘算：试探来历');
-    expect(intents[2].textContent).toBe('盘算：伺机灭口');
+    const initialIntents = container.querySelectorAll('.npc-stance-intent');
+    expect(initialIntents.length).toBe(2);
+    expect(initialIntents[0].textContent).toBe('盘算：暗中相助渡江');
+    expect(initialIntents[1].textContent).toBe('盘算：伺机灭口');
+
+    const npc3Card = Array.from(container.querySelectorAll('.npc-card'))
+      .find((card) => card.textContent.includes('黑衣捕快'));
+    expect(npc3Card).toBeDefined();
+    const toggleBtn = npc3Card.querySelector('.npc-collapse-toggle');
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggleBtn);
+
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
+    const expandedIntents = container.querySelectorAll('.npc-stance-intent');
+    expect(expandedIntents.length).toBe(3);
+    expect(expandedIntents[2].textContent).toBe('盘算：试探来历');
   });
 
   it('preserves prefixless isDynamic NPC through reconcileGameStateWithStory and renders dynamic badge', () => {
@@ -305,5 +325,44 @@ describe('StatusPanel & NPC Inner OS', () => {
     const badges = Array.from(container.querySelectorAll('.npc-badge')).map(el => el.textContent.trim());
     expect(badges).toContain('🟢 在场');
     expect(badges).toContain('萍水相逢');
+  });
+
+  it('supports layoutMode="character" and layoutMode="world" without duplicate sections', () => {
+    const { container, rerender } = render(
+      <StatusPanel
+        layoutMode="character"
+        currentTime="第2天 午时"
+        globalAttributes={[{ key: 'hp', name: '气血', default: 100, min: 0, max: 100 }]}
+        npcs={{ 'npc-1': { name: '林掌柜' } }}
+        activeNpcs={['npc-1']}
+      />
+    );
+
+    expect(screen.getByText('行迹与志向')).toBeDefined();
+    expect(screen.getByText('根骨与修为')).toBeDefined();
+    expect(screen.queryByText('江湖暗流')).toBeNull();
+    expect(screen.queryByText('江湖名录')).toBeNull();
+    expect(container.querySelector('.jy-dossier-section')).not.toBeNull();
+    expect(container.querySelector('.jy-attrs-section')).not.toBeNull();
+    expect(container.querySelector('.world-situation-panel')).toBeNull();
+
+    rerender(
+      <StatusPanel
+        layoutMode="world"
+        currentTime="第2天 午时"
+        globalAttributes={[{ key: 'hp', name: '气血', default: 100, min: 0, max: 100 }]}
+        npcs={{ 'npc-1': { name: '林掌柜' } }}
+        activeNpcs={['npc-1']}
+        storyKey="story-2"
+        drawingStatus={{ stage: 'sampling', seconds: 5 }}
+      />
+    );
+
+    expect(screen.queryByText('行迹与志向')).toBeNull();
+    expect(screen.queryByText('根骨与修为')).toBeNull();
+    expect(screen.getByText('江湖暗流')).toBeDefined();
+    expect(screen.getByText('江湖名录')).toBeDefined();
+    expect(container.querySelector('.world-situation-panel')).not.toBeNull();
+    expect(container.querySelector('.jy-drawing-pill')).not.toBeNull();
   });
 });

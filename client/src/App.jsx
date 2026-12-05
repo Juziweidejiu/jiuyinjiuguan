@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import SettingsModal from './components/SettingsModal';
 import StatusPanel from './components/StatusPanel';
+import WorldSituationPanel from './components/WorldSituationPanel';
 import StoryCreator from './components/StoryCreator';
 import { getStoredLLMConfig, saveLLMConfig, fetchAndSyncConfig, getStoredUiTheme, applyUiTheme } from './utils/storage';
 import { reconcileGameStateWithStory, sanitizeTrackerState } from './utils/gameState';
@@ -114,7 +115,34 @@ function App() {
   const [isStoryModalOpen, setIsStoryModalOpen] = useState(false);
   const [isLoadModalOpen, setIsLoadModalOpen] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [isThreeColumnDesktop, setIsThreeColumnDesktop] = useState(() => (
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 1280px)').matches
+      : false
+  ));
   const [savedSavesVersion, setSavedSavesVersion] = useState(0);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const mediaQuery = window.matchMedia('(min-width: 1280px)');
+    const handleChange = (e) => {
+      const matches = typeof e?.matches === 'boolean' ? e.matches : mediaQuery.matches;
+      setIsThreeColumnDesktop(matches);
+      if (matches) {
+        setIsMobileSidebarOpen(false);
+      }
+    };
+    handleChange(mediaQuery);
+    if (typeof mediaQuery.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', handleChange);
+      return () => mediaQuery.removeEventListener('change', handleChange);
+    }
+    if (typeof mediaQuery.addListener === 'function') {
+      mediaQuery.addListener(handleChange);
+      return () => mediaQuery.removeListener(handleChange);
+    }
+    return undefined;
+  }, []);
 
   // Configuration state
   const [llmConfig, setLlmConfig] = useState({ apiKey: '', baseUrl: '', modelName: '' });
@@ -976,6 +1004,11 @@ function App() {
     );
   }
 
+  const storyKey = gameState?.storyId || '';
+  const drawingStatus = drawingImageIndex !== null
+    ? { stage: drawingStage || 'sampling', seconds: drawingSeconds }
+    : null;
+
   return (
     <div
       className="app-layout"
@@ -1140,7 +1173,7 @@ function App() {
         )}
 
         {/* Sidebar */}
-        <aside className={`sidebar-wrapper ${isMobileSidebarOpen ? 'sidebar-mobile-open' : ''}`}>
+        <aside className={`sidebar-wrapper sidebar-left ${isMobileSidebarOpen ? 'sidebar-mobile-open' : ''}`}>
           <div className="sidebar-mobile-header">
             <span className="sidebar-mobile-title">📊 角色与世界状态</span>
             <button
@@ -1166,6 +1199,9 @@ function App() {
             activeNpcs={gameState?.activeNpcs}
             chaosLevel={gameState?.chaosLevel ?? 20}
             worldClocks={gameState?.worldClocks || []}
+            layoutMode={isThreeColumnDesktop ? 'character' : 'full'}
+            storyKey={storyKey}
+            drawingStatus={drawingStatus}
           />
         </aside>
 
@@ -1430,6 +1466,19 @@ function App() {
             </form>
           </div>
         </main>
+
+        {isThreeColumnDesktop && (
+          <aside className="sidebar-wrapper sidebar-right" aria-label="江湖局势">
+            <WorldSituationPanel
+              npcs={gameState?.npcs || {}}
+              activeNpcs={gameState?.activeNpcs}
+              chaosLevel={gameState?.chaosLevel ?? 20}
+              worldClocks={gameState?.worldClocks || []}
+              storyKey={storyKey}
+              drawingStatus={drawingStatus}
+            />
+          </aside>
+        )}
       </div>
 
       {/* Mobile Bottom Navigation Bar */}

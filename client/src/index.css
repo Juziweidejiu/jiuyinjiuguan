@@ -466,6 +466,31 @@ body {
   transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+.sidebar-wrapper.sidebar-right {
+  border-right: none;
+  border-left: 1px solid var(--bg-panel-border);
+}
+
+.world-situation-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.jy-drawing-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.7rem;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(14, 165, 233, 0.1);
+  color: #bae6fd;
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
 .console-wrapper {
   flex: 1;
   display: flex;
@@ -509,10 +534,23 @@ body {
   color: var(--text-muted);
 }
 
+.attr-value-group {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+}
+
 .attr-value {
   color: var(--hud-blue);
   font-family: var(--font-mono);
   font-weight: 600;
+}
+
+.attr-cap-badge {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  opacity: 0.85;
 }
 
 .attr-bar-container {
@@ -551,12 +589,45 @@ body {
   border-color: var(--hud-blue);
 }
 
+.npc-collapse-toggle {
+  width: 100%;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: block;
+}
+
 .npc-title-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
   margin-bottom: 0.35rem;
+}
+
+.npc-card-collapsed .npc-title-row {
+  margin-bottom: 0;
+}
+
+.npc-chevron {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  line-height: 1;
+  margin-left: 0.15rem;
+}
+
+.npc-location-compact {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .npc-name {
@@ -2568,6 +2639,21 @@ body {
    Responsive & Mobile Design Layouts (@media breakpoints)
    ========================================================================== */
 
+/* --- Wide Desktop Three-Column Layout (>= 1280px) --- */
+@media (min-width: 1280px) {
+  .sidebar-wrapper.sidebar-left {
+    width: clamp(276px, 20vw, 320px);
+    min-width: 276px;
+    max-width: 320px;
+  }
+
+  .sidebar-wrapper.sidebar-right {
+    width: clamp(292px, 21vw, 344px);
+    min-width: 292px;
+    max-width: 344px;
+  }
+}
+
 /* --- Tablet / Medium Screens (<= 1024px) --- */
 @media (max-width: 1024px) {
   .sidebar-wrapper {
@@ -2763,6 +2849,10 @@ body {
 
   .sidebar-wrapper.sidebar-mobile-open {
     transform: translateX(0);
+  }
+
+  .sidebar-wrapper.sidebar-right {
+    display: none;
   }
 
   /* Main Console & Chat History */

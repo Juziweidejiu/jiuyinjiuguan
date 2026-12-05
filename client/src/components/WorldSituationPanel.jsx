@@ -1,0 +1,277 @@
+import React, { useEffect, useState } from 'react';
+
+const CHAOS_LEVELS = [
+  { min: 70, key: 'storm', label: '风雨欲来' },
+  { min: 45, key: 'stirring', label: '暗潮涌动' },
+  { min: -Infinity, key: 'calm', label: '风平浪静' }
+];
+
+const CLOCK_CATEGORY_LABELS = {
+  threat: '威胁',
+  faction: '势力',
+  injury: '伤势',
+  opportunity: '机缘'
+};
+
+const DISPOSITION_LABELS = {
+  friendly: '友善',
+  neutral: '中立',
+  wary: '警惕',
+  hostile: '敌意'
+};
+
+const RESOLVED_CLOCK_STATUSES = new Set([
+  'completed',
+  'resolved',
+  'dismissed',
+  'expired',
+  'cancelled'
+]);
+
+const getChaosMeta = (chaosLevel) => (
+  CHAOS_LEVELS.find((item) => chaosLevel >= item.min) || CHAOS_LEVELS[2]
+);
+
+const selectVisibleClocks = (worldClocks) => {
+  if (!Array.isArray(worldClocks)) return [];
+  const unresolved = worldClocks.filter(
+    (clock) => clock && typeof clock === 'object' && !RESOLVED_CLOCK_STATUSES.has(clock.status)
+  );
+  const active = unresolved.filter((clock) => clock.status === 'active');
+  const others = unresolved.filter((clock) => clock.status !== 'active');
+  return [...active, ...others].slice(0, 3);
+};
+
+export function WorldSituationPanel({
+  npcs = {},
+  activeNpcs = [],
+  chaosLevel = 20,
+  worldClocks = [],
+  storyKey = '',
+  drawingStatus = null
+}) {
+  const [overrideExpandedMap, setOverrideExpandedMap] = useState({});
+
+  useEffect(() => {
+    setOverrideExpandedMap({});
+  }, [storyKey]);
+
+  const activeNpcList = Array.isArray(activeNpcs) ? activeNpcs : [];
+  const safeChaos = (typeof chaosLevel === 'number' && Number.isFinite(chaosLevel)) ? chaosLevel : 20;
+  const chaosMeta = getChaosMeta(safeChaos);
+  const visibleClocks = selectVisibleClocks(worldClocks);
+  const isCompactCalm = visibleClocks.length === 0 && safeChaos < 45;
+
+  const safeNpcs = npcs && typeof npcs === 'object' ? npcs : {};
+  const activeEntries = [];
+  const inactiveEntries = [];
+  for (const entry of Object.entries(safeNpcs)) {
+    if (activeNpcList.includes(entry[0])) {
+      activeEntries.push(entry);
+    } else {
+      inactiveEntries.push(entry);
+    }
+  }
+  const sortedNpcs = [...activeEntries, ...inactiveEntries];
+
+  const hasDrawingStatus = Boolean(
+    drawingStatus && typeof drawingStatus === 'object' && !Array.isArray(drawingStatus)
+  );
+  const drawingStageText = hasDrawingStatus
+    ? (drawingStatus.stage === 'synthesizing' ? '正在构想本幕画境…' : '正在绘制本幕画境…')
+    : '';
+  const drawingSeconds = hasDrawingStatus && Number.isFinite(Number(drawingStatus.seconds))
+    ? Math.round(Number(drawingStatus.seconds))
+    : 0;
+
+  const toggleNpcExpanded = (npcId, currentlyExpanded) => {
+    setOverrideExpandedMap((prev) => ({
+      ...prev,
+      [npcId]: !currentlyExpanded
+    }));
+  };
+
+  return (
+    <div className="world-situation-panel">
+      {hasDrawingStatus && (
+        <div className="jy-drawing-pill" role="status" aria-live="polite">
+          <span>{drawingStageText}</span>
+          <span>{`${drawingSeconds}s`}</span>
+        </div>
+      )}
+
+      {/* World Turbulence & Clocks Section */}
+      <div className={`status-section jy-chaos-panel${isCompactCalm ? ' jy-chaos-compact' : ''}`}>
+        <div className="jy-chaos-header">
+          <span className="jy-chaos-title">江湖暗流</span>
+          <span className="jy-chaos-badge" data-level={chaosMeta.key}>
+            {chaosMeta.label} · 动荡度 {safeChaos}
+          </span>
+        </div>
+        {visibleClocks.length > 0 && (
+          <div className="jy-clock-list">
+            {visibleClocks.map((clock, idx) => {
+              const rawSegments = Number(clock.segments);
+              const segments = (Number.isFinite(rawSegments) && rawSegments > 0)
+                ? Math.round(rawSegments)
+                : 4;
+              const rawProgress = Number(clock.progress);
+              const progress = Number.isFinite(rawProgress)
+                ? Math.max(0, Math.min(segments, Math.round(rawProgress)))
+                : 0;
+              const catLabel = CLOCK_CATEGORY_LABELS[clock.category] || clock.category;
+              const title = clock.title || clock.name || clock.label || clock.id || '未名暗流';
+
+              return (
+                <div key={clock.id || `${title}-${idx}`} className="jy-clock-item">
+                  <div className="jy-clock-header">
+                    <span className="jy-clock-title">{title}</span>
+                    {catLabel && <span className="jy-clock-cat">{catLabel}</span>}
+                  </div>
+                  <div className="jy-clock-dots">
+                    {Array.from({ length: segments }, (_, i) => (
+                      <span
+                        key={i}
+                        className={i < progress ? 'jy-clock-dot filled' : 'jy-clock-dot'}
+                        aria-hidden="true"
+                      />
+                    ))}
+                    <span className="jy-clock-count">{progress}/{segments}</span>
+                  </div>
+                  {clock.consequence && (
+                    <div className="jy-clock-consequence">{clock.consequence}</div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* NPCs Section */}
+      <div className="status-section">
+        <div className="jy-section-heading">
+          <span className="jy-heading-bar jy-heading-bar-gold" aria-hidden="true" />
+          <h3 className="jy-heading-text">江湖名录</h3>
+        </div>
+        <div className="npc-list">
+          {sortedNpcs.length === 0 ? (
+            <p className="hud-label" style={{ fontStyle: 'italic' }}>此地尚无留名之人</p>
+          ) : (
+            sortedNpcs.map(([npcId, npc]) => {
+              const safeNpc = npc && typeof npc === 'object' ? npc : {};
+              const isTemp = Boolean(safeNpc.isDynamic)
+                || npcId.startsWith('npc-temp')
+                || npcId.startsWith('temp_');
+              const isActive = activeNpcList.includes(npcId);
+              const isExpanded = overrideExpandedMap[npcId] ?? isActive;
+              const dispositionLabel = safeNpc.disposition
+                ? DISPOSITION_LABELS[safeNpc.disposition]
+                : '';
+
+              return (
+                <div
+                  key={npcId}
+                  className={`npc-card${isActive ? ' npc-card-active' : ''}${!isExpanded ? ' npc-card-collapsed' : ''}`}
+                >
+                  <button
+                    type="button"
+                    className="npc-collapse-toggle"
+                    aria-expanded={isExpanded}
+                    onClick={() => toggleNpcExpanded(npcId, isExpanded)}
+                  >
+                    <span className="npc-title-row">
+                      <span className="npc-name">{safeNpc.name || npcId}</span>
+                      <span style={{ display: 'flex', gap: '0.35rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                        {dispositionLabel && (
+                          <span className="npc-disposition-tag" data-disposition={safeNpc.disposition}>
+                            {dispositionLabel}
+                          </span>
+                        )}
+                        {isActive && (
+                          <span className="npc-badge npc-badge-active">
+                            🟢 在场
+                          </span>
+                        )}
+                        {isExpanded && isTemp && (
+                          <span className="npc-badge">萍水相逢</span>
+                        )}
+                        {!isExpanded && safeNpc.location && (
+                          <span className="npc-location-compact">{safeNpc.location}</span>
+                        )}
+                        <span className="npc-chevron" aria-hidden="true">
+                          {isExpanded ? '▾' : '▸'}
+                        </span>
+                      </span>
+                    </span>
+                  </button>
+
+                  {isExpanded && (
+                    <>
+                      {/* Stance Intent */}
+                      {safeNpc.stanceIntent && (
+                        <div className="npc-stance-intent">盘算：{safeNpc.stanceIntent}</div>
+                      )}
+
+                      {/* Location tracking */}
+                      {safeNpc.location && (
+                        <div className="npc-meta-row npc-location-row">
+                          <span className="npc-meta-label">所在:</span>
+                          <span className="npc-location-val">{safeNpc.location}</span>
+                        </div>
+                      )}
+
+                      {/* Character description */}
+                      {safeNpc.description && (
+                        <p className="npc-desc">{safeNpc.description}</p>
+                      )}
+
+                      {/* Inner Thought OS */}
+                      {safeNpc.innerThought && (
+                        <div className="npc-os-box">
+                          <span className="npc-os-label">心念:</span>
+                          <span className="npc-os-text">“{safeNpc.innerThought}”</span>
+                        </div>
+                      )}
+
+                      {/* Short & Long Term Goals */}
+                      {(safeNpc.shortTermGoal || safeNpc.longTermGoal) && (
+                        <div className="npc-goals-box">
+                          {safeNpc.shortTermGoal && (
+                            <div className="npc-goal-item">
+                              <span className="npc-goal-tag npc-goal-short">近谋:</span>
+                              <span className="npc-goal-text">{safeNpc.shortTermGoal}</span>
+                            </div>
+                          )}
+                          {safeNpc.longTermGoal && (
+                            <div className="npc-goal-item">
+                              <span className="npc-goal-tag npc-goal-long">远志:</span>
+                              <span className="npc-goal-text">{safeNpc.longTermGoal}</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Status and Relationship Tags */}
+                      {safeNpc.status && Object.keys(safeNpc.status).length > 0 && (
+                        <div className="npc-status-grid">
+                          {Object.entries(safeNpc.status).map(([k, v]) => (
+                            <span key={k} className="npc-status-tag">
+                              {k}: {typeof v === 'boolean' ? (v ? '是' : '否') : String(v)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default WorldSituationPanel;
