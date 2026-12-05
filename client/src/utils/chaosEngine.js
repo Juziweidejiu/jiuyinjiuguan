@@ -28,10 +28,14 @@ const ACTION_RULES = [
 const ROUTINE_PATTERN = /闲聊|闲谈|寒暄|赶路|歇脚|喝茶|饮茶|喝水|吃干粮|整理行囊|收拾包袱|休息|睡觉|打盹|散步|看风景/;
 
 const JIUYIN_ORACLE_POOL = [
-  { id: 'oracle_caobang_check', category: 'third_party', title: '漕帮暗桩盘查', clockTitle: '芦洲漕帮水路盘查', clockCategory: 'faction', consequence: '芦洲漕帮水手借盘查私货拦路索要过路茶钱，拒交便强行扣人', prompt: '正值风紧之际，芦洲漕帮的两名巡路汉子提着铁尺靠拢盘问来历与行囊底细，顺势索要过路茶钱，应对失据便会强行扣货生事。' },
-  { id: 'oracle_broker_betrayal', category: 'betrayal', title: '市井牙人临时变卦', clockTitle: '市井口风走漏生变', clockCategory: 'faction', consequence: '中间人临时抬价毁约，甚至暗中将你的落脚处卖给对头', prompt: '原定说好的行情或门路骤生变故，牵线人见利起意临时翻脸加码，非得多出碎银或另立凭据才肯松口。' },
-  { id: 'oracle_delayed_grudge', category: 'delayed_hook', title: '暗记落眼·因果埋伏', spawnsHook: true, hookLabel: '茶肆暗记寻仇', hookPrompt: '先前与你擦肩或吃过亏的江湖帮闲暗中记下了你的衣着招数，如今纠集两名好手循着市井口风堵上门来算总账！', prompt: '角落里有人不动声色地记下了你的面貌与腰间兵刃，旋即转身消失在巷口人流中——此番梁子虽未当场爆发，日后多半要回头寻仇。' },
-  { id: 'oracle_rain_and_miasma', category: 'environment', title: '骤雨毒瘴与旧垒异动', clockTitle: '近三十年旧垒机括惊醒', clockCategory: 'threat', consequence: '天时湿寒引动内息滞涩，或近三十年废矿旧垒的发条木甲卫被震动惊醒封路', prompt: '天色骤阴，湿冷山风夹着微弱瘴气扑面而来，弓弦受潮发沉；若身处荒矿旧垒附近，壁间前朝遗留的发条木甲卫似被动静惊动，发出喀嚓机括声。' }
+  { id: 'oracle_cover_treasure', category: 'environment', title: '封皮藏宝', clockTitle: '荒窑藏宝草图', clockCategory: 'opportunity', consequence: '循旧话本封皮夹层抖落的草图寻去，可得荒窑陈酿竹叶青与前辈留银', prompt: '你在灯下翻检或修补旧话本时，脆裂的牛皮纸封皮夹层竟悄然抖落半张泛黄藏宝草图，墨迹标着城外荒窑一处暗窖，悄然引出一条寻宝岔路。' },
+  { id: 'oracle_beggar_repay', category: 'third_party', title: '酒仙还债', clockTitle: '丐帮前辈还情', clockCategory: 'opportunity', consequence: '丐帮净衣派前辈依约上门，还清旧酒钱并画下一招听风辨位行功图', prompt: '一名邋遢爱酒的老乞丐拍着腰间葫芦大笑走来，言称昨日在赌坊赢了彩头特来还清旧日酒账，顺手拍开酒封，豪爽传你一招听风辨位的实用口诀。' },
+  { id: 'oracle_delayed_grudge', category: 'delayed_hook', title: '名帖邀约·三日之期', spawnsHook: true, hookLabel: '高檐三招之约', hookPrompt: '先前对你的身手另眼相看的那位好手依约递来红漆名帖，邀你今夜在城东高檐拆三招见高下——赢则饮美酒换残页，败亦哈哈一笑结为知交！', prompt: '席间一位性情豪爽的江湖客看穿你步法不凡却不拆穿，只笑眯眯留下一张红漆约战名帖，约好数日后在屋檐试你三招。' },
+  { id: 'oracle_rooftop_zither', category: 'environment', title: '瓦上听琴', clockTitle: '君子堂琴音助悟', clockCategory: 'opportunity', consequence: '顺着屋脊飘来的《广陵散》节拍调息半个时辰，内息暗涌自畅、心得有所进益', prompt: '夜风送来隔壁院中君子堂高手的抚琴之声，琴韵铮然起落，竟暗合吐纳行气的节奏，令你心神一澄。' },
+  { id: 'oracle_shaolin_biscuit', category: 'third_party', title: '以武换饼', clockTitle: '市井奇人暗助', clockCategory: 'opportunity', consequence: '曾任少林伙房烧火僧的烧饼老汉拍开你肩井滞气，伤势减轻而气血舒泰', prompt: '路边推车卖烧饼的老汉顺手帮你稳住歪斜的货车，掌锋托起百斤重物却连车架灰尘都未震落，暗露深厚少林拳意，临走还笑呵呵拍了拍你肩头。' },
+  { id: 'oracle_emei_mistake', category: 'betrayal', title: '错认宗师乌龙', clockTitle: '名门错认乌龙', clockCategory: 'faction', consequence: '峨眉小师妹把正在扫地看铺的你错认成隐世宗师，毕恭毕敬留下金创药与蜜饯传开江湖乌龙名声', prompt: '两名路过的峨眉女弟子见你扫地看铺气定神闲，竟将你错认成隐居市井的前辈宗师，行完大礼硬塞下名门金创药与蜜饯果盒，反倒逼得你哭笑不得地圆住场面。' },
+  { id: 'oracle_ghost_market_find', category: 'environment', title: '鬼市捡漏', clockTitle: '玄铁残料待锻', clockCategory: 'opportunity', consequence: '夜集三钱买下的旧铁镇纸经擦拭竟是上好玄铁边角料，交少林还俗铁匠范铁山融剑可升兵刃品阶', prompt: '夜半鬼市灯火昏黄，你花三钱碎银从杂货摊捡来一块沉手生锈的旧铁镇纸，拂去浮灰后竟隐现冷冽星纹，原是难得的上好玄铁残料。' },
+  { id: 'oracle_know_it_all_scroll', category: 'delayed_hook', title: '知音赠卷之约', spawnsHook: true, hookLabel: '游方学究送来译注', hookPrompt: '前日与你论武投机的白须老学究果真依约带着手札上门，里面注满各派掌故与《九阴》梵文译音对照，足以令你武学心得大进！', prompt: '一位游方白须老学究和你谈起旧书掌故极为投契，笑着许诺下趟路过便把珍藏的梵文译注抄本送来相赠。' }
 ];
 
 const GENERIC_ORACLE_POOL = [
@@ -118,7 +122,7 @@ export function resolveFateRoll({ playerInput, gameState, story, stance = 'norma
   const total = d1 + d2 + modifier;
   const recklessPressure = (classification.actionClass === 'conflict' || classification.actionClass === 'social')
     && Number(attrs.neili ?? 0) <= 15 && Number(attrs.reputation ?? 0) <= 10
-    && (normalizedStance === 'reckless' || /硬闯|挑战|宗师|门主|掌门|刺杀|强夺|单挑|六扇门|围攻/.test(String(playerInput || '')));
+    && (normalizedStance === 'reckless' || /硬闯|挑战|宗师|门主|掌门|刺杀|强夺|单挑|锦衣卫|围攻/.test(String(playerInput || '')));
 
   const tier = total >= 10 ? 'great_success' : total <= 6 ? 'failure' : 'partial_success';
   const meta = FATE_TIER_META[tier];

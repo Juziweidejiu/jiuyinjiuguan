@@ -18,7 +18,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CHAOS_ENGINE_PATH = path.join(__dirname, '../utils/chaosEngine.js');
 
-const L0_L1_BLACKLIST_RE = /灵气|灵力|灵脉|灵石|筑基|炼气|金丹|元婴|化神|渡劫|飞升|法宝|飞剑|雷劫|洞天福地|灵根|叮|宿主|系统面板|任务已发放|奖励已到账|恭喜宿主|签到|抽卡|氪金|属性点|经验值|魂穿|金币|银币|元宝|钻石|点券|魔力|法力值|血瓶|哥布林|史莱姆|超古代|远古文明|失落科技|先祖遗迹|青铜守卫|古代傀儡|瞳孔骤缩|倒吸一口凉气|桀桀|血雾弥漫|脑浆迸裂|嘴角勾起一抹弧度|恐怖如斯|气息暴涨|节节攀升/;
+const L0_L1_BLACKLIST_RE = /灵气|灵力|灵脉|灵石|筑基|炼气|金丹|元婴|化神|渡劫|飞升|法宝|飞剑|雷劫|洞天福地|灵根|叮|宿主|系统面板|任务已发放|奖励已到账|恭喜宿主|签到|抽卡|氪金|属性点|经验值|魂穿|金币|银币|元宝|钻石|点券|魔力|法力值|血瓶|哥布林|史莱姆|超古代|远古文明|失落科技|先祖遗迹|青铜守卫|古代傀儡|瞳孔骤缩|倒吸一口凉气|桀桀|血雾弥漫|脑浆迸裂|嘴角勾起一抹弧度|恐怖如斯|气息暴涨|节节攀升|传世|走火入魔|石桥镇|六合行会|天工匠门|芦洲|漕帮|发条木甲|山魈|胶妖|箱魅/;
 
 const makeSeqRng = (values) => {
   let idx = 0;
@@ -61,7 +61,7 @@ test('导出常量契约完整', () => {
 
 test('classifyAction 正确区分日常豁免与五大高张力类别', () => {
   const gs = baseJiuyinState();
-  for (const input of ['沿官道赶路去石桥镇', '在茶摊喝茶休息', '整理行囊歇脚', '与店小二闲谈几句', '']) {
+  for (const input of ['沿官道赶路去苏州城郊', '在茶摊喝茶休息', '整理行囊歇脚', '与店小二闲谈几句', '']) {
     const res = classifyAction(input, gs);
     assert.equal(res.actionClass, 'routine');
     assert.equal(res.requiresRoll, false);
@@ -70,7 +70,7 @@ test('classifyAction 正确区分日常豁免与五大高张力类别', () => {
   assert.equal(classifyAction('夜探青云堡并翻墙潜入', gs).actionClass, 'stealth');
   assert.equal(classifyAction('盘问掌柜打听失踪镖车下落', gs).actionClass, 'social');
   assert.equal(classifyAction('运功调息并研读残页', gs).actionClass, 'craft');
-  assert.equal(classifyAction('下矿探查塌方旧垒机关', gs).actionClass, 'explore');
+  assert.equal(classifyAction('下矿探查荒窑密室机关', gs).actionClass, 'explore');
 
   const hostileState = baseJiuyinState({
     activeNpcs: ['npc_guard'],
@@ -132,7 +132,7 @@ test('evaluateChaosOracle 滞后因果优先兑现、冷却控制与剧本池隔
     turnCount: 4,
     chaosLevel: 40,
     pendingHooks: [
-      { id: 'h1', label: '漕帮寻仇', triggerAtTurn: 5, source: 'oracle_delayed_grudge', prompt: '漕帮暗桩带人堵住巷口' },
+      { id: 'h1', label: '高檐三招之约', triggerAtTurn: 5, source: 'oracle_delayed_grudge', prompt: '红漆名帖邀你今夜在城东高檐拆三招见高下' },
       { id: 'h2', label: '远期伏笔', triggerAtTurn: 9, source: 'test', prompt: '后患未发' }
     ]
   });
@@ -145,7 +145,7 @@ test('evaluateChaosOracle 滞后因果优先兑现、冷却控制与剧本池隔
   assert.equal(dueRes.triggeredOracle.id, 'h1');
   assert.equal(dueRes.nextPendingHooks.length, 1);
   assert.equal(dueRes.nextPendingHooks[0].id, 'h2');
-  assert.ok(dueRes.oraclePromptText.includes('漕帮寻仇'));
+  assert.ok(dueRes.oraclePromptText.includes('高檐三招之约'));
 
   // 冷却中不触发新随机变数且冷却 -1
   const cooled = evaluateChaosOracle({
@@ -159,12 +159,12 @@ test('evaluateChaosOracle 滞后因果优先兑现、冷却控制与剧本池隔
   assert.equal(cooled.nextCooldown, 1);
   assert.equal(cooled.nextChaosLevel, 34); // 20 + 8(reckless) + 6(failure)
 
-  // 命中延迟钩子池（index 2 => 0.6）写入 pendingHooks，且池内无修仙词
+  // 命中延迟钩子池（index 2 => 0.3）写入 pendingHooks，且池内无禁用词
   const spawned = evaluateChaosOracle({
     gameState: baseJiuyinState({ chaosLevel: 60, chaosCooldown: 0 }),
     storyId: 'jiuyin_sandbox',
     fateResult: { requiresRoll: true, tier: 'failure', stance: 'normal' },
-    rng: makeSeqRng([0.05, 0.6, 0.2, 0.5, 0.3])
+    rng: makeSeqRng([0.05, 0.3, 0.2, 0.5, 0.3])
   });
   assert.equal(spawned.triggeredOracle.id, 'oracle_delayed_grudge');
   assert.ok(spawned.spawnedHook);
@@ -198,9 +198,9 @@ test('advanceWorldClocks 时钟创建、推进、满格引爆与上签消解', (
   const nearFullState = baseJiuyinState({
     playerAttributes: { hp: 50, injury: 65, neili: 10, comprehension: 5, silver: 15, gear: 35, reputation: 0, karma: 50 },
     worldClocks: [
-      { id: 'c1', title: '六扇门缉捕合围', category: 'threat', segments: 4, progress: 3, consequence: '捕头带人封门拿人', status: 'active', updatedTurn: 2 },
-      { id: 'c2', title: '漕帮截货', category: 'faction', segments: 4, progress: 1, consequence: '货船被扣', status: 'active', updatedTurn: 2 },
-      { id: 'c3', title: '行会押镖期限', category: 'opportunity', segments: 4, progress: 2, consequence: '错失赏银', status: 'active', updatedTurn: 2 }
+      { id: 'c1', title: '锦衣卫缉捕合围', category: 'threat', segments: 4, progress: 3, consequence: '校尉带人封门拿人', status: 'active', updatedTurn: 2 },
+      { id: 'c2', title: '江南盐帮截货', category: 'faction', segments: 4, progress: 1, consequence: '货船被扣', status: 'active', updatedTurn: 2 },
+      { id: 'c3', title: '镖局押镖期限', category: 'opportunity', segments: 4, progress: 2, consequence: '错失赏银', status: 'active', updatedTurn: 2 }
     ]
   });
   const step2 = advanceWorldClocks({
@@ -239,8 +239,8 @@ test('buildDirectorChaosPromptBlock 包含天命铁律与 NPC 自主反制约束
   const fateResult = resolveFateRoll({ playerInput: '强行夺路', gameState: gs, rng: makeSeqRng([0.1, 0.1]) });
   const block = buildDirectorChaosPromptBlock({
     fateResult,
-    oracleResult: { oraclePromptText: '【江湖变数神谕·漕帮暗桩盘查】：巡路汉子靠拢盘问' },
-    clockResult: { clockPromptText: '【当前活跃暗流时钟】：\n- 芦洲漕帮水路盘查 [1/4]' },
+    oracleResult: { oraclePromptText: '【江湖变数神谕·酒仙还债】：丐帮前辈依约上门还清旧酒钱' },
+    clockResult: { clockPromptText: '【当前活跃暗流时钟】：\n- 丐帮前辈还情 [1/4]' },
     gameState: gs
   });
   assert.ok(block.includes('【天命裁决铁律（引擎已定生死，严禁擅改结局）】'));
@@ -307,10 +307,10 @@ test('L0/L1 禁用词红线：chaosEngine 源码及 jiuyin_sandbox 输出零命�
   assert.equal(L0_L1_BLACKLIST_RE.test(sourceText), false, 'chaosEngine.js 不得包含任何 L0/L1 禁用词');
 
   // 逐一抽取 jiuyin_sandbox 池并检查 Prompt 组装结果
-  for (let i = 0; i < 4; i += 1) {
+  for (let i = 0; i < 8; i += 1) {
     const gs = baseJiuyinState({ chaosLevel: 90, chaosCooldown: 0 });
-    const fate = resolveFateRoll({ playerInput: '硬闯废矿旧垒', gameState: gs, stance: 'reckless', rng: makeSeqRng([0.1, 0.1]) });
-    const oracle = evaluateChaosOracle({ gameState: gs, storyId: 'jiuyin_sandbox', fateResult: fate, rng: makeSeqRng([0.01, i * 0.25 + 0.05, 0.5, 0.5]) });
+    const fate = resolveFateRoll({ playerInput: '硬闯荒窑禁地', gameState: gs, stance: 'reckless', rng: makeSeqRng([0.1, 0.1]) });
+    const oracle = evaluateChaosOracle({ gameState: gs, storyId: 'jiuyin_sandbox', fateResult: fate, rng: makeSeqRng([0.01, i * 0.125 + 0.05, 0.5, 0.5]) });
     const clocks = advanceWorldClocks({ gameState: gs, fateResult: fate, oracleResult: oracle, turnCount: 3 });
     const block = buildDirectorChaosPromptBlock({ fateResult: fate, oracleResult: oracle, clockResult: clocks, gameState: gs });
     assert.equal(L0_L1_BLACKLIST_RE.test(block), false, `jiuyin_sandbox 第 ${i} 号神谕输出不得含禁用词`);

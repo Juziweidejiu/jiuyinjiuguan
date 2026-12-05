@@ -12,7 +12,7 @@
 | `server/utils/gameState.js` | 服务端状态对齐、动态属性上限计算与 Tracker 输出消毒 | `reconcileGameStateWithStory`、`getEffectiveAttrMax`、`applyAttributeMaxChanges`、`sanitizeTrackerState`、`VALID_DISPOSITIONS`、`resolveFallbackDisposition` |
 | `server/utils/chaosEngine.js` | 高动荡沙盒核心纯函数（2d6 三段式裁决、分池神谕、暗流时钟、结局护栏、NPC 反制指令） | `classifyAction`、`resolveFateRoll`、`evaluateChaosOracle`、`advanceWorldClocks`、`buildDirectorChaosPromptBlock`、`enforceFateOutcomeGuard` |
 | `server/utils/storyParser.js` | 剧本加载与解析校验 | `loadStoryFile` 等剧本解析方法 |
-| `server/stories/jiuyin_sandbox.json` | 《问剑九阴：初入江湖（开放沙盒）》剧本定义与 L0/L1 文案规范 | `globalAttributes`、`triggers`、`startNode` |
+| `server/stories/jiuyin_sandbox.json` | 《九阴残卷》开放沙盒剧本定义（10 项量化成长、16 条触发器、L0/L1 文案铁律） | `globalAttributes`、`triggers`、`startNode` |
 
 ---
 
