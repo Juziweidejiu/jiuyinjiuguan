@@ -76,4 +76,24 @@ describe('StatusPanel & NPC Inner OS', () => {
     expect(updated.playerInnerThought).toBe('新主角OS');
     expect(updated.npcs['npc-k'].innerThought).toBe('新NPC OS');
   });
+
+  it('renders expanded dynamic caps and growthSource/hardMax hints for growing attributes', () => {
+    const globalAttributes = [
+      { key: 'hp', name: '气血', default: 100, min: 0, max: 100, hardMax: 5000, growthSource: '境界 / 内功' },
+      { key: 'neili', name: '内力修为', default: 10, min: 0, max: 300, hardMax: 5000, growthSource: '境界 / 内功' }
+    ];
+    render(
+      <StatusPanel
+        playerAttributes={{ hp: 180, neili: 25 }}
+        playerAttributeMax={{ hp: 250, neili: 300 }}
+        globalAttributes={globalAttributes}
+        npcs={{}}
+      />
+    );
+
+    expect(screen.getByText('180 / 250')).toBeDefined();
+    expect(screen.getByText('25 / 300')).toBeDefined();
+    expect(screen.getAllByText(/极境 5000/).length).toBe(2);
+    expect(screen.getAllByText(/随境界 \/ 内功提升上限/).length).toBe(2);
+  });
 });

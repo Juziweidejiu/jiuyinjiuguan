@@ -1,5 +1,5 @@
 import { DEFAULT_STORIES } from '../data/defaultStories';
-import { reconcileGameStateWithStory, sanitizeTrackerState } from '../utils/gameState';
+import { reconcileGameStateWithStory, sanitizeTrackerState, getEffectiveAttrMax, applyAttributeMaxChanges } from '../utils/gameState';
 
 const CUSTOM_STORIES_STORAGE_KEY = 'ltrpg_custom_stories';
 
@@ -41,8 +41,12 @@ export const getStoryDetail = (storyId) => {
 
 export const initGameState = (story) => {
   const playerAttrs = {};
+  const playerAttrMax = {};
   (story.globalAttributes || []).forEach(attr => {
     playerAttrs[attr.key] = attr.default !== undefined ? attr.default : 0;
+    if (attr.max !== undefined) {
+      playerAttrMax[attr.key] = attr.max;
+    }
   });
 
   const npcs = {};
@@ -84,6 +88,7 @@ export const initGameState = (story) => {
     gameState: {
       storyId: story.id,
       playerAttributes: playerAttrs,
+      playerAttributeMax: playerAttrMax,
       npcs,
       activeNpcs,
       history: initialHistory,
@@ -147,7 +152,8 @@ export const applyAttributeChanges = (currentGameState, story, attributeChanges)
       : (attrDef.default !== undefined ? attrDef.default : 0);
     curVal += (Number(delta) || 0);
     if (attrDef.min !== undefined) curVal = Math.max(attrDef.min, curVal);
-    if (attrDef.max !== undefined) curVal = Math.min(attrDef.max, curVal);
+    const effectiveMax = getEffectiveAttrMax(currentGameState, attrDef);
+    if (effectiveMax !== undefined) curVal = Math.min(effectiveMax, curVal);
     currentGameState.playerAttributes[key] = curVal;
   };
 
@@ -358,18 +364,24 @@ export const fetchLLMDirector = async ({
   const systemPrompt = `你是一个高自由度的文字跑团 (TRPG) / 酒馆互动剧本游戏的导演与主控 GM (Game Master)。
 世界观设定：${story.title}
 世界观背景详情：${story.description}
+全局属性规则定义：${JSON.stringify(story.globalAttributes || [])}
 主角当前全套属性数值：${JSON.stringify(gameState.playerAttributes || {})}
+主角当前属性上限：${JSON.stringify(gameState.playerAttributeMax || {})}
 当前已知登场 NPC 状态与好感度：${JSON.stringify(npcsContext, null, 2)}
 当前剧情时间：${gameState.currentTime || '第1天 开始'}
 当前地点：${gameState.currentLocation || '未知地点'}
 当前主线核心目标：${gameState.questStatus || '探索世界'}${activeTriggersText || ''}
 
+请注意：日常修炼/交手/历练的属性增量应循序渐进（通常 ±1~±8）；当且仅当主角达成境界突破、修习更高阶武学/内功或锻造/换装更强兵刃、威望跨阶时，可通过 attributeMaxChanges 适当提升对应拥有 hardMax 的属性上限。
 请根据玩家的行动输入推进剧情，并必须以严格的 JSON 对象返回，不要包含 Markdown 代码块标记（如 \`\`\`json）：
 {
   "storyText": "描述接下来发生的故事推进与现场情景（200-400字，文学感强，沉浸式）",
   "attributeChanges": {
     "player": { "属性名": 增减数值 },
     "npcId": { "好感度或状态名": 增减数值 }
+  },
+  "attributeMaxChanges": {
+    "属性名": 上限增量数值
   },
   "nextSuggestedChoices": [
     "行动选项1",
@@ -576,6 +588,7 @@ export const executeAction = async ({
   };
 
   if (parsed && typeof parsed.storyText === 'string' && parsed.storyText.trim().length > 0) {
+    applyAttributeMaxChanges(currentGameState, story, parsed.attributeMaxChanges);
     applyAttributeChanges(currentGameState, story, parsed.attributeChanges);
 
     if (parsed.newNpc && typeof parsed.newNpc === 'object' && parsed.newNpc.id && parsed.newNpc.name) {
@@ -608,6 +621,7 @@ export const executeAction = async ({
       choices,
       nextSuggestedChoices: rawChoices.map(c => typeof c === 'string' ? c : (c.text || '')),
       attributeChanges: parsed.attributeChanges || {},
+      attributeMaxChanges: parsed.attributeMaxChanges || {},
       newNpc: parsed.newNpc || null,
       triggeredEvents: matchedTriggers,
       isFallback: false

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import SettingsModal from './components/SettingsModal';
 import StatusPanel from './components/StatusPanel';
 import StoryCreator from './components/StoryCreator';
-import { getStoredLLMConfig, saveLLMConfig, fetchAndSyncConfig } from './utils/storage';
+import { getStoredLLMConfig, saveLLMConfig, fetchAndSyncConfig, getStoredUiTheme, applyUiTheme } from './utils/storage';
 import { reconcileGameStateWithStory, sanitizeTrackerState } from './utils/gameState';
 import {
   getAvailableStories as getStandaloneStories,
@@ -85,8 +85,13 @@ function App() {
 
   // Configuration state
   const [llmConfig, setLlmConfig] = useState({ apiKey: '', baseUrl: '', modelName: '' });
+  const [uiTheme, setUiTheme] = useState(() => getStoredUiTheme());
   const [chatFontSize, setChatFontSize] = useState(() => getStoredLLMConfig().chatFontSize || 16);
   const [chatLineHeight, setChatLineHeight] = useState(() => getStoredLLMConfig().chatLineHeight || 1.7);
+
+  useEffect(() => {
+    applyUiTheme(uiTheme);
+  }, [uiTheme]);
 
   // Story & Game states
   const [availableStories, setAvailableStories] = useState([]);
@@ -797,14 +802,29 @@ function App() {
   const lastDirectorIndex = historyList.reduce((lastIdx, m, i) => (m.role === 'director' || m.role === 'system') ? i : lastIdx, -1);
 
   const renderBubbleHeader = (role, msg, idx) => {
-    let title = '🎬 剧本';
-    if (role === 'player') title = '👤 你的行动';
-    else if (role === 'director') title = '🎭 GM剧情推演';
-    else if (role === 'trigger') title = `⚡ 剧情软触发：${msg?.triggerName || '突发事件'}`;
+    let seal = '卷';
+    let sealClass = 'jy-seal-mark jy-seal-mark-gold';
+    let title = '开篇楔子';
+    if (role === 'player') {
+      seal = '行';
+      sealClass = 'jy-seal-mark jy-seal-mark-jade';
+      title = '侠客行事';
+    } else if (role === 'director') {
+      seal = '叙';
+      sealClass = 'jy-seal-mark';
+      title = '江湖演义';
+    } else if (role === 'trigger') {
+      seal = '机';
+      sealClass = 'jy-seal-mark';
+      title = `秘闻触发：${msg?.triggerName || '突发变故'}`;
+    }
 
     return (
       <div className="bubble-header">
-        <span className="bubble-header-title">{title}</span>
+        <span className="bubble-header-title">
+          <span className={sealClass} style={{ width: '18px', height: '18px', fontSize: '10px' }} aria-hidden="true">{seal}</span>
+          <span>{title}</span>
+        </span>
         <div className="bubble-header-actions">
           {role === 'player' && idx === lastPlayerIndex && !isSubmitting && editingMessageIndex !== idx && (
             <button
@@ -906,22 +926,23 @@ function App() {
             type="button"
             className="mobile-sidebar-toggle-btn hud-button hud-button-blue"
             onClick={() => setIsMobileSidebarOpen(prev => !prev)}
-            title="查看角色属性与世界状态"
+            title="查看角色卷宗与江湖名录"
           >
-            📊 <span className="btn-text">状态</span>
+            📜 <span className="btn-text">卷宗</span>
           </button>
           <div className="app-logo">
-            🎲 <span className="logo-text">L-TRPG Engine</span>
+            <span className="jy-seal-mark" aria-hidden="true">卷</span>
+            <span className="logo-text">九阴跑团录</span>
           </div>
           {activeStoryTitle && (
             <div className="active-story-badge" title={activeStoryTitle}>
-              <span>📖 {activeStoryTitle}</span>
+              <span>{activeStoryTitle}</span>
             </div>
           )}
         </div>
         <div className="top-navbar-right">
           {/* Quick Font Size Controls */}
-          <div className="font-size-quick-ctrl" title="快捷调节对话字体大小">
+          <div className="font-size-quick-ctrl" title="快捷调节叙事字号">
             <button
               type="button"
               className="hud-button font-quick-btn"
@@ -930,8 +951,8 @@ function App() {
                 setChatFontSize(next);
                 saveLLMConfig({ ...getStoredLLMConfig(), chatFontSize: next });
               }}
-              title="缩小字体 (A-)"
-              aria-label="缩小字体"
+              title="缩小字号 (A-)"
+              aria-label="缩小字号"
             >
               A-
             </button>
@@ -950,8 +971,8 @@ function App() {
                 setChatFontSize(next);
                 saveLLMConfig({ ...getStoredLLMConfig(), chatFontSize: next });
               }}
-              title="放大字体 (A+)"
-              aria-label="放大字体"
+              title="放大字号 (A+)"
+              aria-label="放大字号"
             >
               A+
             </button>
@@ -959,8 +980,17 @@ function App() {
 
           <button
             type="button"
-            className="hud-button navbar-btn navbar-btn-creator"
-            style={{ borderColor: 'var(--hud-orange)', color: '#fed7aa', background: 'rgba(249, 115, 22, 0.15)' }}
+            className="hud-button navbar-btn jy-theme-toggle-btn"
+            onClick={() => setUiTheme(prev => (prev === 'gujuan' ? 'xuantan' : 'gujuan'))}
+            title="切换界面画卷风格（古卷苍黄 / 玄檀夜读）"
+          >
+            <span className="btn-icon">{uiTheme === 'gujuan' ? '🏮' : '📜'}</span>
+            <span className="btn-text">{uiTheme === 'gujuan' ? '玄檀' : '古卷'}</span>
+          </button>
+
+          <button
+            type="button"
+            className="hud-button navbar-btn jy-nav-btn-subtle navbar-btn-creator"
             onClick={() => {
               setCreatorStoryId(gameState?.storyId || '__new__');
               setCurrentView('creator');
@@ -973,23 +1003,21 @@ function App() {
           {gameState && (
             <button
               type="button"
-              className="hud-button navbar-btn navbar-btn-save"
+              className="hud-button navbar-btn jy-nav-btn-subtle navbar-btn-save"
               onClick={saveGameProgress}
-              style={{ borderColor: 'var(--hud-orange)', color: '#ffedd5', background: 'rgba(249, 115, 22, 0.12)' }}
-              title="保存当前进度到本地"
+              title="保存当前进度到本地与云端"
             >
               <span className="btn-icon">💾</span> <span className="btn-text">存档</span>
             </button>
           )}
           <button
             type="button"
-            className="hud-button navbar-btn navbar-btn-load"
+            className="hud-button navbar-btn jy-nav-btn-subtle navbar-btn-load"
             onClick={() => {
               setIsLoadModalOpen(true);
               setIsMobileSidebarOpen(false);
             }}
-            style={{ borderColor: 'var(--hud-cyan)', color: '#bae6fd', background: 'rgba(0, 229, 255, 0.12)' }}
-            title="查看与读取本地游戏存档"
+            title="查看与读取历史存档"
           >
             <span className="btn-icon">⏳</span> <span className="btn-text">读档</span>
           </button>
@@ -1002,7 +1030,7 @@ function App() {
               setIsStoryModalOpen(true);
               setIsMobileSidebarOpen(false);
             }}
-            title="切换或导入故事剧本"
+            title="切换或导入剧本秘籍"
           >
             <span className="btn-icon">📂</span> <span className="btn-text">剧本</span>
           </button>
@@ -1046,6 +1074,7 @@ function App() {
           </div>
           <StatusPanel
             playerAttributes={gameState?.playerAttributes || {}}
+            playerAttributeMax={gameState?.playerAttributeMax || {}}
             globalAttributes={globalAttributes}
             npcs={gameState?.npcs || {}}
             currentTime={gameState?.currentTime}
@@ -1232,7 +1261,7 @@ function App() {
               <input
                 type="text"
                 className="action-input"
-                placeholder="输入你的行动描述 (例如: '我仔细观察地上的痕迹')..."
+                placeholder="提笔写下你的行事抉择（例如：『环顾四周，推开客栈木门』）..."
                 value={actionInput}
                 onChange={(e) => setActionInput(e.target.value)}
                 disabled={isSubmitting}
@@ -1242,7 +1271,7 @@ function App() {
                 className="hud-button hud-button-primary"
                 disabled={isSubmitting || !actionInput.trim()}
               >
-                {isSubmitting ? '思考中...' : '发送行动'}
+                {isSubmitting ? '推演中...' : '落笔行事'}
               </button>
             </form>
           </div>
@@ -1346,8 +1375,8 @@ function App() {
                           {hasSave ? (
                             <button
                               type="button"
-                              className="hud-button hud-button-sm"
-                              style={{ borderColor: 'var(--hud-cyan)', color: '#bae6fd', fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}
+                              className="hud-button hud-button-sm hud-button-success"
+                              style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 loadGameProgress(story.id, storySave);
@@ -1390,13 +1419,13 @@ function App() {
                       setCreatorStoryId('__new__');
                       setCurrentView('creator');
                     }}
-                    style={{ borderColor: 'var(--hud-orange)', borderStyle: 'dashed', background: 'rgba(249, 115, 22, 0.04)' }}
+                    style={{ borderColor: 'var(--jy-gold)', borderStyle: 'dashed' }}
                   >
-                    <div className="story-select-title" style={{ color: 'var(--hud-orange)' }}>
+                    <div className="story-select-title" style={{ color: 'var(--jy-gold)' }}>
                       ✨ 可视化创建新剧本 (工坊)
                     </div>
                     <div className="story-select-desc">
-                      类似 SillyTavern 酒馆 UI，可视化配置世界观、NPC与软触发器。
+                      可视化配置世界观、NPC与软触发器。
                     </div>
                   </div>
                   <div
@@ -1406,9 +1435,9 @@ function App() {
                       setImportError('');
                       setImportSuccess(false);
                     }}
-                    style={{ borderColor: 'var(--hud-blue)', borderStyle: 'dashed', background: 'rgba(14, 165, 233, 0.02)' }}
+                    style={{ borderColor: 'var(--jy-indigo)', borderStyle: 'dashed' }}
                   >
-                    <div className="story-select-title" style={{ color: 'var(--hud-blue)' }}>
+                    <div className="story-select-title" style={{ color: 'var(--jy-indigo)' }}>
                       ➕ 导入新故事剧本 (代码)
                     </div>
                     <div className="story-select-desc">
@@ -1466,8 +1495,6 @@ function App() {
                               fontSize: '0.78rem',
                               lineHeight: '1.4',
                               resize: 'vertical',
-                              background: '#070a0f',
-                              borderColor: '#1e293b',
                               padding: '0.75rem'
                             }}
                           />
@@ -1492,8 +1519,8 @@ function App() {
                         <h4 className="preview-section-title" style={{ margin: 0 }}>📖 剧本：{selectedStory.title}</h4>
                         <button
                           type="button"
-                          className="hud-button hud-button-sm"
-                          style={{ borderColor: 'var(--hud-blue)', color: '#bae6fd', fontSize: '0.75rem' }}
+                          className="hud-button hud-button-sm hud-button-blue"
+                          style={{ fontSize: '0.75rem' }}
                           onClick={() => {
                             setIsStoryModalOpen(false);
                             setCreatorStoryId(selectedStory.id);
@@ -1536,8 +1563,7 @@ function App() {
                               </button>
                               <button
                                 type="button"
-                                className="hud-button hud-button-sm"
-                                style={{ borderColor: 'rgba(239, 68, 68, 0.4)', color: '#fca5a5' }}
+                                className="hud-button hud-button-sm hud-button-danger"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   deleteGameSave(selectedStory.id, selectedStory.title);
@@ -1615,8 +1641,7 @@ function App() {
                     {selectedStoryId && (
                       <button
                         type="button"
-                        className="hud-button"
-                        style={{ borderColor: 'var(--hud-blue)', color: '#bae6fd' }}
+                        className="hud-button hud-button-blue"
                         onClick={() => {
                           setIsStoryModalOpen(false);
                           setCreatorStoryId(selectedStoryId);
@@ -1629,8 +1654,7 @@ function App() {
                     {selectedStoryId && Boolean(getAllLocalSaves().find(s => s.storyId === selectedStoryId)) && (
                       <button
                         type="button"
-                        className="hud-button"
-                        style={{ borderColor: 'var(--hud-cyan)', color: '#bae6fd', background: 'rgba(0, 229, 255, 0.12)' }}
+                        className="hud-button hud-button-success"
                         disabled={isSubmitting}
                         onClick={() => loadGameProgress(selectedStoryId)}
                       >
@@ -1700,7 +1724,7 @@ function App() {
                             <div className="save-item-title-group">
                               <span className="save-item-title">📖 {save.storyTitle}</span>
                               {save.isCloud && (
-                                <span className="save-cloud-badge" style={{ background: 'rgba(14, 165, 233, 0.15)', color: 'var(--hud-blue)', padding: '2px 6px', borderRadius: '4px', fontSize: '0.72rem', border: '1px solid rgba(14, 165, 233, 0.3)' }}>
+                                <span className="save-cloud-badge" style={{ background: 'var(--jy-indigo-soft)', color: 'var(--jy-indigo)', padding: '2px 6px', borderRadius: '2px', fontSize: '0.72rem', border: '1px solid var(--jy-indigo)' }}>
                                   🌐 局域网云同步
                                 </span>
                               )}

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { getStoredLLMConfig, saveLLMConfig, DEFAULT_COMFY_CONFIG } from '../utils/storage';
+import { getStoredLLMConfig, saveLLMConfig, fetchAndSyncConfig, DEFAULT_COMFY_CONFIG, Z_IMAGE_TURBO_WORKFLOW, HIGH_QUALITY_ILLUSTRIOUS_WORKFLOW } from '../utils/storage';
 
 export function SettingsModal({ isOpen, onClose, onSave }) {
   const [activeTab, setActiveTab] = useState('llm'); // 'llm' | 'comfy'
@@ -8,7 +8,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
   const [apiKey, setApiKey] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   const [modelName, setModelName] = useState('');
-  const [compressThreshold, setCompressThreshold] = useState(20);
+  const [compressThreshold, setCompressThreshold] = useState(12);
   const [showApiKey, setShowApiKey] = useState(false);
 
   // Display & Typography states
@@ -40,32 +40,47 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
 
   useEffect(() => {
     if (isOpen) {
-      const config = getStoredLLMConfig();
-      setApiKey(config.apiKey);
-      setBaseUrl(config.baseUrl);
-      setModelName(config.modelName);
-      setCompressThreshold(config.compressThreshold || 20);
-      setChatFontSize(config.chatFontSize || 16);
-      setChatLineHeight(config.chatLineHeight || 1.7);
-      setTrackerApiKey(config.trackerConfig?.apiKey || '');
-      setTrackerBaseUrl(config.trackerConfig?.baseUrl || '');
-      setTrackerModelName(config.trackerConfig?.modelName || '');
-      setComfyConfig(config.comfyConfig || DEFAULT_COMFY_CONFIG);
+      const applyConfigToForm = (config) => {
+        setApiKey(config.apiKey);
+        setBaseUrl(config.baseUrl);
+        setModelName(config.modelName);
+        setCompressThreshold(config.compressThreshold || 12);
+        setChatFontSize(config.chatFontSize || 16);
+        setChatLineHeight(config.chatLineHeight || 1.7);
+        setTrackerApiKey(config.trackerConfig?.apiKey || '');
+        setTrackerBaseUrl(config.trackerConfig?.baseUrl || '');
+        setTrackerModelName(config.trackerConfig?.modelName || '');
+        setComfyConfig(config.comfyConfig || DEFAULT_COMFY_CONFIG);
+      };
+
+      const initialConfig = getStoredLLMConfig();
+      applyConfigToForm(initialConfig);
       setSaveSuccess(false);
       setIsSaving(false);
       setComfyStatus(null);
-      // Auto test connection to load checkpoints
-      fetch(`/api/comfyui/status?url=${encodeURIComponent(config.comfyConfig?.url || 'http://127.0.0.1:8188')}`)
-        .then(res => res.json())
-        .then(data => {
-          setComfyStatus(data);
-          if (data.connected && data.checkpoints && data.checkpoints.length > 0) {
-            if (!config.comfyConfig?.checkpoint || !data.checkpoints.includes(config.comfyConfig.checkpoint)) {
-              setComfyConfig(prev => ({ ...prev, checkpoint: data.checkpoints[0] }));
+
+      let cancelled = false;
+      fetchAndSyncConfig().then((synced) => {
+        if (cancelled) return;
+        applyConfigToForm(synced);
+        const targetUrl = synced.comfyConfig?.url || 'http://127.0.0.1:8188';
+        fetch(`/api/comfyui/status?url=${encodeURIComponent(targetUrl)}`)
+          .then(res => res.json())
+          .then(data => {
+            if (cancelled) return;
+            setComfyStatus(data);
+            if (data.connected && data.checkpoints && data.checkpoints.length > 0) {
+              if (!synced.comfyConfig?.checkpoint || !data.checkpoints.includes(synced.comfyConfig.checkpoint)) {
+                setComfyConfig(prev => ({ ...prev, checkpoint: data.checkpoints[0] }));
+              }
             }
-          }
-        })
-        .catch(() => {});
+          })
+          .catch(() => {});
+      });
+
+      return () => {
+        cancelled = true;
+      };
     } else {
       if (timerRef.current) {
         clearTimeout(timerRef.current);
@@ -103,7 +118,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
       apiKey,
       baseUrl,
       modelName,
-      compressThreshold: Math.max(10, Number(compressThreshold) || 20),
+      compressThreshold: Math.max(10, Number(compressThreshold) || 12),
       chatFontSize: Math.min(28, Math.max(12, Number(chatFontSize) || 16)),
       chatLineHeight: Math.min(2.4, Math.max(1.3, Number(chatLineHeight) || 1.7)),
       trackerConfig: {
@@ -162,7 +177,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
           </button>
         </div>
 
-        <form onSubmit={handleSave}>
+        <form className="settings-modal-form" onSubmit={handleSave}>
           <div className="modal-body settings-modal-body">
             {activeTab === 'llm' && (
               <>
@@ -198,7 +213,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                     id="llm-base-url"
                     type="text"
                     className="hud-input"
-                    placeholder="e.g. https://openrouter.ai/api/v1"
+                    placeholder="e.g. https://generativelanguage.googleapis.com/v1beta/openai"
                     value={baseUrl}
                     onChange={(e) => setBaseUrl(e.target.value)}
                   />
@@ -210,7 +225,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                     id="llm-model-name"
                     type="text"
                     className="hud-input"
-                    placeholder="e.g. google/gemini-2.5-flash, deepseek/deepseek-chat"
+                    placeholder="e.g. gemini-3.8-flash, gemini-4-hydrogen"
                     value={modelName}
                     onChange={(e) => setModelName(e.target.value)}
                   />
@@ -253,7 +268,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                     id="tracker-base-url"
                     type="text"
                     className="hud-input"
-                    placeholder="e.g. https://openrouter.ai/api/v1 (留空和主模型一致)"
+                    placeholder="e.g. https://generativelanguage.googleapis.com/v1beta/openai (留空和主模型一致)"
                     value={trackerBaseUrl}
                     onChange={(e) => setTrackerBaseUrl(e.target.value)}
                   />
@@ -265,7 +280,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                     id="tracker-model-name"
                     type="text"
                     className="hud-input"
-                    placeholder="e.g. google/gemini-2.5-flash (留空和主模型一致)"
+                    placeholder="e.g. gemini-3.5-flash-lite (留空和主模型一致)"
                     value={trackerModelName}
                     onChange={(e) => setTrackerModelName(e.target.value)}
                   />
@@ -297,8 +312,9 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                     />
                     <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
                       {[
-                        { label: '10条 (快)', val: 10 },
-                        { label: '20条 (推荐)', val: 20 },
+                        { label: '10条 (极省)', val: 10 },
+                        { label: '12条 (省额度推荐)', val: 12 },
+                        { label: '20条 (标准)', val: 20 },
                         { label: '30条 (长篇)', val: 30 }
                       ].map(preset => (
                         <button
@@ -306,8 +322,8 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                           type="button"
                           className="quick-res-btn"
                           style={{
-                            background: compressThreshold === preset.val ? 'rgba(0, 229, 255, 0.25)' : 'rgba(255, 255, 255, 0.05)',
-                            borderColor: compressThreshold === preset.val ? 'var(--hud-cyan)' : 'transparent',
+                            background: compressThreshold === preset.val ? 'var(--jy-jade-soft)' : 'var(--bg-input)',
+                            borderColor: compressThreshold === preset.val ? 'var(--hud-cyan)' : 'var(--bg-panel-border)',
                             color: compressThreshold === preset.val ? 'var(--hud-cyan)' : 'var(--text-muted)'
                           }}
                           onClick={() => setCompressThreshold(preset.val)}
@@ -334,7 +350,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                       对话气泡字体大小 (Chat Font Size)
                     </label>
                     <span className="font-size-badge" style={{
-                      background: 'rgba(0, 229, 255, 0.15)',
+                      background: 'var(--jy-jade-soft)',
                       border: '1px solid var(--hud-cyan)',
                       color: 'var(--hud-cyan)',
                       padding: '0.15rem 0.55rem',
@@ -370,8 +386,8 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                         type="button"
                         className="quick-res-btn"
                         style={{
-                          background: chatFontSize === preset.val ? 'rgba(0, 229, 255, 0.25)' : 'rgba(255, 255, 255, 0.05)',
-                          borderColor: chatFontSize === preset.val ? 'var(--hud-cyan)' : 'transparent',
+                          background: chatFontSize === preset.val ? 'var(--jy-jade-soft)' : 'var(--bg-input)',
+                          borderColor: chatFontSize === preset.val ? 'var(--hud-cyan)' : 'var(--bg-panel-border)',
                           color: chatFontSize === preset.val ? 'var(--hud-cyan)' : 'var(--text-muted)',
                           fontSize: '0.8rem',
                           padding: '0.3rem 0.6rem'
@@ -399,9 +415,9 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                         className="quick-res-btn"
                         style={{
                           flex: 1,
-                          background: chatLineHeight === preset.val ? 'rgba(168, 85, 247, 0.25)' : 'rgba(255, 255, 255, 0.05)',
-                          borderColor: chatLineHeight === preset.val ? '#c084fc' : 'transparent',
-                          color: chatLineHeight === preset.val ? '#e9d5ff' : 'var(--text-muted)',
+                          background: chatLineHeight === preset.val ? 'var(--jy-gold-soft)' : 'var(--bg-input)',
+                          borderColor: chatLineHeight === preset.val ? 'var(--jy-gold)' : 'var(--bg-panel-border)',
+                          color: chatLineHeight === preset.val ? 'var(--jy-gold)' : 'var(--text-muted)',
                           fontSize: '0.8rem',
                           padding: '0.35rem 0.5rem'
                         }}
@@ -528,8 +544,8 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                       flex: 1,
                       padding: '0.4rem',
                       fontSize: '0.8rem',
-                      background: (comfyConfig.workflowMode || 'standard') === 'standard' ? 'rgba(0, 229, 255, 0.2)' : 'rgba(255, 255, 255, 0.05)',
-                      borderColor: (comfyConfig.workflowMode || 'standard') === 'standard' ? 'var(--hud-cyan)' : 'var(--border-color)',
+                      background: (comfyConfig.workflowMode || 'standard') === 'standard' ? 'var(--jy-jade-soft)' : 'var(--bg-input)',
+                      borderColor: (comfyConfig.workflowMode || 'standard') === 'standard' ? 'var(--hud-cyan)' : 'var(--bg-panel-border)',
                       color: (comfyConfig.workflowMode || 'standard') === 'standard' ? 'var(--hud-cyan)' : 'var(--text-muted)'
                     }}
                     onClick={() => setComfyConfig(prev => ({ ...prev, workflowMode: 'standard' }))}
@@ -544,8 +560,8 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                       flex: 1,
                       padding: '0.4rem',
                       fontSize: '0.8rem',
-                      background: comfyConfig.workflowMode === 'custom' ? 'rgba(0, 229, 255, 0.2)' : 'rgba(255, 255, 255, 0.05)',
-                      borderColor: comfyConfig.workflowMode === 'custom' ? 'var(--hud-cyan)' : 'var(--border-color)',
+                      background: comfyConfig.workflowMode === 'custom' ? 'var(--jy-jade-soft)' : 'var(--bg-input)',
+                      borderColor: comfyConfig.workflowMode === 'custom' ? 'var(--hud-cyan)' : 'var(--bg-panel-border)',
                       color: comfyConfig.workflowMode === 'custom' ? 'var(--hud-cyan)' : 'var(--text-muted)'
                     }}
                     onClick={() => setComfyConfig(prev => ({ ...prev, workflowMode: 'custom' }))}
@@ -612,21 +628,32 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                             type="button"
                             className="quick-res-btn"
                             onClick={() => {
-                              setComfyConfig(prev => {
-                                const standardExample = {
-                                  "3": { "class_type": "KSampler", "inputs": { "cfg": 7.0, "denoise": 1, "latent_image": ["5", 0], "model": ["4", 0], "negative": ["7", 0], "positive": ["6", 0], "sampler_name": "euler", "scheduler": "normal", "seed": 123456789, "steps": 12 } },
-                                  "4": { "class_type": "CheckpointLoaderSimple", "inputs": { "ckpt_name": prev.checkpoint || "sd_xl_base_1.0.safetensors" } },
-                                  "5": { "class_type": "EmptyLatentImage", "inputs": { "batch_size": 1, "height": 768, "width": 768 } },
-                                  "6": { "class_type": "CLIPTextEncode", "inputs": { "clip": ["4", 1], "text": "positive prompt placeholder" } },
-                                  "7": { "class_type": "CLIPTextEncode", "inputs": { "clip": ["4", 1], "text": "low quality, bad anatomy" } },
-                                  "8": { "class_type": "VAEDecode", "inputs": { "samples": ["3", 0], "vae": ["4", 2] } },
-                                  "9": { "class_type": "SaveImage", "inputs": { "filename_prefix": "TRPG_Scene", "images": ["8", 0] } }
-                                };
-                                return { ...prev, customWorkflowJson: JSON.stringify(standardExample, null, 2), positiveNodeId: '6', negativeNodeId: '7' };
-                              });
+                              setComfyConfig(prev => ({
+                                ...prev,
+                                customWorkflowJson: JSON.stringify(Z_IMAGE_TURBO_WORKFLOW, null, 2),
+                                positiveNodeId: '27',
+                                negativeNodeId: '',
+                                stylePrefix: ''
+                              }));
                             }}
                           >
-                            📋 示例模版
+                            🏔️ 九阴3D(Z-Turbo)
+                          </button>
+                          <button
+                            type="button"
+                            className="quick-res-btn"
+                            onClick={() => {
+                              setComfyConfig(prev => ({
+                                ...prev,
+                                customWorkflowJson: JSON.stringify(HIGH_QUALITY_ILLUSTRIOUS_WORKFLOW, null, 2),
+                                positiveNodeId: '3',
+                                negativeNodeId: '4',
+                                stylePrefix: 'masterpiece, best quality, amazing quality, very aesthetic, absurdres, newest, ',
+                                negativePrompt: 'bad quality, worst quality, worst detail, sketch, censor, 3d, photorealistic, blurry, lowres, bad anatomy, bad hands, missing fingers, extra digits, fewer digits, cropped, watermark, signature, username, text, logo, jpeg artifacts, ugly, deformed'
+                              }));
+                            }}
+                          >
+                            🎨 2D高清(Illustrious)
                           </button>
                           <button
                             type="button"
@@ -763,8 +790,9 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                               style={{
                                 fontSize: '0.68rem',
                                 padding: '0.15rem 0.35rem',
-                                background: comfyConfig.steps === st.val ? 'rgba(0, 229, 255, 0.25)' : 'rgba(255, 255, 255, 0.05)',
-                                borderColor: comfyConfig.steps === st.val ? 'var(--hud-cyan)' : 'transparent'
+                                background: comfyConfig.steps === st.val ? 'var(--jy-jade-soft)' : 'var(--bg-input)',
+                                borderColor: comfyConfig.steps === st.val ? 'var(--hud-cyan)' : 'var(--bg-panel-border)',
+                                color: comfyConfig.steps === st.val ? 'var(--hud-cyan)' : 'var(--text-muted)'
                               }}
                               onClick={() => setComfyConfig(prev => ({ ...prev, steps: st.val }))}
                             >

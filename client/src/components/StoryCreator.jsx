@@ -1426,7 +1426,7 @@ function StoryCreator({
                       placeholder="【突发剧情指令】描写当上述条件满足时，大模型应当如何推演剧情细节与改变属性。例如：'主角理智过低产生严重视觉乱码幻觉，请GM在推导中描写耳鸣与虚弱，并扣除5点理智。'"
                       value={currentTrigger.prompt || ''}
                       onChange={(e) => handleUpdateActiveTrigger('prompt', e.target.value)}
-                      style={{ lineHeight: '1.6', borderColor: 'rgba(249, 115, 22, 0.4)' }}
+                      style={{ lineHeight: '1.6', borderColor: 'var(--jy-gold)' }}
                     />
                   </div>
                 </div>
@@ -1485,9 +1485,7 @@ function StoryCreator({
                 style={{
                   fontFamily: 'var(--font-mono)',
                   fontSize: '0.8rem',
-                  lineHeight: '1.45',
-                  background: '#070a0f',
-                  borderColor: '#1e293b'
+                  lineHeight: '1.45'
                 }}
               />
             </div>

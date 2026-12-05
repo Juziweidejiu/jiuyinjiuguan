@@ -1,18 +1,27 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN" data-theme="gujuan">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#0a0d14" />
+    <meta name="theme-color" content="#b8aa8e" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/favicon.svg" />
-    <title>L-TRPG Engine (ST-Light) - 轻量级 AI 跑团与酒馆剧本引擎</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Serif+SC:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'" />
+    <title>九阴跑团录 · 墨卷江湖 TRPG 引擎</title>
     <script>
       (function() {
         try {
+          var savedTheme = localStorage.getItem('trpg_ui_theme');
+          if (savedTheme === 'xuantan' || savedTheme === 'gujuan') {
+            document.documentElement.setAttribute('data-theme', savedTheme);
+            var tc = document.querySelector('meta[name="theme-color"]');
+            if (tc) tc.setAttribute('content', savedTheme === 'xuantan' ? '#0b0a09' : '#b8aa8e');
+          }
           var isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) ||
                          window.location.protocol === 'capacitor:' ||
                          (window.location.origin && window.location.origin.includes('localhost') && !window.location.port);

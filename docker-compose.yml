@@ -1,0 +1,14 @@
+services:
+  trpg:
+    build: .
+    container_name: llm-trpg-frame
+    restart: unless-stopped
+    ports:
+      - "3088:3001"
+    environment:
+      - PORT=3001
+      - TRPG_AUTH_USER=${TRPG_AUTH_USER:-wuxia}
+      - TRPG_AUTH_PASS=${TRPG_AUTH_PASS}
+    volumes:
+      - ./data/saves:/app/server/saves
+      - ./data/stories:/app/server/stories

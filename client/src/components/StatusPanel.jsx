@@ -1,7 +1,17 @@
 import React from 'react';
+import { getEffectiveAttrMax } from '../utils/gameState';
+
+const getAttrTone = (key = '', name = '') => {
+  const token = `${key} ${name}`.toLowerCase();
+  if (/hp|qi|blood|injury|health|气血|生命|伤势/.test(token)) return 'crimson';
+  if (/neili|mana|inner|内力|真气|修为/.test(token)) return 'jade';
+  if (/comp|martial|exp|karma|武学|心得|悟|侠义|善恶/.test(token)) return 'indigo';
+  return 'gold';
+};
 
 export function StatusPanel({
   playerAttributes = {},
+  playerAttributeMax = {},
   globalAttributes = [],
   npcs = {},
   currentTime = '第1天 开始',
@@ -17,40 +27,39 @@ export function StatusPanel({
   return (
     <div className="status-panel hud-panel">
       {/* World State & Protagonist Tracking Section */}
-      <div className="status-section" style={{ marginBottom: '1.25rem', borderBottom: '1px dashed rgba(255, 255, 255, 0.08)', paddingBottom: '1.25rem' }}>
-        <div className="hud-header" style={{ marginBottom: '0.75rem' }}>
-          <h3 className="hud-title" style={{ fontSize: '1rem', color: 'var(--hud-blue)' }}>
-            🌐 世界与主角状态
-          </h3>
+      <div className="status-section" style={{ marginBottom: '1.1rem', borderBottom: '1px dashed var(--jy-border-inner, rgba(128,76,18,0.28))', paddingBottom: '1.05rem' }}>
+        <div className="jy-section-heading">
+          <span className="jy-heading-bar jy-heading-bar-jade" aria-hidden="true" />
+          <h3 className="jy-heading-text">行迹与志向</h3>
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.82rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ color: 'var(--text-muted)' }}>🕒 游戏时间:</span>
-            <span style={{ color: 'var(--hud-yellow)', fontFamily: 'var(--font-mono)', fontWeight: '600' }}>{currentTime}</span>
+        <div className="jy-meta-grid">
+          <div className="jy-meta-pair">
+            <span className="jy-meta-key">时辰</span>
+            <span className="jy-meta-val-time">{currentTime}</span>
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ color: 'var(--text-muted)' }}>📍 当前位置:</span>
-            <span style={{ color: '#38bdf8', fontWeight: '600' }}>{currentLocation}</span>
+          <div className="jy-meta-pair">
+            <span className="jy-meta-key">所在</span>
+            <span className="jy-meta-val-loc">{currentLocation}</span>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', marginTop: '0.25rem', borderTop: '1px solid rgba(255, 255, 255, 0.04)', paddingTop: '0.4rem' }}>
-            <span style={{ color: 'var(--hud-orange)', fontSize: '0.78rem', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.5px' }}>🎯 核心目标:</span>
-            <span style={{ color: 'var(--text-main)', lineHeight: '1.4' }}>{questStatus}</span>
+          <div className="jy-goal-block">
+            <span className="jy-goal-label">当前志向</span>
+            <span className="jy-goal-value">{questStatus}</span>
           </div>
           {playerShortTermGoal && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
-              <span style={{ color: '#34d399', fontSize: '0.76rem', fontWeight: '600' }}>⚡ 短期目标:</span>
-              <span style={{ color: 'var(--text-muted)', lineHeight: '1.35' }}>{playerShortTermGoal}</span>
+            <div className="jy-goal-block">
+              <span className="jy-goal-label jy-goal-label-jade">近期筹谋</span>
+              <span className="jy-goal-value-muted">{playerShortTermGoal}</span>
             </div>
           )}
           {playerLongTermGoal && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
-              <span style={{ color: '#a78bfa', fontSize: '0.76rem', fontWeight: '600' }}>🌟 长期目标:</span>
-              <span style={{ color: 'var(--text-muted)', lineHeight: '1.35' }}>{playerLongTermGoal}</span>
+            <div className="jy-goal-block">
+              <span className="jy-goal-label jy-goal-label-indigo">长远宿愿</span>
+              <span className="jy-goal-value-muted">{playerLongTermGoal}</span>
             </div>
           )}
           {playerInnerThought && (
             <div className="protagonist-os-box">
-              <div className="os-label">💭 主角心声OS:</div>
+              <div className="os-label">心声批注</div>
               <div className="os-text">“{playerInnerThought}”</div>
             </div>
           )}
@@ -59,10 +68,9 @@ export function StatusPanel({
 
       {/* Player Attributes Section */}
       <div className="status-section">
-        <div className="hud-header" style={{ marginBottom: '0.75rem' }}>
-          <h3 className="hud-title" style={{ fontSize: '1rem' }}>
-            👤 角色属性
-          </h3>
+        <div className="jy-section-heading">
+          <span className="jy-heading-bar" aria-hidden="true" />
+          <h3 className="jy-heading-text">根骨与修为</h3>
         </div>
         <div className="attributes-list">
           {globalAttributes.length === 0 ? (
@@ -73,12 +81,15 @@ export function StatusPanel({
                 ? playerAttributes[attr.key]
                 : (attr.default !== undefined ? attr.default : 0);
               const min = attr.min !== undefined ? attr.min : 0;
-              const max = attr.max !== undefined ? attr.max : 100;
+              const max = getEffectiveAttrMax({ playerAttributeMax }, attr);
+              const hardMax = attr.hardMax !== undefined ? Math.max(max, attr.hardMax) : max;
+              const hasDynamicCap = attr.hardMax !== undefined && hardMax > (attr.max !== undefined ? attr.max : 100);
               const range = max - min > 0 ? max - min : 1;
               const percentage = Math.max(0, Math.min(100, ((val - min) / range) * 100));
+              const tone = getAttrTone(attr.key, attr.name);
 
               return (
-                <div key={attr.key} className="attr-item">
+                <div key={attr.key} className="attr-item" data-attr-tone={tone}>
                   <div className="attr-label-row">
                     <span className="attr-name">{attr.name || attr.key}</span>
                     <span className="attr-value">{val} / {max}</span>
@@ -89,6 +100,12 @@ export function StatusPanel({
                       style={{ width: `${percentage}%` }}
                     />
                   </div>
+                  {hasDynamicCap && (
+                    <div className="attr-cap-hint">
+                      <span>{attr.growthSource ? `↗ 随${attr.growthSource}提升上限` : '↗ 上限可突破'}</span>
+                      <span>{max >= hardMax ? `极境已满 (${hardMax})` : `极境 ${hardMax}`}</span>
+                    </div>
+                  )}
                 </div>
               );
             })
@@ -97,15 +114,14 @@ export function StatusPanel({
       </div>
 
       {/* NPCs Section */}
-      <div className="status-section" style={{ marginTop: '1.5rem' }}>
-        <div className="hud-header" style={{ marginBottom: '0.75rem' }}>
-          <h3 className="hud-title" style={{ fontSize: '1rem' }}>
-            👥 登场角色
-          </h3>
+      <div className="status-section" style={{ marginTop: '1.35rem' }}>
+        <div className="jy-section-heading">
+          <span className="jy-heading-bar jy-heading-bar-gold" aria-hidden="true" />
+          <h3 className="jy-heading-text">江湖名录</h3>
         </div>
         <div className="npc-list">
           {Object.keys(npcs).length === 0 ? (
-            <p className="hud-label" style={{ fontStyle: 'italic' }}>暂无NPC信息</p>
+            <p className="hud-label" style={{ fontStyle: 'italic' }}>此地尚无留名之人</p>
           ) : (
             Object.entries(npcs).map(([npcId, npc]) => {
               const isTemp = npcId.startsWith('npc-temp') || npcId.startsWith('temp_');
@@ -117,26 +133,18 @@ export function StatusPanel({
                     <span className="npc-name">{npc.name || npcId}</span>
                     <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
                       {isActive && (
-                        <span
-                          className="npc-badge"
-                          style={{
-                            background: 'rgba(34, 197, 94, 0.15)',
-                            color: '#4ade80',
-                            borderColor: 'rgba(34, 197, 94, 0.4)',
-                            boxShadow: '0 0 4px rgba(34, 197, 94, 0.2)'
-                          }}
-                        >
+                        <span className="npc-badge npc-badge-active">
                           🟢 在场
                         </span>
                       )}
-                      {isTemp && <span className="npc-badge">[GM创造]</span>}
+                      {isTemp && <span className="npc-badge">萍水相逢</span>}
                     </div>
                   </div>
 
                   {/* Location tracking */}
                   {npc.location && (
                     <div className="npc-meta-row npc-location-row">
-                      <span className="npc-meta-label">📍 所在地:</span>
+                      <span className="npc-meta-label">所在:</span>
                       <span className="npc-location-val">{npc.location}</span>
                     </div>
                   )}
@@ -149,7 +157,7 @@ export function StatusPanel({
                   {/* Inner Thought OS */}
                   {npc.innerThought && (
                     <div className="npc-os-box">
-                      <span className="npc-os-label">💭 心声:</span>
+                      <span className="npc-os-label">心念:</span>
                       <span className="npc-os-text">“{npc.innerThought}”</span>
                     </div>
                   )}
@@ -159,13 +167,13 @@ export function StatusPanel({
                     <div className="npc-goals-box">
                       {npc.shortTermGoal && (
                         <div className="npc-goal-item">
-                          <span className="npc-goal-tag npc-goal-short">🎯 短期:</span>
+                          <span className="npc-goal-tag npc-goal-short">近谋:</span>
                           <span className="npc-goal-text">{npc.shortTermGoal}</span>
                         </div>
                       )}
                       {npc.longTermGoal && (
                         <div className="npc-goal-item">
-                          <span className="npc-goal-tag npc-goal-long">🌌 长期:</span>
+                          <span className="npc-goal-tag npc-goal-long">远志:</span>
                           <span className="npc-goal-text">{npc.longTermGoal}</span>
                         </div>
                       )}

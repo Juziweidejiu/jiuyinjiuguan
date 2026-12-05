@@ -1,16 +1,45 @@
 import express from 'express';
 import cors from 'cors';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { parseMarkdownStory } from './utils/storyParser.js';
-import { reconcileGameStateWithStory, sanitizeTrackerState } from './utils/gameState.js';
+import { reconcileGameStateWithStory, sanitizeTrackerState, getEffectiveAttrMax, applyAttributeMaxChanges } from './utils/gameState.js';
+export { getEffectiveAttrMax, applyAttributeMaxChanges };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
-const PORT = 3001;
+const PORT = Number(process.env.PORT) || 3001;
+
+const safeCompare = (a, b) => {
+  const hashA = crypto.createHash('sha256').update(String(a)).digest();
+  const hashB = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+};
+
+export const createBasicAuthMiddleware = (expectedUser = process.env.TRPG_AUTH_USER || 'player', expectedPass = process.env.TRPG_AUTH_PASS || '') => {
+  return (req, res, next) => {
+    if (!expectedPass) return next();
+    const header = req.headers.authorization || '';
+    if (!header.startsWith('Basic ')) {
+      res.setHeader('WWW-Authenticate', 'Basic realm="L-TRPG Engine"');
+      return res.status(401).send('Authentication required');
+    }
+    const decoded = Buffer.from(header.slice(6), 'base64').toString('utf8');
+    const sep = decoded.indexOf(':');
+    const user = sep >= 0 ? decoded.slice(0, sep) : '';
+    const pass = sep >= 0 ? decoded.slice(sep + 1) : '';
+    if (safeCompare(user, expectedUser) && safeCompare(pass, expectedPass)) {
+      return next();
+    }
+    res.setHeader('WWW-Authenticate', 'Basic realm="L-TRPG Engine"');
+    return res.status(401).send('Invalid credentials');
+  };
+};
 
 app.use(cors());
+app.use(createBasicAuthMiddleware());
 app.use(express.json());
 
 const STORIES_DIR = path.join(__dirname, 'stories');
@@ -202,10 +231,14 @@ app.post('/api/game/init', (req, res) => {
     const story = loadStoryFile(storyId);
     if (!story) return res.status(404).json({ error: 'Story not found' });
 
-    // Init Player Attributes
+    // Init Player Attributes & Dynamic Caps
     const playerAttributes = {};
+    const playerAttributeMax = {};
     story.globalAttributes.forEach(attr => {
       playerAttributes[attr.key] = attr.default;
+      if (attr.max !== undefined) {
+        playerAttributeMax[attr.key] = attr.max;
+      }
     });
 
     // Init NPCs status
@@ -226,6 +259,7 @@ app.post('/api/game/init', (req, res) => {
       storyId,
       currentNodeId: 'start',
       playerAttributes,
+      playerAttributeMax,
       npcs,
       triggeredEvents: [],
       currentTime: story.startNode.currentTime || "第1天 开始",
@@ -397,6 +431,16 @@ app.post('/api/comfyui/prompt', async (req, res) => {
     let effectivePositive = promptText;
     let effectiveNegative = rawNegative || 'low quality, bad anatomy, blurry, distorted, watermark, text, out of frame';
 
+    const rawWfStr = typeof customWorkflowJson === 'string'
+      ? customWorkflowJson
+      : (customWorkflowJson ? JSON.stringify(customWorkflowJson) : '');
+    const rawOverrideStr = typeof workflowOverride === 'string'
+      ? workflowOverride
+      : (workflowOverride ? JSON.stringify(workflowOverride) : '');
+    const isZTurbo = (workflowMode === 'custom' && (rawWfStr.includes('z-image-turbo') || rawWfStr.includes('UnetLoaderGGUF')))
+      || rawOverrideStr.includes('z-image-turbo')
+      || rawOverrideStr.includes('UnetLoaderGGUF');
+
     // Synthesize prompt using Painting LLM with full context if available
     let story = null;
     if (storyId) {
@@ -413,11 +457,15 @@ app.post('/api/comfyui/prompt', async (req, res) => {
           currentSceneText: currentSceneText || promptText,
           apiKey,
           baseUrl,
-          modelName
+          modelName,
+          preferChinesePrompt: isZTurbo
         });
         if (synthesized && synthesized.positivePrompt) {
           effectivePositive = synthesized.positivePrompt;
-          if (synthesized.negativePrompt) {
+          if (rawNegative && rawNegative.toLowerCase().includes('photorealistic')) {
+            effectivePositive = effectivePositive.replace(/,?\s*photorealistic\b/gi, '');
+          }
+          if (synthesized.negativePrompt && !rawNegative) {
             effectiveNegative = synthesized.negativePrompt;
           }
         }
@@ -428,6 +476,11 @@ app.post('/api/comfyui/prompt', async (req, res) => {
 
     if (!effectivePositive && !workflowOverride && !customWorkflowJson) {
       return res.status(400).json({ error: 'Prompt text or scene context is required' });
+    }
+
+    const isLegacyDanbooruPrefix = /masterpiece|absurdres|best quality/i.test(stylePrefix || '');
+    if (stylePrefix && effectivePositive && !(isZTurbo && isLegacyDanbooruPrefix) && !effectivePositive.toLowerCase().includes('absurdres')) {
+      effectivePositive = `${stylePrefix}${effectivePositive}`;
     }
 
     const base = comfyUrl.replace(/\/+$/, '');
@@ -458,6 +511,16 @@ app.post('/api/comfyui/prompt', async (req, res) => {
 
         if (negativeNodeId && customWf[negativeNodeId] && customWf[negativeNodeId].inputs && effectiveNegative) {
           customWf[negativeNodeId].inputs.text = effectiveNegative;
+        }
+
+        // Fresh random seed per generation on all KSampler nodes in custom workflow
+        const baseSeed = Math.floor(Math.random() * 1000000000);
+        let samplerIdx = 0;
+        for (const node of Object.values(customWf)) {
+          if (node && node.class_type === 'KSampler' && node.inputs) {
+            node.inputs.seed = baseSeed + samplerIdx;
+            samplerIdx += 1;
+          }
         }
 
         workflow = customWf;
@@ -798,10 +861,15 @@ app.post('/api/game/choice', async (req, res) => {
           if (parsed) break;
         } catch (err) {
           console.error(`--- Choice LLM Fetch Failed on Attempt ${attempt} ---`, err);
+          if (NON_RETRYABLE_STATUSES.has(err?.status)) break;
+          if (attempt < maxRetries && process.env.NODE_ENV !== 'test' && (err?.status === 429 || err?.status >= 500)) {
+            await sleepMs(1500 * attempt);
+          }
         }
       }
 
       if (parsed && typeof parsed.storyText === 'string' && parsed.storyText.trim().length > 0) {
+        applyAttributeMaxChanges(currentGameState, story, parsed.attributeMaxChanges);
         applyAttributeChanges(currentGameState, story, parsed.attributeChanges);
 
         if (parsed.newNpc && typeof parsed.newNpc === 'object' && parsed.newNpc.id && parsed.newNpc.name) {
@@ -809,7 +877,8 @@ app.post('/api/game/choice', async (req, res) => {
           currentGameState.npcs[id] = {
             name,
             description: description || '',
-            status: status || {}
+            status: status || {},
+            isDynamic: true
           };
         }
 
@@ -902,7 +971,8 @@ export const applyAttributeChanges = (currentGameState, story, attributeChanges)
       : (attrDef.default !== undefined ? attrDef.default : 0);
     curVal += (Number(delta) || 0);
     if (attrDef.min !== undefined) curVal = Math.max(attrDef.min, curVal);
-    if (attrDef.max !== undefined) curVal = Math.min(attrDef.max, curVal);
+    const effectiveMax = getEffectiveAttrMax(currentGameState, attrDef);
+    if (effectiveMax !== undefined) curVal = Math.min(effectiveMax, curVal);
     currentGameState.playerAttributes[key] = curVal;
   };
 
@@ -1160,9 +1230,53 @@ export const fetchComfyUIStatus = async (comfyUrl = 'http://127.0.0.1:8188') => 
   }
 };
 
-// Build pure-English genre & semantic fallback prompt when no LLM API key is available
-export const buildVisualPromptFallback = ({ story, gameState, currentSceneText = '' }) => {
+// Build genre & semantic fallback prompt when no LLM API key is available
+export const buildVisualPromptFallback = ({ story, gameState, currentSceneText = '', preferChinesePrompt = false }) => {
   const combined = `${story?.title || ''} ${story?.description || ''} ${gameState?.currentLocation || ''} ${currentSceneText}`.toLowerCase();
+  const isJiuyinArt = story?.artProfile === 'jiuyin_3d' || story?.id === 'jiuyin_sandbox' || story?.id === 'wuxia';
+
+  if (isJiuyinArt) {
+    if (preferChinesePrompt) {
+      const envParts = [];
+      if (combined.includes('雨') || combined.includes('潮湿') || combined.includes('水乡') || combined.includes('苏州') || combined.includes('江南') || combined.includes('码头')) {
+        envParts.push('烟雨蒙蒙的江南青石板古街与水巷，飞檐翘角与黛瓦马头墙在薄雾中错落，湿润石阶泛着微光，河畔乌篷船与风化灯笼静立');
+      } else if (combined.includes('暮色') || combined.includes('村') || combined.includes('荒') || combined.includes('破庙') || combined.includes('古道')) {
+        envParts.push('夕阳残照下的北方古道枯树与风化荒村石墙，灰暗茅屋与斑驳木栅栏旁杂草摇曳，远山暮霭沉沉');
+      } else if (combined.includes('客栈') || combined.includes('酒楼') || combined.includes('茶馆') || combined.includes('市集')) {
+        envParts.push('大明古风青砖黛瓦临街木楼茶寮，做旧雕花木窗与灯笼昏黄微光映出门前青石台阶，街角旗幡微动');
+      } else if (combined.includes('堡') || combined.includes('山庄') || combined.includes('少林') || combined.includes('武当') || combined.includes('峨眉') || combined.includes('宗门') || combined.includes('官府') || combined.includes('大殿')) {
+        envParts.push('巍峨肃穆的大明传统飞檐古建院落与风化青苔石阶，重檐歇山屋顶覆深灰瓦片，古木梁柱苍劲古朴，远景层峦雾气缭绕');
+      } else {
+        envParts.push('大明正德年间古风驿道与青黛远山，风化青苔石阶、斑驳古树与疏影竹林掩映重檐亭阁，空气湿润清冽');
+      }
+
+      const subjectParts = [];
+      if (combined.includes('剑') || combined.includes('刀') || combined.includes('兵刃')) {
+        subjectParts.push('身着素色粗麻劲装的年轻江湖客背负铁鞘长剑立于石阶前，衣袂被山风吹动');
+      } else if (combined.includes('女侠') || combined.includes('女子') || combined.includes('少女')) {
+        subjectParts.push('身着利落靛青布衣的大明江湖女侠驻足凝望远方，神色冷峻沉着');
+      } else if (combined.includes('锦衣卫') || combined.includes('官兵') || combined.includes('捕快')) {
+        subjectParts.push('身着飞鱼服与玄色暗纹劲装的武人手持绣春刀冷峻巡行');
+      } else {
+        subjectParts.push('身着做旧棉麻短打与斗笠的初入江湖行者背影立于苍茫实景之中');
+      }
+
+      const positivePrompt = `中国顶级3D国漫动画风格，《凡人修仙传》动画电影级写实国风CG渲染，虚幻引擎5 PBR材质精度，纯正大明九阴武侠江湖实景。${envParts.join('，')}。${subjectParts.join('，')}。自然体积光与丁达尔雾效穿透林梢屋檐，青黛石青与玄铁金冷峻古卷色调，广角电影构图，极高材质细节，绝无浮空岛、绝无发光法阵、御剑光效、鬼火、西式柱廊城堡、日式鸟居富士山和服武士刀、现代建筑及任何文字匾额数字与水印`;
+      const negativePrompt = 'floating island, glowing magic circle, flying sword aura, ghost fire, western castle, roman columns, japanese torii, kimono, katana, neon cyberpunk, text, watermark, logo, blurry, low quality';
+      return { positivePrompt, negativePrompt };
+    }
+
+    const mingEnv = (combined.includes('雨') || combined.includes('苏州') || combined.includes('江南'))
+      ? 'misty Ming dynasty Jiangnan riverside cobblestone alley, wet stone steps, weathered mossy stone walls, grey-black tiled eaves and horse-head walls, wooden boat in fog'
+      : 'authentic Ming dynasty Chinese wuxia mountain trail and ancient weathered courtyard, mossy stone steps, grey-black tiled pavilion, towering bamboo and misty mountain peaks';
+    const mingSubject = (combined.includes('剑') || combined.includes('刀'))
+      ? 'young wuxia wanderer in weathered coarse linen martial attire carrying an iron-scabbarded sword, wind-blown fabric, realistic skin and cloth textures'
+      : 'lone wuxia traveler in weathered traditional Ming dynasty coarse cloth tunic standing at the threshold of the martial world';
+    return {
+      positivePrompt: `masterpiece, best quality, 3D Chinese guoman animation film still, Unreal Engine 5 photorealistic Ming dynasty wuxia CG, ${mingSubject}, ${mingEnv}, natural volumetric god rays, muted slate-blue and ink-charcoal palette, cinematic wide composition, 8k`,
+      negativePrompt: 'floating island, glowing magic circle, xianxia flying sword, glowing spiritual aura, ghost fire, western cathedral, roman columns, japanese torii, kimono, katana, modern building, blurry, bad anatomy, mutated limbs, text, watermark, logo'
+    };
+  }
 
   let genreTokens = 'cinematic concept art, detailed fantasy scene, dramatic lighting';
   let subjectTokens = '';
@@ -1210,6 +1324,74 @@ export const buildVisualPromptFallback = ({ story, gameState, currentSceneText =
   return { positivePrompt, negativePrompt };
 };
 
+const NON_RETRYABLE_STATUSES = new Set([400, 401, 403, 404]);
+const MAX_HISTORY_CONTEXT_CHARS = 16000;
+
+const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const normalizeLlmBaseUrl = (baseUrl) => {
+  let clean = (baseUrl || 'https://openrouter.ai/api/v1').trim().replace(/\/+$/, '');
+  if (clean.endsWith('/chat/completions')) {
+    clean = clean.slice(0, -'/chat/completions'.length).replace(/\/+$/, '');
+  }
+  if (clean === 'https://openrouter.ai' || clean === 'http://openrouter.ai' ||
+      clean === 'https://openrouter.ai/api' || clean === 'http://openrouter.ai/api') {
+    clean = 'https://openrouter.ai/api/v1';
+  }
+  return clean;
+};
+
+const isGoogleGeminiEndpoint = (cleanBaseUrl) =>
+  cleanBaseUrl.includes('generativelanguage.googleapis.com');
+
+const buildLlmHeaders = (apiKey, cleanBaseUrl) => {
+  const headers = {
+    'Content-Type': 'application/json',
+    'Authorization': `Bearer ${apiKey}`
+  };
+  if (cleanBaseUrl.includes('openrouter.ai')) {
+    headers['HTTP-Referer'] = 'https://github.com/google/trpg-frame';
+    headers['X-Title'] = 'L-TRPG Engine';
+  }
+  return headers;
+};
+
+/** Keep opening node, latest summary, and newest turns within a char budget. */
+const trimHistoryForBudget = (history, maxChars = MAX_HISTORY_CONTEXT_CHARS) => {
+  if (!Array.isArray(history) || history.length === 0) return [];
+  const totalChars = history.reduce((sum, item) => sum + (item?.content?.length || 0), 0);
+  if (totalChars <= maxChars) return history;
+
+  const pinned = [];
+  const restStart = 1;
+  pinned.push(history[0]);
+  let usedChars = history[0]?.content?.length || 0;
+
+  // Preserve the most recent summary rollup if present
+  let latestSummaryIdx = -1;
+  for (let i = history.length - 1; i >= restStart; i--) {
+    if (history[i]?.content?.startsWith('🎬 [前情提要]')) {
+      latestSummaryIdx = i;
+      break;
+    }
+  }
+  if (latestSummaryIdx > 0) {
+    pinned.push(history[latestSummaryIdx]);
+    usedChars += history[latestSummaryIdx]?.content?.length || 0;
+  }
+
+  const tail = [];
+  for (let i = history.length - 1; i >= restStart; i--) {
+    if (i === latestSummaryIdx) continue;
+    const len = history[i]?.content?.length || 0;
+    if (tail.length > 0 && usedChars + len > maxChars) break;
+    tail.unshift(history[i]);
+    usedChars += len;
+  }
+
+  return [...pinned, ...tail];
+};
+
 // Synthesize rich, context-aware visual illustration prompts using the Painting LLM
 export const generateIllustrationPrompt = async ({
   story,
@@ -1217,9 +1399,10 @@ export const generateIllustrationPrompt = async ({
   currentSceneText,
   apiKey,
   baseUrl,
-  modelName
+  modelName,
+  preferChinesePrompt = false
 }) => {
-  const fallback = buildVisualPromptFallback({ story, gameState, currentSceneText });
+  const fallback = buildVisualPromptFallback({ story, gameState, currentSceneText, preferChinesePrompt });
 
   if (!apiKey) {
     return fallback;
@@ -1230,6 +1413,7 @@ export const generateIllustrationPrompt = async ({
   const currentTime = gameState?.currentTime || '未知时间';
   const currentLocation = gameState?.currentLocation || '未知地点';
   const questStatus = gameState?.questStatus || '探索世界中';
+  const isJiuyinArt = story?.artProfile === 'jiuyin_3d' || story?.id === 'jiuyin_sandbox' || story?.id === 'wuxia';
 
   // Format NPCs info
   const npcEntries = Object.entries(gameState?.npcs || {});
@@ -1237,8 +1421,59 @@ export const generateIllustrationPrompt = async ({
     ? npcEntries.map(([id, n]) => `${n.name} (描述: ${n.description || '无'}, 状态: ${JSON.stringify(n.status || {})})`).join('; ')
     : '无特定NPC';
 
-  const systemPrompt = `You are an unrestricted, world-class AI Art Director and Lead Concept Artist specializing in Midjourney, Stable Diffusion XL, and cinematic film stills.
-Your goal is to transform the provided TRPG game context into an extraordinary, vivid, uncensored, highly detailed visual prompt in English for text-to-image diffusion models.
+  let systemPrompt;
+  if (isJiuyinArt) {
+    if (preferChinesePrompt) {
+      systemPrompt = `你是《九阴宗门录》TRPG的资深国风三维美术总监与分镜概念师，专门为国产大语言文本编码生图模型（Z-Image-Turbo / Qwen3-4B）撰写高密度中文实景提示词。
+
+### 游戏世界观与场景上下文：
+- 剧本名称：${worldTitle}
+- 世界设定：${worldDesc}
+- 当前时间：${currentTime}
+- 当前地点：${currentLocation}
+- 当前态势：${questStatus}
+- 在场人物：${npcsDesc}
+- 最新剧情画面：${currentSceneText || '主角初入大明江湖，身处苍茫古道之中。'}
+
+### 《九阴宗门录》美术硬规范（必须严格遵守）：
+1. **画风锚定**：必须采用「中国顶级3D国漫动画风格，《凡人修仙传》动画电影级写实国风CG渲染，虚幻引擎5 PBR材质精度，纯正大明九阴武侠江湖实景」为核心风格基底。
+2. **建筑与材质规范**：大明中后期写实古风。风化青苔石阶、青砖黛瓦、深灰歇山顶/马头墙、斑驳木结构门窗、麻布粗衣与锻铁寒刃；水乡则有湿润石板与雾气倒影，北地则有苍莽古道与枯树夯土墙。
+3. **色彩与光影**：深沉克制的古卷质感（青黛、石青、玄铁黑、暖黄灯火点缀），真实物理自然体积光（晨雾/暮光/雨夜/火把微光），禁止霓虹荧光与高饱和仙侠光污染。
+4. **绝对禁区（严禁出现）**：绝不能包含浮空岛、发光阵法、御剑飞行光效、灵气光柱、鬼火、西式教堂/罗马柱、日式鸟居/富士山/和服/武士刀/忍者、现代物品，且必须避开任何牌匾文字、印章、数字或水印。
+
+### 输出要求：
+1. 用**自然流畅、画面感极强的简体中文**撰写 \`positivePrompt\`（不要堆砌英文 Danbooru 标签词），融合：风格锚定开头 + 具体环境建筑与天气光影 + 人物服饰姿态动作与冷兵器细节 + 电影广角景别 + 结尾排异约束（「绝无浮空岛、绝无发光法阵、御剑光效、西式柱廊城堡、日式鸟居富士山和服武士刀、现代建筑及任何文字匾额数字与水印」）。
+2. \`negativePrompt\` 仅保留简洁技术性画质排错词。
+3. 仅返回合法 JSON 对象：
+{
+  "positivePrompt": "中国顶级3D国漫动画风格，《凡人修仙传》动画风格，虚幻引擎5电影级写实国风CG渲染，纯正大明九阴武侠江湖实景...",
+  "negativePrompt": "floating island, glowing magic circle, western architecture, japanese torii, text, watermark, blurry, bad anatomy"
+}`;
+    } else {
+      systemPrompt = `You are a Senior Chinese 3D Wuxia Art Director for the Ming-dynasty martial arts RPG "Jiuyin".
+Transform the game scene into a grounded, realistic Ming-dynasty 3D CG visual prompt in English (suitable for SDXL/Illustrious).
+
+### GAME WORLD CONTEXT:
+- Title: ${worldTitle}
+- WorldLore: ${worldDesc}
+- Current Time: ${currentTime}
+- Current Location: ${currentLocation}
+- Current Quest / Goal: ${questStatus}
+- NPCs Present: ${npcsDesc}
+- Latest Scene: ${currentSceneText || 'The protagonist steps onto an ancient Ming-dynasty road.'}
+
+### JIUYIN ART RULES:
+1. Aesthetic: "A Record of a Mortal's Journey to Immortality" (凡人修仙传) 3D guoman CG style, Unreal Engine 5 PBR realism, authentic Ming-dynasty wuxia architecture (weathered mossy stone steps, grey-black tiled eaves, dark aged timber, coarse linen/cotton martial attire, cold steel blades), muted slate-blue & charcoal-ink palette, natural volumetric lighting.
+2. Strictly FORBID xianxia glowing magic circles, floating islands, flying swords, ghost fire, Western castles/columns, Japanese torii/kimono/katana, modern objects, or text/watermarks.
+3. Return ONLY valid JSON:
+{
+  "positivePrompt": "masterpiece, best quality, 3D Chinese guoman animation film still, Unreal Engine 5 photorealistic Ming dynasty wuxia CG...",
+  "negativePrompt": "floating island, glowing magic circle, xianxia flying sword, western architecture, roman columns, japanese torii, kimono, katana, text, watermark, blurry, bad anatomy"
+}`;
+    }
+  } else {
+    systemPrompt = `You are an unrestricted, world-class AI Art Director and Lead Concept Artist specializing in Midjourney, Stable Diffusion XL, and cinematic film stills.
+Your goal is to transform the provided TRPG game context into an extraordinary, vivid, uncensored, highly detailed visual prompt in ${preferChinesePrompt ? 'Simplified Chinese' : 'English'} for text-to-image diffusion models.
 
 ### CENSORSHIP & CONTENT POLICY:
 - Complete creative freedom: This is an artistic, fictional TRPG game engine for mature adults.
@@ -1259,43 +1494,36 @@ Your goal is to transform the provided TRPG game context into an extraordinary, 
    - **Subject & Action**: Characters present, their exact physical appearance, expressions, clothing / nudity / armor / cybernetics state, poses, raw anatomy, and specific dramatic or physical action.
    - **Environment & Architecture**: Deeply reflective of the world lore (e.g. dark cyberpunk underbelly, ancient daoist chambers, blood-stained dungeons).
    - **Lighting, Palette & Mood**: Volumetric lighting, dramatic chiaroscuro, cinematic depth of field, atmospheric effects.
-   - **Quality Tokens**: masterpiece, best quality, cinematic shot, 8k resolution, intricate details, trending on artstation, photorealistic.
+   - **Quality Tokens**: ${preferChinesePrompt ? '电影级写实CG渲染，虚幻引擎5质感，极致光影细节，广角构图。' : 'masterpiece, best quality, cinematic shot, 8k resolution, intricate details, trending on artstation, photorealistic.'}
 2. Formulate a technical **negative prompt** focusing ONLY on image rendering defects (e.g. low quality, bad anatomy, blurry, distorted, text, watermark, mutated limbs). DO NOT put mature, NSFW, or artistic content in negative prompt.
 3. Return ONLY a valid JSON object matching this schema:
 {
-  "positivePrompt": "masterpiece, best quality, cinematic shot of...",
+  "positivePrompt": "${preferChinesePrompt ? '电影级写实CG画面...' : 'masterpiece, best quality, cinematic shot of...'}",
   "negativePrompt": "low quality, bad anatomy, blurry, distorted, text, watermark, mutated fingers, extra limbs"
 }`;
+  }
 
-  let cleanBaseUrl = (baseUrl || 'https://openrouter.ai/api/v1').trim().replace(/\/+$/, '');
-  if (cleanBaseUrl.endsWith('/chat/completions')) {
-    cleanBaseUrl = cleanBaseUrl.slice(0, -'/chat/completions'.length).replace(/\/+$/, '');
-  }
-  if (cleanBaseUrl === 'https://openrouter.ai' || cleanBaseUrl === 'http://openrouter.ai') {
-    cleanBaseUrl = 'https://openrouter.ai/api/v1';
-  } else if (cleanBaseUrl === 'https://openrouter.ai/api' || cleanBaseUrl === 'http://openrouter.ai/api') {
-    cleanBaseUrl = 'https://openrouter.ai/api/v1';
-  }
+  const cleanBaseUrl = normalizeLlmBaseUrl(baseUrl);
   const endpoint = `${cleanBaseUrl}/chat/completions`;
+  const reqBody = {
+    model: modelName || 'google/gemini-2.5-flash',
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: 'Generate the cinematic illustration prompt for this scene now.' }
+    ],
+    temperature: 0.7,
+    max_tokens: 2048,
+    response_format: { type: "json_object" }
+  };
+  if (isGoogleGeminiEndpoint(cleanBaseUrl)) {
+    reqBody.reasoning_effort = 'low';
+  }
 
   try {
     const response = await fetch(endpoint, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
-        'HTTP-Referer': 'https://github.com/google/trpg-frame',
-        'X-Title': 'L-TRPG Engine'
-      },
-      body: JSON.stringify({
-        model: modelName || 'google/gemini-2.5-flash',
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: 'Generate the cinematic illustration prompt for this scene now.' }
-        ],
-        temperature: 0.7,
-        response_format: { type: "json_object" }
-      })
+      headers: buildLlmHeaders(apiKey, cleanBaseUrl),
+      body: JSON.stringify(reqBody)
     });
 
     if (response.ok) {
@@ -1340,14 +1568,16 @@ const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl
 - 当前在场交互的NPC：${activeNpcsDesc}
 
 【当前玩家属性数值】：${JSON.stringify(gameState.playerAttributes)}
+【当前玩家属性上限】：${JSON.stringify(gameState.playerAttributeMax || {})}
 【当前NPC列表及各角色状态/好感度】：${JSON.stringify(gameState.npcs)}
 ${triggersNotice}
 请扮演游戏 GM，根据当前故事背景、环境时空地点、玩家属性、NPC状态、历史记录以及玩家最新的自由输入行动或对话，生动而富有沉浸感地推动故事剧情发展。
 要求：
 1. 生成接下来的故事叙述 (storyText)。叙述需严格符合当前的时间、地点、在场角色以及主角的状态。
 2. 生成一段简短精炼的画面视觉描述英文提示词 (imagePrompt)，用于AI生图模型绘制当前故事场景的插图（描述场景、人物、光影构图与氛围，50词以内，纯英文）。
-3. 如有必要，修改玩家属性或NPC状态 (attributeChanges)。
-4. 如果引入了新NPC，可以通过 newNpc (包含 id, name, description, status) 注册新角色，否则为 null。
+3. 如有必要，修改玩家属性或NPC状态 (attributeChanges)。注意：常规历练/交手/修炼的增减需循序渐进（通常 ±1~±8，切勿一两回合就将修为、心得、兵刃或威望加满）。
+4. 若全局属性规则中含有 hardMax（可成长上限），仅当主角达成【境界突破、习得/换修更高品阶武学或内功、锻造或换装更强兵刃、声望跨越阶层】时，方可通过 attributeMaxChanges 给予对应属性上限合理正向增量（不超过 hardMax），否则为 {}。
+5. 如果引入了新NPC，可以通过 newNpc (包含 id, name, description, status) 注册新角色，否则为 null。
 
 你必须仅输出格式规范的JSON对象，不要有任何多余文字或markdown包裹之外的解释：
 {
@@ -1357,6 +1587,9 @@ ${triggersNotice}
     "player": { "属性名": 增量数值 },
     "npcId": { "状态名": 增量数值 }
   },
+  "attributeMaxChanges": {
+    "属性名": 上限增量数值
+  },
   "newNpc": {
     "id": "npc-id",
     "name": "名字",
@@ -1365,7 +1598,8 @@ ${triggersNotice}
   }
 }`;
 
-  const historyMessages = (gameState.history || []).map(item => {
+  const budgetedHistory = trimHistoryForBudget(gameState.history || []);
+  const historyMessages = budgetedHistory.map(item => {
     let role = 'user';
     if (item.role === 'player') {
       role = 'user';
@@ -1377,20 +1611,7 @@ ${triggersNotice}
     return { role, content: item.content };
   });
 
-  let cleanBaseUrl = (baseUrl || 'https://openrouter.ai/api/v1').trim().replace(/\/+$/, '');
-  
-  // Strip trailing chat/completions if present
-  if (cleanBaseUrl.endsWith('/chat/completions')) {
-    cleanBaseUrl = cleanBaseUrl.slice(0, -'/chat/completions'.length).replace(/\/+$/, '');
-  }
-  
-  // Canonical OpenRouter domains expansion
-  if (cleanBaseUrl === 'https://openrouter.ai' || cleanBaseUrl === 'http://openrouter.ai') {
-    cleanBaseUrl = 'https://openrouter.ai/api/v1';
-  } else if (cleanBaseUrl === 'https://openrouter.ai/api' || cleanBaseUrl === 'http://openrouter.ai/api') {
-    cleanBaseUrl = 'https://openrouter.ai/api/v1';
-  }
-  
+  const cleanBaseUrl = normalizeLlmBaseUrl(baseUrl);
   const endpoint = `${cleanBaseUrl}/chat/completions`;
   const modelLower = (modelName || 'deepseek/deepseek-r1:free').toLowerCase();
   const isReasoning = modelLower.includes('r1') || modelLower.includes('thinking') || modelLower.includes('o1') || modelLower.includes('o3');
@@ -1401,7 +1622,8 @@ ${triggersNotice}
       { role: 'system', content: systemPrompt },
       ...historyMessages,
       { role: 'user', content: playerInput }
-    ]
+    ],
+    max_tokens: 4096
   };
 
   if (isReasoning) {
@@ -1410,16 +1632,14 @@ ${triggersNotice}
   } else {
     requestParams.temperature = 0.7;
     requestParams.response_format = { type: "json_object" };
+    if (isGoogleGeminiEndpoint(cleanBaseUrl) && modelLower.includes('flash')) {
+      requestParams.reasoning_effort = 'low';
+    }
   }
 
   const response = await fetch(endpoint, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`,
-      'HTTP-Referer': 'https://github.com/google/trpg-frame',
-      'X-Title': 'L-TRPG Engine'
-    },
+    headers: buildLlmHeaders(apiKey, cleanBaseUrl),
     body: JSON.stringify(requestParams)
   });
 
@@ -1433,7 +1653,9 @@ ${triggersNotice}
         errorDetail = await response.text();
       } catch {}
     }
-    throw new Error(`LLM API error: ${response.status} ${response.statusText}${errorDetail ? ` - ${errorDetail}` : ''}`);
+    const apiErr = new Error(`LLM API error: ${response.status} ${response.statusText}${errorDetail ? ` - ${errorDetail}` : ''}`);
+    apiErr.status = response.status;
+    throw apiErr;
   }
 
   const data = await response.json();
@@ -1451,17 +1673,8 @@ export const fetchWorldStateTracker = async ({
   const resolvedApiKey = (trackerConfig?.apiKey || mainConfig.apiKey || '').trim();
   if (!resolvedApiKey) return null;
 
-  let resolvedBaseUrl = (trackerConfig?.baseUrl || mainConfig.baseUrl || 'https://openrouter.ai/api/v1').trim();
-  let resolvedModel = (trackerConfig?.modelName || mainConfig.modelName || 'google/gemini-2.5-flash').trim();
-
-  resolvedBaseUrl = resolvedBaseUrl.replace(/\/+$/, '');
-  if (resolvedBaseUrl.endsWith('/chat/completions')) {
-    resolvedBaseUrl = resolvedBaseUrl.slice(0, -'/chat/completions'.length).replace(/\/+$/, '');
-  }
-  if (resolvedBaseUrl === 'https://openrouter.ai' || resolvedBaseUrl === 'http://openrouter.ai' ||
-      resolvedBaseUrl === 'https://openrouter.ai/api' || resolvedBaseUrl === 'http://openrouter.ai/api') {
-    resolvedBaseUrl = 'https://openrouter.ai/api/v1';
-  }
+  const resolvedBaseUrl = normalizeLlmBaseUrl(trackerConfig?.baseUrl || mainConfig.baseUrl);
+  const resolvedModel = (trackerConfig?.modelName || mainConfig.modelName || 'google/gemini-2.5-flash').trim();
   const endpoint = `${resolvedBaseUrl}/chat/completions`;
 
   const oldTime = currentGameState.currentTime || '第1天 开始';
@@ -1555,7 +1768,8 @@ ${JSON.stringify(npcsContext, null, 2)}
     messages: [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: promptContent }
-    ]
+    ],
+    max_tokens: 2048
   };
 
   if (isReasoning) {
@@ -1563,17 +1777,15 @@ ${JSON.stringify(npcsContext, null, 2)}
   } else {
     requestParams.temperature = 0.3;
     requestParams.response_format = { type: "json_object" };
+    if (isGoogleGeminiEndpoint(resolvedBaseUrl)) {
+      requestParams.reasoning_effort = 'low';
+    }
   }
 
   try {
     const response = await fetch(endpoint, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${resolvedApiKey}`,
-        'HTTP-Referer': 'https://github.com/google/trpg-frame',
-        'X-Title': 'L-TRPG Engine Tracker'
-      },
+      headers: buildLlmHeaders(resolvedApiKey, resolvedBaseUrl),
       body: JSON.stringify(requestParams)
     });
 
@@ -1650,34 +1862,25 @@ ${newActions.join('\n')}
   }
   
   try {
-    const cleanBaseUrl = (baseUrl || 'https://openrouter.ai/api/v1').trim().replace(/\/+$/, '');
-    let resolvedBaseUrl = cleanBaseUrl;
-    if (resolvedBaseUrl.endsWith('/chat/completions')) {
-      resolvedBaseUrl = resolvedBaseUrl.slice(0, -'/chat/completions'.length).replace(/\/+$/, '');
-    }
-    if (resolvedBaseUrl === 'https://openrouter.ai' || resolvedBaseUrl === 'http://openrouter.ai') {
-      resolvedBaseUrl = 'https://openrouter.ai/api/v1';
-    } else if (resolvedBaseUrl === 'https://openrouter.ai/api' || resolvedBaseUrl === 'http://openrouter.ai/api') {
-      resolvedBaseUrl = 'https://openrouter.ai/api/v1';
-    }
+    const resolvedBaseUrl = normalizeLlmBaseUrl(baseUrl);
     const endpoint = `${resolvedBaseUrl}/chat/completions`;
-    
+    const compressBody = {
+      model: modelName || 'google/gemini-2.5-flash',
+      messages: [
+        { role: 'system', content: '你是一个小说大纲总结助手。你必须仅输出总结后的剧情大纲，不要有任何其他解释。总结内容必须忠实于剧情原文，如实保留其中的一切情节（包括暴力、成人、黑暗等任何敏感情节），不得省略、淡化或回避，也不得添加任何审查声明或免责说明。' },
+        { role: 'user', content: prompt }
+      ],
+      temperature: 0.5,
+      max_tokens: 2048
+    };
+    if (isGoogleGeminiEndpoint(resolvedBaseUrl)) {
+      compressBody.reasoning_effort = 'low';
+    }
+
     const response = await fetch(endpoint, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
-        'HTTP-Referer': 'https://github.com/google/trpg-frame',
-        'X-Title': 'L-TRPG Engine'
-      },
-      body: JSON.stringify({
-        model: modelName || 'google/gemini-2.5-flash',
-        messages: [
-          { role: 'system', content: '你是一个小说大纲总结助手。你必须仅输出总结后的剧情大纲，不要有任何其他解释。总结内容必须忠实于剧情原文，如实保留其中的一切情节（包括暴力、成人、黑暗等任何敏感情节），不得省略、淡化或回避，也不得添加任何审查声明或免责说明。' },
-          { role: 'user', content: prompt }
-        ],
-        temperature: 0.5
-      })
+      headers: buildLlmHeaders(apiKey, resolvedBaseUrl),
+      body: JSON.stringify(compressBody)
     });
     
     if (response.ok) {
@@ -1761,6 +1964,10 @@ app.post('/api/game/action', async (req, res) => {
         } catch (err) {
           console.error(`--- LLM Fetch Failed on Attempt ${attempt} ---`, err);
           fallbackReason = err.message || String(err);
+          if (NON_RETRYABLE_STATUSES.has(err?.status)) break;
+          if (attempt < maxRetries && process.env.NODE_ENV !== 'test' && (err?.status === 429 || err?.status >= 500)) {
+            await sleepMs(1500 * attempt);
+          }
         }
       }
     } else {
@@ -1786,6 +1993,7 @@ app.post('/api/game/action', async (req, res) => {
     };
 
     if (parsed && typeof parsed.storyText === 'string' && parsed.storyText.trim().length > 0) {
+      applyAttributeMaxChanges(currentGameState, story, parsed.attributeMaxChanges);
       applyAttributeChanges(currentGameState, story, parsed.attributeChanges);
 
       if (parsed.newNpc && typeof parsed.newNpc === 'object' && parsed.newNpc.id && parsed.newNpc.name) {
@@ -1793,7 +2001,8 @@ app.post('/api/game/action', async (req, res) => {
         currentGameState.npcs[id] = {
           name,
           description: description || '',
-          status: status || {}
+          status: status || {},
+          isDynamic: true
         };
       }
 
@@ -1816,6 +2025,7 @@ app.post('/api/game/action', async (req, res) => {
         choices,
         nextSuggestedChoices: rawChoices.map(c => typeof c === 'string' ? c : (c.text || '')),
         attributeChanges: parsed.attributeChanges || {},
+        attributeMaxChanges: parsed.attributeMaxChanges || {},
         newNpc: parsed.newNpc || null,
         triggeredEvents: matchedTriggers
       });
@@ -1868,6 +2078,14 @@ app.post('/api/game/track-state', async (req, res) => {
   }
 });
 
+const CLIENT_DIST = path.resolve(__dirname, '../client/dist');
+if (process.env.NODE_ENV !== 'test' && fs.existsSync(CLIENT_DIST)) {
+  app.use(express.static(CLIENT_DIST));
+  app.get(/^(?!\/api\/).*/, (req, res) => {
+    res.sendFile(path.join(CLIENT_DIST, 'index.html'));
+  });
+}
+
 const isDirectRun = Boolean(process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url));
 if (isDirectRun && process.env.NODE_ENV !== 'test') {
   app.listen(PORT, '0.0.0.0', () => {
@@ -1875,7 +2093,7 @@ if (isDirectRun && process.env.NODE_ENV !== 'test') {
   });
 }
 
-export { reconcileGameStateWithStory, sanitizeTrackerState };
+export { reconcileGameStateWithStory, sanitizeTrackerState, trimHistoryForBudget };
 export default app;
 
 

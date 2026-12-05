@@ -13,6 +13,7 @@ export function reconcileGameStateWithStory(currentGameState, story) {
     ...currentGameState,
     npcs: { ...(currentGameState.npcs || {}) },
     playerAttributes: { ...(currentGameState.playerAttributes || {}) },
+    playerAttributeMax: { ...(currentGameState.playerAttributeMax || {}) },
     activeNpcs: Array.isArray(currentGameState.activeNpcs) ? [...currentGameState.activeNpcs] : []
   };
 
@@ -88,7 +89,7 @@ export function reconcileGameStateWithStory(currentGameState, story) {
     }
   });
 
-  // 2. Reconcile Player Attributes
+  // 2. Reconcile Player Attributes & Dynamic Caps
   if (Array.isArray(story.globalAttributes)) {
     const globalKeySet = new Set(story.globalAttributes.map(a => a.key).filter(Boolean));
     story.globalAttributes.forEach(attr => {
@@ -96,11 +97,23 @@ export function reconcileGameStateWithStory(currentGameState, story) {
         if (nextState.playerAttributes[attr.key] === undefined) {
           nextState.playerAttributes[attr.key] = attr.default !== undefined ? attr.default : 0;
         }
+        if (attr.max !== undefined) {
+          const existingCap = nextState.playerAttributeMax[attr.key];
+          const hardMax = attr.hardMax !== undefined ? Math.max(attr.max, attr.hardMax) : attr.max;
+          nextState.playerAttributeMax[attr.key] = (typeof existingCap === 'number' && !Number.isNaN(existingCap))
+            ? Math.min(hardMax, Math.max(attr.max, existingCap))
+            : attr.max;
+        }
       }
     });
     Object.keys(nextState.playerAttributes).forEach(k => {
       if (!globalKeySet.has(k)) {
         delete nextState.playerAttributes[k];
+      }
+    });
+    Object.keys(nextState.playerAttributeMax).forEach(k => {
+      if (!globalKeySet.has(k)) {
+        delete nextState.playerAttributeMax[k];
       }
     });
   }
@@ -112,6 +125,41 @@ export function reconcileGameStateWithStory(currentGameState, story) {
   }
 
   return nextState;
+}
+
+export function getEffectiveAttrMax(gameState, attrDef) {
+  if (!attrDef) return 100;
+  const baseMax = attrDef.max !== undefined ? attrDef.max : 100;
+  const hardMax = attrDef.hardMax !== undefined ? Math.max(baseMax, attrDef.hardMax) : baseMax;
+  const customMax = gameState?.playerAttributeMax?.[attrDef.key];
+  if (typeof customMax === 'number' && !Number.isNaN(customMax)) {
+    return Math.min(hardMax, Math.max(baseMax, customMax));
+  }
+  return baseMax;
+}
+
+export function applyAttributeMaxChanges(currentGameState, story, attributeMaxChanges) {
+  if (!currentGameState || !story || !attributeMaxChanges || typeof attributeMaxChanges !== 'object') return;
+  const globalAttrs = Array.isArray(story.globalAttributes) ? story.globalAttributes : [];
+  if (!currentGameState.playerAttributeMax || typeof currentGameState.playerAttributeMax !== 'object') {
+    currentGameState.playerAttributeMax = {};
+  }
+
+  const updates = (attributeMaxChanges.player && typeof attributeMaxChanges.player === 'object')
+    ? attributeMaxChanges.player
+    : attributeMaxChanges;
+
+  Object.entries(updates).forEach(([key, delta]) => {
+    const attrDef = globalAttrs.find(a => a.key === key);
+    if (!attrDef || attrDef.hardMax === undefined) return;
+    const numDelta = Number(delta);
+    if (!Number.isFinite(numDelta) || numDelta === 0) return;
+
+    const curCap = getEffectiveAttrMax(currentGameState, attrDef);
+    const baseMax = attrDef.max !== undefined ? attrDef.max : 100;
+    const hardMax = Math.max(baseMax, attrDef.hardMax);
+    currentGameState.playerAttributeMax[key] = Math.min(hardMax, Math.max(baseMax, Math.round(curCap + numDelta)));
+  });
 }
 
 /**

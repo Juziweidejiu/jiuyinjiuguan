@@ -254,6 +254,7 @@ body {
   left: 0;
   right: 0;
   bottom: 0;
+  padding: 1rem;
   background: rgba(5, 7, 12, 0.75);
   backdrop-filter: blur(4px);
   display: flex;
@@ -278,6 +279,7 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-shrink: 0;
   padding: 1.25rem 1.5rem;
   border-bottom: 1px solid rgba(148, 163, 184, 0.1);
   background: rgba(15, 23, 42, 0.6);
@@ -315,10 +317,35 @@ body {
 .modal-footer {
   display: flex;
   justify-content: flex-end;
+  flex-shrink: 0;
   gap: 0.75rem;
   padding: 1rem 1.5rem;
   background: rgba(15, 23, 42, 0.4);
   border-top: 1px solid rgba(148, 163, 184, 0.1);
+}
+
+.settings-modal-content {
+  width: min(94vw, 620px);
+  max-width: 620px;
+  max-height: 90vh;
+  max-height: 90dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-modal-form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.settings-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 @keyframes fadeIn {

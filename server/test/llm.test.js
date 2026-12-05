@@ -1,6 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert';
-import app, { extractJson, applyAttributeChanges, compressHistory, checkAndCollectActiveTriggers, evaluateActiveTriggers, buildComfyUIWorkflow, fetchComfyUIStatus, generateIllustrationPrompt, buildVisualPromptFallback } from '../index.js';
+import app, { extractJson, applyAttributeChanges, applyAttributeMaxChanges, getEffectiveAttrMax, compressHistory, checkAndCollectActiveTriggers, evaluateActiveTriggers, buildComfyUIWorkflow, fetchComfyUIStatus, generateIllustrationPrompt, buildVisualPromptFallback, trimHistoryForBudget, createBasicAuthMiddleware } from '../index.js';
+import { reconcileGameStateWithStory } from '../utils/gameState.js';
 
 let server;
 let baseUrl;
@@ -1246,6 +1247,309 @@ test('sanitizeTrackerState falls back to previous state when tracker output is i
   assert.strictEqual(result3.npcs['npc-k'].shortTermGoal, '联系虎爪帮打手封锁街区');
   assert.strictEqual(result3.npcs['npc-k'].longTermGoal, '免遭帮派惩罚');
 });
+
+test('trimHistoryForBudget preserves opening, latest summary, and newest turns within budget', () => {
+  const history = [
+    { role: 'system', content: 'OPENING' },
+    { role: 'player', content: 'A'.repeat(200) },
+    { role: 'director', content: 'B'.repeat(200) },
+    { role: 'system', content: '🎬 [前情提要] SUMMARY' },
+    { role: 'player', content: 'C'.repeat(200) },
+    { role: 'director', content: 'LATEST_DIR' }
+  ];
+  const trimmed = trimHistoryForBudget(history, 260);
+  assert.strictEqual(trimmed[0].content, 'OPENING');
+  assert.strictEqual(trimmed[1].content, '🎬 [前情提要] SUMMARY');
+  assert.strictEqual(trimmed[trimmed.length - 1].content, 'LATEST_DIR');
+  assert.ok(trimmed.length < history.length);
+});
+
+test('/api/game/action sends Gemini compat params and aborts retries immediately on 401', async () => {
+  const originalFetch = globalThis.fetch;
+  let callCount = 0;
+  let capturedBody = null;
+  let capturedHeaders = null;
+
+  globalThis.fetch = async (url, options) => {
+    if (typeof url === 'string' && url.includes('generativelanguage.googleapis.com')) {
+      callCount += 1;
+      capturedBody = JSON.parse(options.body);
+      capturedHeaders = options.headers;
+      return {
+        ok: false,
+        status: 401,
+        statusText: 'Unauthorized',
+        json: async () => ({ error: { message: 'API key not valid' } })
+      };
+    }
+    return originalFetch(url, options);
+  };
+
+  try {
+    const initRes = await fetch(`${baseUrl}/api/game/init`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storyId: 'cyberpunk' })
+    });
+    const { gameState } = await initRes.json();
+
+    const actionRes = await fetch(`${baseUrl}/api/game/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerInput: '查看街角',
+        gameState,
+        apiKey: 'bad-google-key',
+        baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+        modelName: 'gemini-3.8-flash'
+      })
+    });
+    assert.strictEqual(actionRes.status, 200);
+    const data = await actionRes.json();
+    assert.strictEqual(data.isFallback, true);
+    assert.strictEqual(callCount, 1);
+    assert.strictEqual(capturedBody.max_tokens, 4096);
+    assert.strictEqual(capturedBody.reasoning_effort, 'low');
+    assert.strictEqual(capturedHeaders['HTTP-Referer'], undefined);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('createBasicAuthMiddleware enforces credentials when password is set and bypasses when empty', () => {
+  const openMw = createBasicAuthMiddleware('player', '');
+  let passed = false;
+  openMw({ headers: {} }, {}, () => { passed = true; });
+  assert.strictEqual(passed, true);
+
+  const lockedMw = createBasicAuthMiddleware('wuxia', 'secret-123');
+  let status = 200;
+  let headers = {};
+  const mockRes = {
+    setHeader: (k, v) => { headers[k] = v; },
+    status: (code) => { status = code; return { send: () => {} }; }
+  };
+
+  passed = false;
+  lockedMw({ headers: {} }, mockRes, () => { passed = true; });
+  assert.strictEqual(passed, false);
+  assert.strictEqual(status, 401);
+  assert.match(headers['WWW-Authenticate'], /Basic/);
+
+  status = 200;
+  passed = false;
+  const goodToken = Buffer.from('wuxia:secret-123').toString('base64');
+  lockedMw({ headers: { authorization: `Basic ${goodToken}` } }, mockRes, () => { passed = true; });
+  assert.strictEqual(passed, true);
+  assert.strictEqual(status, 200);
+});
+
+test('generateIllustrationPrompt and buildVisualPromptFallback enforce Jiuyin Ming-dynasty 3D art guide', async () => {
+  const jiuyinStory = {
+    id: 'jiuyin_sandbox',
+    artProfile: 'jiuyin_3d',
+    title: '问剑九阴：大明江湖沙盒',
+    description: '大明正德年间写实武侠江湖，包含青云堡与七大宗门。'
+  };
+  const gameState = {
+    currentTime: '正德三年 · 四月中旬',
+    currentLocation: '苏州官道雨巷',
+    npcs: {}
+  };
+
+  // 1. Offline fallback with Z-Turbo (preferChinesePrompt: true) — even with 青云/宗门 keywords must NOT become xianxia
+  const cnFallback = await generateIllustrationPrompt({
+    story: jiuyinStory,
+    gameState,
+    currentSceneText: '细雨打湿青石板，少年侠客背剑前行。',
+    apiKey: '',
+    preferChinesePrompt: true
+  });
+  assert.match(cnFallback.positivePrompt, /凡人修仙传/);
+  assert.match(cnFallback.positivePrompt, /大明九阴武侠江湖实景/);
+  assert.match(cnFallback.positivePrompt, /绝无浮空岛/);
+  assert.match(cnFallback.positivePrompt, /江南青石板/);
+
+  // 2. Offline fallback for SDXL/Illustrious (preferChinesePrompt: false)
+  const enFallback = buildVisualPromptFallback({
+    story: jiuyinStory,
+    gameState,
+    currentSceneText: '细雨苏州街巷',
+    preferChinesePrompt: false
+  });
+  assert.match(enFallback.positivePrompt, /Ming dynasty/i);
+  assert.match(enFallback.negativePrompt, /floating island/i);
+  assert.match(enFallback.negativePrompt, /japanese torii/i);
+
+  // 3. /api/comfyui/prompt with Z-Turbo custom workflow auto-selects Chinese prompt, skips legacy Danbooru prefix, injects node 27
+  const originalFetch = globalThis.fetch;
+  let capturedLlmSystemPrompt = '';
+  let capturedComfyPayload = null;
+  try {
+    globalThis.fetch = async (url, opts) => {
+      const targetUrl = String(url);
+      if (targetUrl.startsWith(baseUrl)) {
+        return originalFetch(url, opts);
+      }
+      if (targetUrl.includes('/chat/completions')) {
+        const body = JSON.parse(opts.body);
+        capturedLlmSystemPrompt = body.messages?.[0]?.content || '';
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [{
+              message: {
+                content: JSON.stringify({
+                  positivePrompt: '中国顶级3D国漫动画风格，《凡人修仙传》动画风格，虚幻引擎5电影级写实国风CG渲染，苏州水乡青石板雨巷，年轻剑客伫立，绝无浮空岛、发光法阵及文字水印',
+                  negativePrompt: 'floating island, blurry'
+                })
+              }
+            }]
+          })
+        };
+      }
+      if (targetUrl.includes('/prompt')) {
+        capturedComfyPayload = JSON.parse(opts.body);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ prompt_id: 'mock-zturbo-123' })
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+
+    const customZTurbo = JSON.stringify({
+      "28": { class_type: "UnetLoaderGGUF", inputs: { unet_name: "z-image-turbo-Q5_K_M.gguf" } },
+      "27": { class_type: "CLIPTextEncode", inputs: { text: "" } },
+      "33": { class_type: "ConditioningZeroOut", inputs: { conditioning: ["27", 0] } },
+      "3": { class_type: "KSampler", inputs: { seed: 1, steps: 9, cfg: 1.0 } }
+    });
+
+    const res = await fetch(`${baseUrl}/api/comfyui/prompt`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        comfyUrl: 'http://127.0.0.1:8188',
+        storyId: 'jiuyin_sandbox',
+        gameState: { ...gameState, storyId: 'jiuyin_sandbox' },
+        currentSceneText: '细雨落苏州青石巷',
+        stylePrefix: 'masterpiece, best quality, absurdres, ',
+        workflowMode: 'custom',
+        customWorkflowJson: customZTurbo,
+        positiveNodeId: '27',
+        negativeNodeId: '',
+        apiKey: 'mock-key',
+        baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+        modelName: 'gemini-3.8-flash'
+      })
+    });
+
+    assert.strictEqual(res.status, 200);
+    assert.match(capturedLlmSystemPrompt, /凡人修仙传/);
+    assert.match(capturedLlmSystemPrompt, /Z-Image-Turbo/);
+    const node27Text = capturedComfyPayload?.prompt?.['27']?.inputs?.text || '';
+    assert.match(node27Text, /《凡人修仙传》/);
+    assert.strictEqual(node27Text.includes('absurdres'), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('dynamic attribute caps expand via realm/gear progression and reconcile legacy saves cleanly', async () => {
+  const story = {
+    id: 'jiuyin_test',
+    globalAttributes: [
+      { key: 'hp', name: '气血', default: 100, min: 0, max: 100, hardMax: 5000 },
+      { key: 'neili', name: '内力修为', default: 10, min: 0, max: 300, hardMax: 5000 },
+      { key: 'karma', name: '福缘', default: 50, min: 0, max: 100 }
+    ]
+  };
+
+  // 1. Legacy save reconciliation initializes missing caps and clamps safely
+  const legacyState = {
+    playerAttributes: { hp: 100, neili: 50, karma: 60 },
+    playerAttributeMax: { hp: 220, obsolete_key: 99 }
+  };
+  reconcileGameStateWithStory(legacyState, story);
+  assert.strictEqual(legacyState.playerAttributeMax.hp, 220);
+  assert.strictEqual(legacyState.playerAttributeMax.neili, 300);
+  assert.strictEqual(legacyState.playerAttributeMax.obsolete_key, undefined);
+
+  // 2. applyAttributeMaxChanges expands caps bounded by hardMax & ignores non-dynamic karma
+  applyAttributeMaxChanges(legacyState, story, { hp: 150, neili: 10000, karma: 50 });
+  assert.strictEqual(getEffectiveAttrMax(legacyState, story.globalAttributes[0]), 370);
+  assert.strictEqual(getEffectiveAttrMax(legacyState, story.globalAttributes[1]), 5000);
+  assert.strictEqual(getEffectiveAttrMax(legacyState, story.globalAttributes[2]), 100);
+
+  // 3. applyAttributeChanges clamps against expanded dynamic cap instead of base max
+  applyAttributeChanges(legacyState, story, { player: { hp: 200, karma: 80 } });
+  assert.strictEqual(legacyState.playerAttributes.hp, 300);
+  assert.strictEqual(legacyState.playerAttributes.karma, 100);
+
+  // 4. End-to-end jiuyin_sandbox init & action applies attributeMaxChanges BEFORE attributeChanges
+  const initRes = await fetch(`${baseUrl}/api/game/init`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ storyId: 'jiuyin_sandbox' })
+  });
+  assert.strictEqual(initRes.status, 200);
+  const initData = await initRes.json();
+  assert.strictEqual(initData.gameState.playerAttributeMax.hp, 100);
+  assert.strictEqual(initData.gameState.playerAttributeMax.neili, 300);
+  assert.strictEqual(initData.gameState.playerAttributeMax.comprehension, 300);
+  assert.strictEqual(initData.gameState.playerAttributeMax.gear, 200);
+  assert.strictEqual(initData.gameState.playerAttributeMax.reputation, 500);
+
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, opts) => {
+      if (String(url).startsWith(baseUrl)) {
+        return originalFetch(url, opts);
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                storyText: '主角冲破初窥门径关隘，打熬筋骨并换上百炼精钢剑。',
+                attributeMaxChanges: { hp: 150, gear: 300 },
+                attributeChanges: { player: { hp: 50, gear: 120 } },
+                nextSuggestedChoices: ['继续闯荡']
+              })
+            }
+          }]
+        })
+      };
+    };
+
+    const actionRes = await fetch(`${baseUrl}/api/game/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        storyId: 'jiuyin_sandbox',
+        playerInput: '突破境界并换装精钢剑',
+        gameState: initData.gameState,
+        apiKey: 'mock-key',
+        baseUrl: 'https://api.openai.com/v1',
+        modelName: 'gpt-4o'
+      })
+    });
+    assert.strictEqual(actionRes.status, 200);
+    const actionData = await actionRes.json();
+    assert.strictEqual(actionData.gameState.playerAttributeMax.hp, 250);
+    assert.strictEqual(actionData.gameState.playerAttributes.hp, 150);
+    assert.strictEqual(actionData.gameState.playerAttributeMax.gear, 500);
+    assert.strictEqual(actionData.gameState.playerAttributes.gear, 155);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
 
 
 
