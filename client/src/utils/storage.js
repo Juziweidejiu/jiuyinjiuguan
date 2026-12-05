@@ -212,13 +212,15 @@ export const getStoredLLMConfig = () => {
         migrated = true;
       }
 
+      const validFonts = ['sans', 'serif', 'kai'];
       const result = {
         apiKey,
         baseUrl,
         modelName,
         compressThreshold: Math.max(10, Number(parsed.compressThreshold) || 12),
-        chatFontSize: Math.min(28, Math.max(12, Number(parsed.chatFontSize) || 16)),
-        chatLineHeight: Math.min(2.4, Math.max(1.3, Number(parsed.chatLineHeight) || 1.7)),
+        chatFontSize: Math.min(28, Math.max(12, Number(parsed.chatFontSize) || 17)),
+        chatLineHeight: Math.min(2.4, Math.max(1.3, Number(parsed.chatLineHeight) || 1.85)),
+        chatFontFamily: validFonts.includes(parsed.chatFontFamily) ? parsed.chatFontFamily : 'sans',
         trackerConfig: parsed.trackerConfig || { apiKey: '', baseUrl: '', modelName: 'gemini-3.5-flash-lite' },
         comfyConfig
       };
@@ -235,21 +237,24 @@ export const getStoredLLMConfig = () => {
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
     modelName: 'gemini-3.8-flash',
     compressThreshold: 12,
-    chatFontSize: 16,
-    chatLineHeight: 1.7,
+    chatFontSize: 17,
+    chatLineHeight: 1.85,
+    chatFontFamily: 'sans',
     trackerConfig: { apiKey: '', baseUrl: '', modelName: 'gemini-3.5-flash-lite' },
     comfyConfig: DEFAULT_COMFY_CONFIG
   };
 };
 
 export const saveLLMConfig = (config) => {
+  const validFonts = ['sans', 'serif', 'kai'];
   const data = {
     apiKey: config.apiKey || '',
     baseUrl: config.baseUrl || '',
     modelName: config.modelName || '',
     compressThreshold: Math.max(10, Number(config.compressThreshold) || 12),
-    chatFontSize: Math.min(28, Math.max(12, Number(config.chatFontSize) || 16)),
-    chatLineHeight: Math.min(2.4, Math.max(1.3, Number(config.chatLineHeight) || 1.7)),
+    chatFontSize: Math.min(28, Math.max(12, Number(config.chatFontSize) || 17)),
+    chatLineHeight: Math.min(2.4, Math.max(1.3, Number(config.chatLineHeight) || 1.85)),
+    chatFontFamily: validFonts.includes(config.chatFontFamily) ? config.chatFontFamily : 'sans',
     trackerConfig: config.trackerConfig || { apiKey: '', baseUrl: '', modelName: '' },
     comfyConfig: { ...DEFAULT_COMFY_CONFIG, ...(config.comfyConfig || {}) }
   };

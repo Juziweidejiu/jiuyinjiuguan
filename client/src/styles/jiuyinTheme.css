@@ -4,10 +4,14 @@
    ========================================================================== */
 
 :root {
-  --font-serif-cn: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
-  --font-body-cn: "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-sans-cn: "PingFang SC", "Hiragino Sans GB", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  --font-serif-cn: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "FangSong", Georgia, serif;
+  --font-kai-cn: "LXGW WenKai Screen", "LXGW WenKai", "Kaiti SC", "STKaiti", "KaiTi", "FangSong", var(--font-serif-cn);
+  --font-body-cn: var(--font-sans-cn);
   --font-calligraphy-cn: "Ma Shan Zheng", "STXingkai", "Xingkai SC", "FZXingKai-S04S", "KaiTi", "STKaiti", var(--font-serif-cn);
   --font-mono-cn: "JetBrains Mono", "Fira Code", Consolas, monospace;
+  --chat-reading-font: var(--font-sans-cn);
+  --chat-letter-spacing: 0.025em;
 }
 
 /* 默认主题：古卷苍黄（藏经阁古麻秘籍江湖风） */
@@ -16,17 +20,17 @@ html[data-theme="gujuan"],
   color-scheme: light;
   --jy-bg-scene: #bfb092;
   --jy-bg-window: #dfd0b2;
-  --jy-bg-paper: #efe4cc;
-  --jy-bg-paper-soft: rgba(246, 237, 217, 0.82);
-  --jy-bg-slot: #d0be9a;
+  --jy-bg-paper: #f3ead6;
+  --jy-bg-paper-soft: rgba(248, 240, 222, 0.88);
+  --jy-bg-slot: #d5c4a1;
   --jy-bg-hover: #c5b088;
   --jy-bg-hud: rgba(226, 211, 182, 0.94);
   --jy-bg-rod: linear-gradient(180deg, #5e4128 0%, #3a2616 58%, #23160c 100%);
   --jy-border-outer: rgba(84, 62, 39, 0.42);
   --jy-border-inner: rgba(140, 87, 24, 0.36);
-  --jy-text-primary: #1a120c;
-  --jy-text-secondary: #423222;
-  --jy-text-muted: #695541;
+  --jy-text-primary: #2b2117;
+  --jy-text-secondary: #4c3b2a;
+  --jy-text-muted: #6e5945;
   --jy-gold: #8c5718;
   --jy-gold-soft: rgba(140, 87, 24, 0.14);
   --jy-crimson: #9e3326;
@@ -38,15 +42,15 @@ html[data-theme="gujuan"],
   --jy-shadow-card: 0 3px 14px rgba(58, 38, 20, 0.10), 0 1px 2px rgba(58, 38, 20, 0.08);
   --jy-shadow-modal: 0 22px 54px rgba(24, 16, 10, 0.38), inset 0 0 32px rgba(96, 68, 34, 0.14);
   --jy-texture-url: url('/assets/paper-panel-bg.jpg');
-  --jy-texture-opacity: 0.34;
+  --jy-texture-opacity: 0.22;
   --jy-texture-blend: multiply;
 
   /* 映射旧变量名，使 SettingsModal / StoryCreator 无缝融合 */
   --bg-dark: #c8b899;
   --bg-panel: #dfd0b2;
   --bg-panel-border: rgba(84, 62, 39, 0.32);
-  --bg-input: #efe4cc;
-  --text-main: #1a120c;
+  --bg-input: #f3ead6;
+  --text-main: #2b2117;
   --text-muted: #5a4835;
   --text-dim: #7c6751;
   --hud-orange: #8c5718;
@@ -78,7 +82,7 @@ html[data-theme="xuantan"] {
   --jy-bg-rod: linear-gradient(180deg, #3a2b1d 0%, #241910 58%, #150e08 100%);
   --jy-border-outer: rgba(201, 166, 107, 0.24);
   --jy-border-inner: rgba(201, 166, 107, 0.40);
-  --jy-text-primary: #eee5d3;
+  --jy-text-primary: #e6dcc8;
   --jy-text-secondary: #c5b8a1;
   --jy-text-muted: #8a7c66;
   --jy-gold: #c9a66b;
@@ -92,14 +96,14 @@ html[data-theme="xuantan"] {
   --jy-shadow-card: 0 6px 20px rgba(0, 0, 0, 0.42);
   --jy-shadow-modal: 0 24px 56px rgba(0, 0, 0, 0.72), inset 0 0 28px rgba(201, 166, 107, 0.06);
   --jy-texture-url: url('/assets/dark-wood-panel.jpg');
-  --jy-texture-opacity: 0.22;
+  --jy-texture-opacity: 0.18;
   --jy-texture-blend: soft-light;
 
   --bg-dark: #0b0a09;
   --bg-panel: #161310;
   --bg-panel-border: rgba(201, 166, 107, 0.24);
   --bg-input: #1e1a15;
-  --text-main: #eee5d3;
+  --text-main: #e6dcc8;
   --text-muted: #b8ab96;
   --text-dim: #8a7c66;
   --hud-orange: #c9a66b;
@@ -123,6 +127,27 @@ body {
   font-family: var(--font-body-cn);
   font-variant-numeric: tabular-nums;
   text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
+}
+
+/* 阅读字体风格切换（清朗雅黑 / 书卷宋体 / 古籍楷韵） */
+.app-layout[data-reading-font="sans"],
+.reading-font-sans {
+  --chat-reading-font: var(--font-sans-cn);
+  --chat-letter-spacing: 0.025em;
+}
+
+.app-layout[data-reading-font="serif"],
+.reading-font-serif {
+  --chat-reading-font: var(--font-serif-cn);
+  --chat-letter-spacing: 0.03em;
+}
+
+.app-layout[data-reading-font="kai"],
+.reading-font-kai {
+  --chat-reading-font: var(--font-kai-cn);
+  --chat-letter-spacing: 0.035em;
 }
 
 .font-serif-cn {
@@ -406,11 +431,19 @@ body {
 }
 
 .font-quick-badge {
-  font-size: 0.74rem;
+  font-size: 0.76rem;
   color: var(--jy-gold);
   padding: 0 0.35rem;
   cursor: pointer;
   font-weight: 600;
+}
+
+.font-family-quick-btn {
+  border-left: 1px solid var(--jy-border-outer) !important;
+  border-radius: 0 2px 2px 0 !important;
+  padding: 0.18rem 0.5rem !important;
+  color: var(--jy-crimson) !important;
+  font-weight: 600 !important;
 }
 
 .navbar-btn {
@@ -495,7 +528,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
-  font-size: 0.83rem;
+  font-size: 0.87rem;
 }
 
 .jy-meta-pair {
@@ -578,8 +611,8 @@ body {
 .protagonist-os-box .os-text {
   color: var(--jy-text-primary);
   font-style: normal;
-  font-size: 0.8rem;
-  line-height: 1.48;
+  font-size: 0.85rem;
+  line-height: 1.55;
 }
 
 /* 角色属性条：语义色分层（气血朱砂、内力青玉、悟道花青、兵刃/威望泥金） */
@@ -588,7 +621,7 @@ body {
 }
 
 .attr-label-row {
-  font-size: 0.84rem;
+  font-size: 0.88rem;
   color: var(--jy-text-primary);
 }
 
@@ -636,7 +669,7 @@ body {
 .attr-cap-hint {
   display: flex;
   justify-content: space-between;
-  font-size: 0.71rem;
+  font-size: 0.76rem;
   color: var(--jy-text-muted);
   margin-top: 0.08rem;
 }
@@ -689,12 +722,20 @@ body {
 
 .npc-desc {
   color: var(--jy-text-secondary);
+  font-size: 0.86rem;
+  line-height: 1.56;
+}
+
+.npc-meta-row {
+  font-size: 0.83rem;
+  line-height: 1.48;
 }
 
 .npc-location-row {
   color: var(--jy-jade);
   background: var(--jy-jade-soft);
   border-radius: 2px;
+  padding: 0.28rem 0.5rem;
 }
 
 .npc-meta-label {
@@ -704,6 +745,9 @@ body {
 .npc-os-box {
   background: var(--jy-indigo-soft);
   border-left: 2px solid var(--jy-indigo);
+  font-size: 0.84rem;
+  line-height: 1.54;
+  padding: 0.45rem 0.6rem;
 }
 
 .npc-os-label {
@@ -713,6 +757,15 @@ body {
 .npc-os-text {
   color: var(--jy-text-primary);
   font-style: normal;
+}
+
+.npc-goal-item {
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.npc-goal-tag {
+  font-size: 0.78rem;
 }
 
 .npc-goal-short {
@@ -746,13 +799,13 @@ body {
 }
 
 .chat-row {
-  max-width: 840px;
+  max-width: 740px;
   width: 100%;
 }
 
 .chat-bubble {
   border-radius: 3px;
-  padding: 1.15rem 1.4rem;
+  padding: 1.25rem 1.55rem;
   box-shadow: var(--jy-shadow-card);
   max-width: 100%;
 }
@@ -840,7 +893,25 @@ body {
 }
 
 .bubble-text {
-  letter-spacing: 0.015em;
+  font-family: var(--chat-reading-font, var(--font-body-cn));
+  font-weight: 400;
+  letter-spacing: var(--chat-letter-spacing, 0.025em);
+  line-height: var(--chat-line-height, 1.85);
+  text-align: left;
+  white-space: pre-wrap;
+}
+
+.narrative-bold {
+  font-weight: 700;
+  color: var(--jy-crimson);
+}
+
+html[data-theme="xuantan"] .narrative-bold {
+  color: var(--jy-gold);
+}
+
+.bubble-player .narrative-bold {
+  color: var(--jy-text-primary);
 }
 
 .btn-bubble-action {
@@ -916,7 +987,7 @@ body {
 }
 
 .action-bar-form {
-  max-width: 840px;
+  max-width: 740px;
   margin: 0 auto;
 }
 

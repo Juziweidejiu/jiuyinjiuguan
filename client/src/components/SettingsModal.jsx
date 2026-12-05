@@ -12,8 +12,9 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
   const [showApiKey, setShowApiKey] = useState(false);
 
   // Display & Typography states
-  const [chatFontSize, setChatFontSize] = useState(16);
-  const [chatLineHeight, setChatLineHeight] = useState(1.7);
+  const [chatFontSize, setChatFontSize] = useState(17);
+  const [chatLineHeight, setChatLineHeight] = useState(1.85);
+  const [chatFontFamily, setChatFontFamily] = useState('sans');
 
   // Tracker states
   const [trackerApiKey, setTrackerApiKey] = useState('');
@@ -45,8 +46,9 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
         setBaseUrl(config.baseUrl);
         setModelName(config.modelName);
         setCompressThreshold(config.compressThreshold || 12);
-        setChatFontSize(config.chatFontSize || 16);
-        setChatLineHeight(config.chatLineHeight || 1.7);
+        setChatFontSize(config.chatFontSize || 17);
+        setChatLineHeight(config.chatLineHeight || 1.85);
+        setChatFontFamily(config.chatFontFamily || 'sans');
         setTrackerApiKey(config.trackerConfig?.apiKey || '');
         setTrackerBaseUrl(config.trackerConfig?.baseUrl || '');
         setTrackerModelName(config.trackerConfig?.modelName || '');
@@ -119,8 +121,9 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
       baseUrl,
       modelName,
       compressThreshold: Math.max(10, Number(compressThreshold) || 12),
-      chatFontSize: Math.min(28, Math.max(12, Number(chatFontSize) || 16)),
-      chatLineHeight: Math.min(2.4, Math.max(1.3, Number(chatLineHeight) || 1.7)),
+      chatFontSize: Math.min(28, Math.max(12, Number(chatFontSize) || 17)),
+      chatLineHeight: Math.min(2.4, Math.max(1.3, Number(chatLineHeight) || 1.85)),
+      chatFontFamily,
       trackerConfig: {
         apiKey: trackerApiKey,
         baseUrl: trackerBaseUrl,
@@ -343,6 +346,40 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                   💬 界面文字与阅读排版 (Typography & Reading)
                 </h4>
 
+                {/* Font Family Selector */}
+                <div className="form-group" style={{ marginBottom: '1rem' }}>
+                  <label className="hud-label">正文字体风格 (Reading Font)</label>
+                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.35rem', flexWrap: 'wrap' }}>
+                    {[
+                      { key: 'sans', label: '清朗雅黑（默认推荐）', desc: '微软雅黑UI / 苹方，最清晰省眼' },
+                      { key: 'serif', label: '书卷宋体', desc: '思源宋体 / 仿宋，纸书小说韵味' },
+                      { key: 'kai', label: '古籍楷韵', desc: '楷体 / 文楷，线装手抄古卷感' }
+                    ].map(opt => (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        className="quick-res-btn"
+                        style={{
+                          flex: '1 1 150px',
+                          textAlign: 'left',
+                          padding: '0.5rem 0.65rem',
+                          background: chatFontFamily === opt.key ? 'var(--jy-gold-soft)' : 'var(--bg-input)',
+                          borderColor: chatFontFamily === opt.key ? 'var(--jy-gold)' : 'var(--bg-panel-border)',
+                          color: chatFontFamily === opt.key ? 'var(--jy-text-primary)' : 'var(--text-muted)'
+                        }}
+                        onClick={() => setChatFontFamily(opt.key)}
+                      >
+                        <div style={{ fontWeight: 700, fontSize: '0.84rem', color: chatFontFamily === opt.key ? 'var(--jy-crimson)' : 'inherit' }}>
+                          {opt.label}
+                        </div>
+                        <div style={{ fontSize: '0.74rem', opacity: 0.85, marginTop: '2px' }}>
+                          {opt.desc}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 {/* Font Size Selector */}
                 <div className="form-group">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
@@ -374,12 +411,11 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                   />
                   <div style={{ display: 'flex', gap: '0.35rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
                     {[
-                      { label: '小 (14px)', val: 14 },
-                      { label: '标准 (16px)', val: 16 },
-                      { label: '中大 (18px · 推荐)', val: 18 },
-                      { label: '大 (20px)', val: 20 },
-                      { label: '特大 (22px)', val: 22 },
-                      { label: '超大 (24px)', val: 24 }
+                      { label: '紧凑 (15px)', val: 15 },
+                      { label: '清晰 (17px · 推荐)', val: 17 },
+                      { label: '舒适 (18px)', val: 18 },
+                      { label: '大字 (20px)', val: 20 },
+                      { label: '护眼 (22px)', val: 22 }
                     ].map(preset => (
                       <button
                         key={preset.val}
@@ -405,9 +441,9 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                   <label className="hud-label">行高与阅读间距 (Line Height)</label>
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.3rem' }}>
                     {[
-                      { label: '紧凑 (1.5)', val: 1.5 },
-                      { label: '舒适 (1.7 · 推荐)', val: 1.7 },
-                      { label: '宽松 (1.9)', val: 1.9 }
+                      { label: '紧凑 (1.6)', val: 1.6 },
+                      { label: '舒适 (1.85 · 推荐)', val: 1.85 },
+                      { label: '宽松 (2.0)', val: 2.0 }
                     ].map(preset => (
                       <button
                         key={preset.val}
@@ -431,15 +467,15 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
 
                 {/* Live Real-Time Preview */}
                 <div className="form-group" style={{ marginTop: '1.2rem' }}>
-                  <label className="hud-label" style={{ color: 'var(--hud-blue)' }}>
+                  <label className="hud-label" style={{ color: 'var(--jy-gold)' }}>
                     👁️ 实时效果预览 (Live Preview)
                   </label>
                   <div
-                    className="live-font-preview-container"
+                    className={`live-font-preview-container reading-font-${chatFontFamily}`}
                     style={{
-                      background: 'rgba(0, 0, 0, 0.4)',
-                      border: '1px solid rgba(56, 189, 248, 0.2)',
-                      borderRadius: '8px',
+                      background: 'var(--jy-bg-scene)',
+                      border: '1px solid var(--jy-border-outer)',
+                      borderRadius: '4px',
                       padding: '1rem',
                       display: 'flex',
                       flexDirection: 'column',
@@ -455,11 +491,11 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                         margin: 0
                       }}
                     >
-                      <div className="bubble-header" style={{ fontSize: '0.75rem' }}>
-                        <span>🎬 剧本：序幕</span>
+                      <div className="bubble-header" style={{ fontSize: '0.78rem' }}>
+                        <span>📜 叙 · 江湖演义</span>
                       </div>
                       <div className="bubble-text" style={{ fontSize: `${chatFontSize}px`, lineHeight: chatLineHeight }}>
-                        夜幕低垂，雨水顺着霓虹灯招牌滑落，在湿漉漉的街道上泛起斑驳的彩光。你拉紧了风衣领口，隐约感知到前方的阴影中有双眼睛正注视着你……
+                        姑苏城外暮色将合，运河码头的灯笼一盏接一盏挑了起来。你摸出随身札记，借着茶铺微光记下这趟摸来的底细：<strong className="narrative-bold">“轻身分水刺”</strong>最宜水下近身搏杀。
                       </div>
                     </div>
 
@@ -473,11 +509,11 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                         margin: 0
                       }}
                     >
-                      <div className="bubble-header" style={{ fontSize: '0.75rem' }}>
-                        <span>👤 你的行动</span>
+                      <div className="bubble-header" style={{ fontSize: '0.78rem' }}>
+                        <span>行 · 侠客行事</span>
                       </div>
                       <div className="bubble-text" style={{ fontSize: `${chatFontSize}px`, lineHeight: chatLineHeight }}>
-                        右手搭在剑柄上，加快脚步走向路口拐角的酒馆。
+                        按剑起身，穿过石桥往城东药庐行去。
                       </div>
                     </div>
                   </div>

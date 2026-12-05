@@ -12,6 +12,27 @@ import {
   fetchWorldStateTracker as fetchStandaloneWorldStateTracker
 } from './services/standaloneEngine';
 
+const READING_FONT_MODES = [
+  { key: 'sans', label: '雅黑', title: '清朗雅黑（最清晰省眼）' },
+  { key: 'serif', label: '宋体', title: '书卷宋体（纸书小说感）' },
+  { key: 'kai', label: '楷韵', title: '古籍楷韵（古典墨卷感）' }
+];
+
+const renderNarrativeContent = (text) => {
+  if (typeof text !== 'string' || !text.includes('**')) return text;
+  const parts = text.split(/(\*\*[^*\n]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="narrative-bold">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return part;
+  });
+};
+
 const triggerHaptic = (duration = 15) => {
   if (typeof navigator !== 'undefined' && navigator.vibrate) {
     try { navigator.vibrate(duration); } catch {}
@@ -86,8 +107,9 @@ function App() {
   // Configuration state
   const [llmConfig, setLlmConfig] = useState({ apiKey: '', baseUrl: '', modelName: '' });
   const [uiTheme, setUiTheme] = useState(() => getStoredUiTheme());
-  const [chatFontSize, setChatFontSize] = useState(() => getStoredLLMConfig().chatFontSize || 16);
-  const [chatLineHeight, setChatLineHeight] = useState(() => getStoredLLMConfig().chatLineHeight || 1.7);
+  const [chatFontSize, setChatFontSize] = useState(() => getStoredLLMConfig().chatFontSize || 17);
+  const [chatLineHeight, setChatLineHeight] = useState(() => getStoredLLMConfig().chatLineHeight || 1.85);
+  const [chatFontFamily, setChatFontFamily] = useState(() => getStoredLLMConfig().chatFontFamily || 'sans');
 
   useEffect(() => {
     applyUiTheme(uiTheme);
@@ -402,6 +424,7 @@ function App() {
         setLlmConfig(syncedConfig);
         if (syncedConfig.chatFontSize) setChatFontSize(syncedConfig.chatFontSize);
         if (syncedConfig.chatLineHeight) setChatLineHeight(syncedConfig.chatLineHeight);
+        if (syncedConfig.chatFontFamily) setChatFontFamily(syncedConfig.chatFontFamily);
       }
 
       // 2. Fetch server saves and stories
@@ -757,6 +780,7 @@ function App() {
     setLlmConfig(newConfig);
     if (newConfig.chatFontSize) setChatFontSize(newConfig.chatFontSize);
     if (newConfig.chatLineHeight) setChatLineHeight(newConfig.chatLineHeight);
+    if (newConfig.chatFontFamily) setChatFontFamily(newConfig.chatFontFamily);
   };
 
   const handleImportStory = async () => {
@@ -914,6 +938,7 @@ function App() {
   return (
     <div
       className="app-layout"
+      data-reading-font={chatFontFamily}
       style={{
         '--chat-font-size': `${chatFontSize}px`,
         '--chat-line-height': chatLineHeight
@@ -975,6 +1000,20 @@ function App() {
               aria-label="放大字号"
             >
               A+
+            </button>
+            <button
+              type="button"
+              className="hud-button font-quick-btn font-family-quick-btn"
+              onClick={() => {
+                const idx = READING_FONT_MODES.findIndex(m => m.key === chatFontFamily);
+                const next = READING_FONT_MODES[(idx + 1) % READING_FONT_MODES.length].key;
+                setChatFontFamily(next);
+                saveLLMConfig({ ...getStoredLLMConfig(), chatFontFamily: next });
+              }}
+              title={`切换正文字体（当前：${(READING_FONT_MODES.find(m => m.key === chatFontFamily) || READING_FONT_MODES[0]).title}）`}
+              aria-label="切换阅读字体"
+            >
+              {(READING_FONT_MODES.find(m => m.key === chatFontFamily) || READING_FONT_MODES[0]).label}
             </button>
           </div>
 
@@ -1163,7 +1202,7 @@ function App() {
                           </div>
                         </div>
                       ) : (
-                        <div className="bubble-text">{msg.content}</div>
+                        <div className="bubble-text">{renderNarrativeContent(msg.content)}</div>
                       )}
 
                       {/* Scene Illustration for Director or Opening Scene */}
