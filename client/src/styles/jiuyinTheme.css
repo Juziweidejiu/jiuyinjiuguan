@@ -1220,6 +1220,414 @@ html[data-theme="xuantan"] .narrative-bold {
   border: 1px solid var(--jy-border-outer);
 }
 
+/* ==========================================================================
+   江湖天命引擎 & 暗流时钟 (Wave 3 · 3A/3B 双主题样式)
+   ========================================================================== */
+
+/* 3A：侧边栏江湖风波与暗流时钟 */
+.jy-chaos-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-bottom: 1.05rem;
+  background: var(--jy-bg-paper-soft);
+  border: 1px solid var(--jy-border-outer);
+  border-radius: 3px;
+  padding: 0.65rem 0.75rem;
+}
+
+.jy-chaos-panel.jy-chaos-compact {
+  padding: 0.48rem 0.7rem;
+}
+
+.jy-chaos-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.jy-chaos-title {
+  font-family: var(--font-serif-cn);
+  font-size: 0.84rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--jy-text-primary);
+}
+
+.jy-chaos-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.16rem 0.5rem;
+  border-radius: 2px;
+  border: 1px solid var(--jy-border-outer);
+  font-family: var(--font-serif-cn);
+  font-size: 0.76rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.04em;
+  background: var(--jy-bg-slot);
+  color: var(--jy-text-secondary);
+}
+
+.jy-chaos-badge[data-level="calm"] {
+  background: var(--jy-jade-soft);
+  border-color: var(--jy-jade);
+  color: var(--jy-jade);
+}
+
+.jy-chaos-badge[data-level="stirring"] {
+  background: var(--jy-gold-soft);
+  border-color: var(--jy-gold);
+  color: var(--jy-gold);
+}
+
+.jy-chaos-badge[data-level="storm"] {
+  background: var(--jy-crimson-soft);
+  border-color: var(--jy-crimson);
+  color: var(--jy-crimson);
+}
+
+.jy-clock-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.jy-clock-item {
+  background: var(--jy-bg-paper);
+  border: 1px solid var(--jy-border-outer);
+  border-left: 3px solid var(--jy-gold);
+  border-radius: 2px;
+  padding: 0.45rem 0.58rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.jy-clock-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.jy-clock-title {
+  font-family: var(--font-serif-cn);
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--jy-text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jy-clock-cat {
+  flex-shrink: 0;
+  font-size: 0.7rem;
+  padding: 0.06rem 0.35rem;
+  border-radius: 2px;
+  background: var(--jy-bg-slot);
+  border: 1px solid var(--jy-border-outer);
+  color: var(--jy-text-muted);
+}
+
+.jy-clock-dots {
+  display: flex;
+  align-items: center;
+  gap: 0.28rem;
+}
+
+.jy-clock-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid var(--jy-gold);
+  background: transparent;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.jy-clock-dot.filled {
+  background: var(--jy-crimson);
+  border-color: var(--jy-crimson);
+}
+
+.jy-clock-count {
+  margin-left: auto;
+  font-family: var(--font-mono-cn);
+  font-size: 0.72rem;
+  color: var(--jy-text-muted);
+}
+
+.jy-clock-consequence {
+  font-size: 0.76rem;
+  line-height: 1.42;
+  color: var(--jy-text-muted);
+}
+
+/* 3A：NPC 态度立场与即时打算 */
+.npc-disposition-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.42rem;
+  border-radius: 2px;
+  border: 1px solid var(--jy-border-outer);
+  background: var(--jy-bg-slot);
+  color: var(--jy-text-secondary);
+  font-family: var(--font-serif-cn);
+  font-size: 0.71rem;
+  font-weight: 600;
+}
+
+.npc-disposition-tag[data-disposition="friendly"] {
+  background: var(--jy-jade-soft);
+  border-color: var(--jy-jade);
+  color: var(--jy-jade);
+}
+
+.npc-disposition-tag[data-disposition="neutral"] {
+  background: var(--jy-bg-slot);
+  border-color: var(--jy-border-outer);
+  color: var(--jy-text-secondary);
+}
+
+.npc-disposition-tag[data-disposition="wary"] {
+  background: var(--jy-gold-soft);
+  border-color: var(--jy-gold);
+  color: var(--jy-gold);
+}
+
+.npc-disposition-tag[data-disposition="hostile"] {
+  background: var(--jy-crimson-soft);
+  border-color: var(--jy-crimson);
+  color: var(--jy-crimson);
+}
+
+.npc-stance-intent {
+  font-size: 0.79rem;
+  line-height: 1.45;
+  color: var(--jy-text-secondary);
+  background: var(--jy-bg-slot);
+  border-left: 2px solid var(--jy-gold);
+  padding: 0.24rem 0.5rem;
+  border-radius: 0 2px 2px 0;
+}
+
+/* 3B：剧情流天命签文条与变数短笺 */
+.jy-fate-strip {
+  margin-bottom: 0.65rem;
+  padding: 0.42rem 0.7rem;
+  background: var(--jy-bg-paper-soft);
+  border: 1px solid var(--jy-border-outer);
+  border-left: 3px solid var(--jy-gold);
+  border-radius: 2px;
+  font-size: 0.83rem;
+  color: var(--jy-text-primary);
+}
+
+.jy-fate-strip[data-tier="great_success"] {
+  border-left-color: var(--jy-jade);
+  background: var(--jy-jade-soft);
+}
+
+.jy-fate-strip[data-tier="partial_success"] {
+  border-left-color: var(--jy-gold);
+  background: var(--jy-gold-soft);
+}
+
+.jy-fate-strip[data-tier="failure"] {
+  border-left-color: var(--jy-crimson);
+  background: var(--jy-crimson-soft);
+}
+
+.jy-fate-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.jy-fate-title {
+  font-family: var(--font-serif-cn);
+  font-weight: 700;
+  font-size: 0.84rem;
+  letter-spacing: 0.04em;
+  color: var(--jy-text-primary);
+}
+
+.jy-fate-strip[data-tier="great_success"] .jy-fate-title {
+  color: var(--jy-jade);
+}
+
+.jy-fate-strip[data-tier="partial_success"] .jy-fate-title {
+  color: var(--jy-gold);
+}
+
+.jy-fate-strip[data-tier="failure"] .jy-fate-title {
+  color: var(--jy-crimson);
+}
+
+.jy-fate-toggle {
+  flex-shrink: 0;
+  padding: 0.14rem 0.52rem;
+  background: var(--jy-bg-paper);
+  border: 1px solid var(--jy-border-outer);
+  border-radius: 2px;
+  color: var(--jy-text-secondary);
+  font-family: var(--font-serif-cn);
+  font-size: 0.74rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.jy-fate-toggle:hover {
+  border-color: var(--jy-gold);
+  color: var(--jy-text-primary);
+  background: var(--jy-bg-slot);
+}
+
+.jy-fate-detail {
+  margin-top: 0.45rem;
+  padding-top: 0.42rem;
+  border-top: 1px dashed var(--jy-border-inner);
+  display: flex;
+  flex-direction: column;
+  gap: 0.24rem;
+  font-size: 0.79rem;
+  line-height: 1.48;
+  color: var(--jy-text-secondary);
+}
+
+.jy-fate-formula {
+  font-family: var(--font-mono-cn);
+  font-size: 0.77rem;
+  color: var(--jy-text-primary);
+}
+
+.jy-fate-breakdown {
+  color: var(--jy-text-muted);
+}
+
+.jy-fate-summary-text {
+  color: var(--jy-text-secondary);
+}
+
+.jy-oracle-note {
+  margin-bottom: 0.65rem;
+  padding: 0.4rem 0.68rem;
+  background: var(--jy-bg-slot);
+  border: 1px dashed var(--jy-border-inner);
+  border-left: 3px solid var(--jy-indigo);
+  border-radius: 2px;
+  display: flex;
+  align-items: baseline;
+  gap: 0.48rem;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--jy-text-secondary);
+}
+
+.jy-oracle-note[data-kind="clock"] {
+  border-left-color: var(--jy-crimson);
+  background: var(--jy-crimson-soft);
+}
+
+.jy-oracle-tag {
+  flex-shrink: 0;
+  font-family: var(--font-serif-cn);
+  font-weight: 700;
+  font-size: 0.74rem;
+  padding: 0.06rem 0.36rem;
+  border-radius: 2px;
+  background: var(--jy-bg-paper);
+  border: 1px solid var(--jy-border-outer);
+  color: var(--jy-indigo);
+}
+
+.jy-oracle-note[data-kind="clock"] .jy-oracle-tag {
+  color: var(--jy-crimson);
+  border-color: var(--jy-crimson);
+}
+
+.jy-oracle-text {
+  min-width: 0;
+  color: var(--jy-text-primary);
+}
+
+/* 3B：底部行事分寸三档轻开关 */
+.jy-stance-switch {
+  display: inline-flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  background: var(--jy-bg-slot);
+  border: 1px solid var(--jy-border-outer);
+  border-radius: 3px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.jy-stance-btn {
+  padding: 0.36rem 0.62rem;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--jy-text-muted);
+  font-family: var(--font-serif-cn);
+  font-size: 0.81rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.jy-stance-btn:hover:not(:disabled) {
+  color: var(--jy-text-primary);
+  background: var(--jy-bg-paper-soft);
+}
+
+.jy-stance-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.jy-stance-btn.active {
+  background: var(--jy-bg-paper);
+  border-color: var(--jy-gold);
+  color: var(--jy-gold);
+  box-shadow: 0 1px 3px rgba(24, 16, 10, 0.12);
+}
+
+.jy-stance-btn[data-stance="cautious"].active {
+  border-color: var(--jy-jade);
+  color: var(--jy-jade);
+}
+
+.jy-stance-btn[data-stance="reckless"].active {
+  border-color: var(--jy-crimson);
+  color: var(--jy-crimson);
+}
+
+html[data-theme="xuantan"] .jy-fate-strip,
+html[data-theme="xuantan"] .jy-oracle-note {
+  border-color: var(--jy-border-outer);
+}
+
+html[data-theme="xuantan"] .jy-fate-strip[data-tier="great_success"] {
+  border-left-color: var(--jy-jade);
+}
+
+html[data-theme="xuantan"] .jy-fate-strip[data-tier="partial_success"] {
+  border-left-color: var(--jy-gold);
+}
+
+html[data-theme="xuantan"] .jy-fate-strip[data-tier="failure"],
+html[data-theme="xuantan"] .jy-oracle-note[data-kind="clock"] {
+  border-left-color: var(--jy-crimson);
+}
+
 /* 移动端底栏与抽屉双主题适配 */
 @media (max-width: 768px) {
   .mobile-bottom-nav {
@@ -1261,5 +1669,33 @@ html[data-theme="xuantan"] .narrative-bold {
 
   .bubble-player {
     max-width: 90%;
+  }
+
+  .action-bar-form {
+    flex-wrap: wrap;
+    gap: 0.42rem;
+  }
+
+  .jy-stance-switch {
+    flex: 1 0 100%;
+    display: flex;
+  }
+
+  .jy-stance-btn {
+    flex: 1;
+    text-align: center;
+    padding: 0.32rem 0.45rem;
+    font-size: 0.78rem;
+  }
+
+  .action-input {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .jy-fate-strip,
+  .jy-oracle-note {
+    padding: 0.4rem 0.58rem;
+    font-size: 0.8rem;
   }
 }

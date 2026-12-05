@@ -1,0 +1,30 @@
+# TODO.md — 权威任务与缺陷台账
+
+> 状态约定：`[ ]` 待开始 / `[~]` 进行中 / `[x]` 已验收 / `[-]` 已搁置
+> 编号约定：功能任务 `FEAT-xxx`，专项规划 `PLAN-xxx`，缺陷修复 `FIX-xxx`，体验微调 `FEEL-xxx`。
+
+---
+
+## 进行中 / 当前排期（P0 / P1）
+
+- 暂无阻塞中开发项（`PLAN-001` 与 `FIX-001 ~ FIX-004` 已全部通过红队复测验收）。
+
+---
+
+## Backlog / 待排期（P2）
+
+- [ ] **FEEL-001**：检查移动端长文滚动与底部动作栏输入遮挡体验。
+- [ ] **FEAT-001**：评估《问剑九阴》武学三元相性（阳刚/阴柔/太极）在骰点修正中的加权联动。
+
+---
+
+## 已完成里程碑（近期摘要）
+
+- [x] **PLAN-001**：高动荡开放沙盒引擎全套落地并经全新独立红队 QA 复测 **PASS**（双端 `chaosEngine.js` 2d6 三段式天命裁决 + 分池神谕 + 暗流时钟 Clocks + NPC 自主反制 + 动作栏三档分寸 + 古卷签文条）。
+  - [x] **FIX-001**：固定 `server/test/llm.test.js` 境界突破测试的确定性骰点桩，消除随机波动。
+  - [x] **FIX-002**：修复 `client/src/utils/gameState.js` 与 `StatusPanel.jsx` 漏判 `isDynamic: true` 导致无前缀动态 NPC 误删/缺徽标问题。
+  - [x] **FIX-003**：修正 `client/src/App.jsx` 底部「稳妥/搏命」悬停算筹提示写反问题。
+  - [x] **FIX-004**：对齐 `standaloneEngine.js` 伤势时钟重算与危殆生机文本追加，以及 `server/index.js` 动态 `newNpc` 态度枚举兜底。
+- [x] **HARNESS-000**：初始化 Full 档 Engineering Harness 基线文档与 `scripts/check-scope.mjs`。
+- [x] **FEEL-000**：藏经阁·古卷苍黄 / 玄檀泥金双主题排版优化与阅读字体（雅黑/宋体/楷韵）可切换，已部署线上并推送 `57d7f1a`。
+- [x] **FEAT-000**：角色气血/内力/武学心得/兵刃/威望动态上限破限体系（`playerAttributeMax` + `hardMax`）上线。

@@ -4,7 +4,7 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { StatusPanel } from './StatusPanel';
-import { sanitizeTrackerState } from '../utils/gameState';
+import { reconcileGameStateWithStory, sanitizeTrackerState } from '../utils/gameState';
 
 describe('StatusPanel & NPC Inner OS', () => {
   it('renders protagonist inner OS, goals, and world state', () => {
@@ -95,5 +95,215 @@ describe('StatusPanel & NPC Inner OS', () => {
     expect(screen.getByText('25 / 300')).toBeDefined();
     expect(screen.getAllByText(/极境 5000/).length).toBe(2);
     expect(screen.getAllByText(/随境界 \/ 内功提升上限/).length).toBe(2);
+  });
+
+  it('reconcileGameStateWithStory backfills legacy saves with turbulence defaults and validates clocks/hooks', () => {
+    const legacySave = {
+      turnCount: -3,
+      chaosLevel: 150,
+      chaosCooldown: 2.6,
+      pendingHooks: [{ id: 'h1' }, 'invalid', { id: 'h2' }, { id: 'h3' }, { id: 'h4' }],
+      worldClocks: [
+        null,
+        {},
+        { id: 'c1', title: '警报1', status: 'active' },
+        { id: 'c2', title: '警报2', status: 'active' },
+        { id: 'c3', title: '警报3', status: 'active' },
+        { id: 'c4', title: '溢出警报', status: 'active' },
+        { id: 'c0', title: '已完成事件', status: 'completed' }
+      ],
+      npcs: {
+        'npc-hostile': { name: '杀手', status: { 敌意: 75 } },
+        'npc-keep': { name: '老K', disposition: 'friendly', status: { 敌意: 90 } }
+      }
+    };
+    const story = {
+      npcTemplates: [
+        { id: 'npc-hostile', name: '杀手', attributes: {} },
+        { id: 'npc-keep', name: '老K', attributes: {} }
+      ],
+      globalAttributes: []
+    };
+
+    const reconciled = reconcileGameStateWithStory(legacySave, story);
+    expect(reconciled.turnCount).toBe(0);
+    expect(reconciled.chaosLevel).toBe(100);
+    expect(reconciled.chaosCooldown).toBe(3);
+    expect(reconciled.pendingHooks).toEqual([{ id: 'h1' }, { id: 'h2' }, { id: 'h3' }]);
+    expect(reconciled.worldClocks.map(c => c.id)).toEqual(['c1', 'c2', 'c3', 'c0']);
+    expect(reconciled.npcs['npc-hostile'].disposition).toBe('hostile');
+    expect(reconciled.npcs['npc-keep'].disposition).toBe('friendly');
+  });
+
+  it('sanitizeTrackerState preserves/sanitizes disposition and stanceIntent with fallback rules', () => {
+    const prev = {
+      npcs: {
+        'npc-wary': { disposition: undefined, stanceIntent: '暗中观察', status: { 警惕度: 65 } },
+        'npc-friendly': { status: { 好感度: 70 } },
+        'npc-neutral': { disposition: 'neutral', stanceIntent: '保持距离' }
+      }
+    };
+
+    // Full invalid rawTracked fallback
+    const fullFallback = sanitizeTrackerState(null, prev);
+    expect(fullFallback.npcs['npc-wary'].disposition).toBe('wary');
+    expect(fullFallback.npcs['npc-wary'].stanceIntent).toBe('暗中观察');
+    expect(fullFallback.npcs['npc-friendly'].disposition).toBe('friendly');
+
+    // Partial invalid & valid updates (including 25-char truncation)
+    const longIntent = '一二三四五六七八九十甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未';
+    const result = sanitizeTrackerState({
+      npcs: {
+        'npc-wary': { disposition: 'invalid_val', stanceIntent: '无' },
+        'npc-friendly': { disposition: 'hostile', stanceIntent: `  ${longIntent}  ` }
+      }
+    }, prev);
+
+    expect(result.npcs['npc-wary'].disposition).toBe('wary');
+    expect(result.npcs['npc-wary'].stanceIntent).toBe('暗中观察');
+    expect(result.npcs['npc-friendly'].disposition).toBe('hostile');
+    expect(result.npcs['npc-friendly'].stanceIntent).toBe(longIntent.slice(0, 25));
+    expect(result.npcs['npc-neutral'].disposition).toBe('neutral');
+    expect(result.npcs['npc-neutral'].stanceIntent).toBe('保持距离');
+  });
+
+  it('renders chaos level tiers (calm / stirring / storm) with compact default state', () => {
+    const { container, rerender } = render(<StatusPanel />);
+    const badgeCalm = container.querySelector('.jy-chaos-badge');
+    expect(badgeCalm).not.toBeNull();
+    expect(badgeCalm.getAttribute('data-level')).toBe('calm');
+    expect(badgeCalm.textContent).toContain('风平浪静');
+    expect(badgeCalm.textContent).toContain('动荡度 20');
+    expect(container.querySelector('.jy-clock-list')).toBeNull();
+
+    rerender(<StatusPanel chaosLevel={45} />);
+    const badgeStirring = container.querySelector('.jy-chaos-badge');
+    expect(badgeStirring.getAttribute('data-level')).toBe('stirring');
+    expect(badgeStirring.textContent).toContain('暗潮涌动');
+    expect(badgeStirring.textContent).toContain('动荡度 45');
+
+    rerender(<StatusPanel chaosLevel={70} />);
+    const badgeStorm = container.querySelector('.jy-chaos-badge');
+    expect(badgeStorm.getAttribute('data-level')).toBe('storm');
+    expect(badgeStorm.textContent).toContain('风雨欲来');
+    expect(badgeStorm.textContent).toContain('动荡度 70');
+  });
+
+  it('renders 4-segment and 6-segment world clocks (max 3, prioritizing active, skipping resolved)', () => {
+    const worldClocks = [
+      { id: 'done', title: '已平息的风波', category: 'threat', progress: 4, segments: 4, status: 'completed', consequence: '不应显示' },
+      { id: 'trig', title: '神秘请帖', category: 'opportunity', progress: 1, segments: 4, status: 'triggered', consequence: '城西茶楼一会' },
+      { id: 'act1', title: '官府搜捕', category: 'threat', progress: 3, segments: 4, status: 'active', consequence: '全城戒严封锁' },
+      { id: 'act2', title: '六扇门暗桩', category: 'faction', progress: 4, segments: 6, status: 'active', consequence: '帮派内应暴露' },
+      { id: 'act3', title: '寒毒侵脉', category: 'injury', progress: 2, segments: 6, status: 'active', consequence: '内力运转受阻' }
+    ];
+
+    const { container } = render(
+      <StatusPanel chaosLevel={60} worldClocks={worldClocks} />
+    );
+
+    const items = container.querySelectorAll('.jy-clock-item');
+    expect(items.length).toBe(3);
+
+    // Active clocks prioritized before triggered, resolved filtered out
+    expect(container.textContent).not.toContain('已平息的风波');
+    expect(container.textContent).not.toContain('神秘请帖');
+
+    // First clock: 4 segments, 3 filled
+    expect(items[0].querySelector('.jy-clock-title').textContent).toBe('官府搜捕');
+    expect(items[0].querySelector('.jy-clock-cat').textContent).toBe('威胁');
+    expect(items[0].querySelectorAll('.jy-clock-dot').length).toBe(4);
+    expect(items[0].querySelectorAll('.jy-clock-dot.filled').length).toBe(3);
+    expect(items[0].querySelector('.jy-clock-dots').textContent).toContain('3/4');
+    expect(items[0].querySelector('.jy-clock-consequence').textContent).toBe('全城戒严封锁');
+
+    // Second clock: 6 segments, 4 filled
+    expect(items[1].querySelector('.jy-clock-title').textContent).toBe('六扇门暗桩');
+    expect(items[1].querySelector('.jy-clock-cat').textContent).toBe('势力');
+    expect(items[1].querySelectorAll('.jy-clock-dot').length).toBe(6);
+    expect(items[1].querySelectorAll('.jy-clock-dot.filled').length).toBe(4);
+    expect(items[1].querySelector('.jy-clock-dots').textContent).toContain('4/6');
+
+    // Third clock: injury category
+    expect(items[2].querySelector('.jy-clock-cat').textContent).toBe('伤势');
+    expect(items[2].querySelector('.jy-clock-dots').textContent).toContain('2/6');
+  });
+
+  it('renders triggered opportunity clock and handles null/missing chaos & clocks gracefully', () => {
+    const { container, rerender } = render(
+      <StatusPanel
+        chaosLevel={35}
+        worldClocks={[{ id: 'opp1', title: '奇遇机缘', category: 'opportunity', progress: 2, segments: 4, status: 'triggered' }]}
+      />
+    );
+    expect(container.querySelector('.jy-clock-cat').textContent).toBe('机缘');
+    expect(container.querySelector('.jy-clock-dots').textContent).toContain('2/4');
+
+    rerender(<StatusPanel chaosLevel={null} worldClocks={null} />);
+    expect(container.querySelector('.jy-chaos-badge').textContent).toContain('动荡度 20');
+    expect(container.querySelector('.jy-clock-list')).toBeNull();
+  });
+
+  it('renders NPC disposition tags and stanceIntent, and gracefully skips when absent', () => {
+    const npcs = {
+      'npc-1': { name: '林掌柜', disposition: 'friendly', stanceIntent: '暗中相助渡江' },
+      'npc-2': { name: '店小二', disposition: 'neutral' },
+      'npc-3': { name: '黑衣捕快', disposition: 'wary', stanceIntent: '试探来历' },
+      'npc-4': { name: '血刀老祖', disposition: 'hostile', stanceIntent: '伺机灭口' },
+      'npc-plain': { name: '路人甲' }
+    };
+
+    const { container } = render(<StatusPanel npcs={npcs} activeNpcs={['npc-1', 'npc-4']} />);
+
+    const tags = container.querySelectorAll('.npc-disposition-tag');
+    expect(tags.length).toBe(4);
+    expect(tags[0].getAttribute('data-disposition')).toBe('friendly');
+    expect(tags[0].textContent).toBe('友善');
+    expect(tags[1].getAttribute('data-disposition')).toBe('neutral');
+    expect(tags[1].textContent).toBe('中立');
+    expect(tags[2].getAttribute('data-disposition')).toBe('wary');
+    expect(tags[2].textContent).toBe('警惕');
+    expect(tags[3].getAttribute('data-disposition')).toBe('hostile');
+    expect(tags[3].textContent).toBe('敌意');
+
+    const intents = container.querySelectorAll('.npc-stance-intent');
+    expect(intents.length).toBe(3);
+    expect(intents[0].textContent).toBe('盘算：暗中相助渡江');
+    expect(intents[1].textContent).toBe('盘算：试探来历');
+    expect(intents[2].textContent).toBe('盘算：伺机灭口');
+  });
+
+  it('preserves prefixless isDynamic NPC through reconcileGameStateWithStory and renders dynamic badge', () => {
+    const gameState = {
+      npcs: {
+        'npc-stranger': {
+          name: '无名游侠',
+          isDynamic: true,
+          disposition: 'neutral',
+          status: { 好感度: 5 }
+        },
+        'npc-removed': {
+          name: '已删模板角色',
+          status: {}
+        }
+      },
+      activeNpcs: ['npc-stranger', 'npc-removed']
+    };
+    const story = {
+      npcTemplates: [],
+      globalAttributes: []
+    };
+
+    const reconciled = reconcileGameStateWithStory(gameState, story);
+    expect(reconciled.npcs['npc-stranger']).toBeDefined();
+    expect(reconciled.npcs['npc-stranger'].isDynamic).toBe(true);
+    expect(reconciled.npcs['npc-removed']).toBeUndefined();
+    expect(reconciled.activeNpcs).toEqual(['npc-stranger']);
+
+    const { container } = render(<StatusPanel npcs={reconciled.npcs} activeNpcs={reconciled.activeNpcs} />);
+    expect(container.querySelector('.npc-name')?.textContent).toBe('无名游侠');
+    const badges = Array.from(container.querySelectorAll('.npc-badge')).map(el => el.textContent.trim());
+    expect(badges).toContain('🟢 在场');
+    expect(badges).toContain('萍水相逢');
   });
 });

@@ -1,3 +1,61 @@
+export const VALID_DISPOSITIONS = new Set(['friendly', 'neutral', 'wary', 'hostile']);
+
+export function resolveFallbackDisposition(prevNpc) {
+  if (VALID_DISPOSITIONS.has(prevNpc?.disposition)) {
+    return prevNpc.disposition;
+  }
+  const status = prevNpc?.status && typeof prevNpc.status === 'object' ? prevNpc.status : {};
+  if (Number(status['敌意']) >= 60) return 'hostile';
+  if (Number(status['警惕度']) >= 60) return 'wary';
+  if (Number(status['好感度']) >= 65) return 'friendly';
+  return 'neutral';
+}
+
+function reconcileTurbulenceAndDispositions(state) {
+  state.turnCount = (Number.isInteger(state.turnCount) && state.turnCount >= 0) ? state.turnCount : 0;
+  state.chaosLevel = (typeof state.chaosLevel === 'number' && Number.isFinite(state.chaosLevel))
+    ? Math.min(100, Math.max(10, state.chaosLevel))
+    : 20;
+  state.chaosCooldown = (typeof state.chaosCooldown === 'number' && Number.isFinite(state.chaosCooldown))
+    ? Math.max(0, Math.round(state.chaosCooldown))
+    : 0;
+  state.pendingHooks = Array.isArray(state.pendingHooks)
+    ? state.pendingHooks.filter(h => h && typeof h === 'object' && !Array.isArray(h)).slice(0, 3)
+    : [];
+
+  if (!Array.isArray(state.worldClocks)) {
+    state.worldClocks = [];
+  } else {
+    let activeClockCount = 0;
+    const validClocks = [];
+    state.worldClocks.forEach(clock => {
+      if (!clock || typeof clock !== 'object' || Array.isArray(clock)) return;
+      const hasIdentity =
+        (typeof clock.id === 'string' && clock.id.trim().length > 0) ||
+        (typeof clock.title === 'string' && clock.title.trim().length > 0) ||
+        (typeof clock.name === 'string' && clock.name.trim().length > 0) ||
+        (typeof clock.label === 'string' && clock.label.trim().length > 0);
+      if (!hasIdentity) return;
+      if (clock.status !== undefined && typeof clock.status !== 'string') return;
+      if (clock.status === 'active') {
+        if (activeClockCount >= 3) return;
+        activeClockCount += 1;
+      }
+      validClocks.push(clock);
+    });
+    state.worldClocks = validClocks;
+  }
+
+  Object.entries(state.npcs).forEach(([id, npc]) => {
+    if (npc && typeof npc === 'object' && !VALID_DISPOSITIONS.has(npc.disposition)) {
+      state.npcs[id] = {
+        ...npc,
+        disposition: resolveFallbackDisposition(npc)
+      };
+    }
+  });
+}
+
 /**
  * Reconcile in-memory or saved game state with the latest story definitions
  * (e.g. when an NPC is edited, added, or removed in StoryCreator, or attributes change).
@@ -80,9 +138,9 @@ export function reconcileGameStateWithStory(currentGameState, story) {
   });
 
   // Remove template NPCs that were deleted in the story editor
-  // Keep in-game dynamically spawned NPCs (prefixed with npc-temp, temp_, dyn_, or dynamic_)
+  // Keep in-game dynamically spawned NPCs (marked isDynamic or prefixed with npc-temp, temp_, dyn_, or dynamic_)
   Object.keys(nextState.npcs).forEach(id => {
-    const isDynamic = id.startsWith('npc-temp') || id.startsWith('temp_') || id.startsWith('dyn_') || id.startsWith('dynamic_');
+    const isDynamic = Boolean(nextState.npcs[id]?.isDynamic) || id.startsWith('npc-temp') || id.startsWith('temp_') || id.startsWith('dyn_') || id.startsWith('dynamic_');
     if (!isDynamic && !templateMap.has(id)) {
       delete nextState.npcs[id];
       nextState.activeNpcs = nextState.activeNpcs.filter(activeId => activeId !== id);
@@ -123,6 +181,9 @@ export function reconcileGameStateWithStory(currentGameState, story) {
     const validTriggerIds = new Set(story.triggers.map(t => t.id).filter(Boolean));
     nextState.triggeredEvents = nextState.triggeredEvents.filter(id => validTriggerIds.has(id));
   }
+
+  // 4. Reconcile legacy saves for turbulence fields & NPC disposition defaults
+  reconcileTurbulenceAndDispositions(nextState);
 
   return nextState;
 }
@@ -193,7 +254,9 @@ export function sanitizeTrackerState(rawTracked, currentGameState) {
         location: npc.location || prevState.currentLocation || '未知地点',
         innerThought: npc.innerThought || '',
         shortTermGoal: npc.shortTermGoal || '',
-        longTermGoal: npc.longTermGoal || ''
+        longTermGoal: npc.longTermGoal || '',
+        disposition: resolveFallbackDisposition(npc),
+        stanceIntent: npc.stanceIntent || ''
       };
     });
     return {
@@ -266,7 +329,13 @@ export function sanitizeTrackerState(rawTracked, currentGameState) {
           : (prevNpc.shortTermGoal || ''),
         longTermGoal: isValidTrackedString(trackedNpc.longTermGoal)
           ? trackedNpc.longTermGoal.trim()
-          : (prevNpc.longTermGoal || '')
+          : (prevNpc.longTermGoal || ''),
+        disposition: VALID_DISPOSITIONS.has(trackedNpc.disposition)
+          ? trackedNpc.disposition
+          : resolveFallbackDisposition(prevNpc),
+        stanceIntent: isValidTrackedString(trackedNpc.stanceIntent)
+          ? trackedNpc.stanceIntent.trim().slice(0, 25)
+          : (prevNpc.stanceIntent || '')
       };
     } else {
       // Fall back 100% to previous NPC state
@@ -274,7 +343,9 @@ export function sanitizeTrackerState(rawTracked, currentGameState) {
         location: prevNpc.location || currentLocation || '未知地点',
         innerThought: prevNpc.innerThought || '',
         shortTermGoal: prevNpc.shortTermGoal || '',
-        longTermGoal: prevNpc.longTermGoal || ''
+        longTermGoal: prevNpc.longTermGoal || '',
+        disposition: resolveFallbackDisposition(prevNpc),
+        stanceIntent: prevNpc.stanceIntent || ''
       };
     }
   });

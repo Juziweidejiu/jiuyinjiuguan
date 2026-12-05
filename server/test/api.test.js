@@ -124,3 +124,243 @@ test('POST /api/game/choice rejects request without gameState', async () => {
   });
   assert.strictEqual(res.status, 400);
 });
+
+test('POST /api/game/init explicitly initializes turbulence fields', async () => {
+  const res = await fetch(`${baseUrl}/api/game/init`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ storyId: 'wuxia' })
+  });
+  assert.strictEqual(res.status, 200);
+  const data = await res.json();
+  assert.strictEqual(data.gameState.turnCount, 0);
+  assert.strictEqual(data.gameState.chaosLevel, 20);
+  assert.strictEqual(data.gameState.chaosCooldown, 0);
+  assert.deepStrictEqual(data.gameState.pendingHooks, []);
+  assert.deepStrictEqual(data.gameState.worldClocks, []);
+});
+
+test('POST /api/game/action returns fateResult, chaosLevel and clockEvents on fallback without apiKey', async () => {
+  const initRes = await fetch(`${baseUrl}/api/game/init`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ storyId: 'wuxia' })
+  });
+  const { gameState } = await initRes.json();
+
+  const actionRes = await fetch(`${baseUrl}/api/game/action`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      playerInput: '拔刀强攻守门帮众',
+      stance: 'reckless',
+      gameState
+    })
+  });
+  assert.strictEqual(actionRes.status, 200);
+  const data = await actionRes.json();
+  assert.strictEqual(data.isFallback, true);
+  assert.ok(data.fateResult && data.fateResult.requiresRoll === true);
+  assert.strictEqual(data.fateResult.stance, 'reckless');
+  assert.ok(typeof data.chaosLevel === 'number' && data.chaosLevel >= 10);
+  assert.ok(data.clockEvents && Array.isArray(data.clockEvents.triggeredClocks) && Array.isArray(data.clockEvents.worldClocks));
+  assert.strictEqual(data.nearDeathTriggered, false);
+  assert.strictEqual(data.gameState.turnCount, 1);
+
+  const lastHistory = data.gameState.history[data.gameState.history.length - 1];
+  assert.strictEqual(lastHistory.role, 'director');
+  assert.ok(lastHistory.fateResult);
+  assert.ok('oracleEvent' in lastHistory);
+  assert.ok(Array.isArray(lastHistory.triggeredClocks));
+});
+
+test('POST /api/game/action integrates chaos prompt, outcome guard, clockUpdates and tracker disposition/stanceIntent', async () => {
+  const initRes = await fetch(`${baseUrl}/api/game/init`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ storyId: 'wuxia' })
+  });
+  const { gameState } = await initRes.json();
+  gameState.playerAttributes.hp = 5;
+
+  const originalFetch = globalThis.fetch;
+  let capturedDirectorSystemPrompt = '';
+  let capturedTrackerSystemPrompt = '';
+
+  globalThis.fetch = async (url, options) => {
+    if (typeof url === 'string' && url.includes('/chat/completions')) {
+      const body = JSON.parse(options.body);
+      const sys = body.messages?.[0]?.content || '';
+      if (sys.includes('世界与角色状态追踪器')) {
+        capturedTrackerSystemPrompt = sys;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [{
+              message: {
+                content: JSON.stringify({
+                  currentTime: '第1天 黄昏',
+                  currentLocation: '山门外',
+                  questStatus: '求生脱险',
+                  playerInnerThought: '形势不妙',
+                  playerShortTermGoal: '稳住伤势',
+                  playerLongTermGoal: '查明真相',
+                  activeNpcs: Object.keys(gameState.npcs).slice(0, 1),
+                  npcs: Object.fromEntries(
+                    Object.keys(gameState.npcs).slice(0, 1).map(id => [id, {
+                      location: '山门外',
+                      disposition: 'wary',
+                      stanceIntent: '暗中试探主角虚实',
+                      innerThought: '此人来意不明',
+                      shortTermGoal: '盘问来历',
+                      longTermGoal: '守住门户'
+                    }])
+                  )
+                })
+              }
+            }]
+          })
+        };
+      }
+      capturedDirectorSystemPrompt = sys;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                storyText: '对方剑势沉猛，逼得你连退数步。',
+                imagePrompt: 'martial arts duel at dusk',
+                attributeChanges: { player: { hp: -20 } },
+                attributeMaxChanges: {},
+                clockUpdates: [{ title: '强敌追缉', category: 'threat', segments: 4, delta: 2, consequence: '援兵合围' }],
+                newNpc: null
+              })
+            }
+          }]
+        })
+      };
+    }
+    return originalFetch(url, options);
+  };
+
+  try {
+    const actionRes = await originalFetch(`${baseUrl}/api/game/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerInput: '拔刀拼命硬闯',
+        stance: 'reckless',
+        gameState,
+        apiKey: 'test-mock-key',
+        baseUrl: 'https://mock.llm.local/v1',
+        modelName: 'gpt-4o-mini'
+      })
+    });
+    assert.strictEqual(actionRes.status, 200);
+    const data = await actionRes.json();
+
+    assert.ok(capturedDirectorSystemPrompt.includes('天命裁决铁律'));
+    assert.ok(capturedDirectorSystemPrompt.includes('clockUpdates'));
+    assert.ok(data.fateResult.requiresRoll);
+    assert.ok(data.clockEvents.worldClocks.some(c => c.title === '强敌追缉'));
+    assert.ok(typeof data.chaosLevel === 'number');
+    assert.ok(data.gameState.playerAttributes.hp >= 1);
+
+    const trackRes = await originalFetch(`${baseUrl}/api/game/track-state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerInput: '拔刀拼命硬闯',
+        storyText: data.storyText,
+        currentGameState: data.gameState,
+        mainConfig: { apiKey: 'test-mock-key', baseUrl: 'https://mock.llm.local/v1', modelName: 'gpt-4o-mini' }
+      })
+    });
+    assert.strictEqual(trackRes.status, 200);
+    const trackData = await trackRes.json();
+    assert.ok(capturedTrackerSystemPrompt.includes('"disposition"'));
+    assert.ok(capturedTrackerSystemPrompt.includes('"stanceIntent"'));
+    const firstNpcId = Object.keys(gameState.npcs)[0];
+    if (firstNpcId) {
+      assert.strictEqual(trackData.trackerState.npcs[firstNpcId].disposition, 'wary');
+      assert.strictEqual(trackData.trackerState.npcs[firstNpcId].stanceIntent, '暗中试探主角虚实');
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('POST /api/game/action validates dynamic newNpc disposition and falls back by status thresholds', async () => {
+  const originalFetch = globalThis.fetch;
+
+  const cases = [
+    { id: 'dyn_hostile', disposition: 'invalid_mood', status: { 敌意: 60 }, expected: 'hostile' },
+    { id: 'dyn_wary', disposition: undefined, status: { 警惕度: 60 }, expected: 'wary' },
+    { id: 'dyn_friendly', disposition: '', status: { 好感度: 65 }, expected: 'friendly' },
+    { id: 'dyn_neutral', disposition: 'unknown', status: { 敌意: 20, 警惕度: 30, 好感度: 40 }, expected: 'neutral' },
+    { id: 'dyn_valid', disposition: 'wary', status: { 敌意: 90 }, expected: 'wary' }
+  ];
+
+  try {
+    for (const c of cases) {
+      const initRes = await originalFetch(`${baseUrl}/api/game/init`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ storyId: 'wuxia' })
+      });
+      const { gameState } = await initRes.json();
+
+      globalThis.fetch = async (url, options) => {
+        if (typeof url === 'string' && url.includes('/chat/completions')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              choices: [{
+                message: {
+                  content: JSON.stringify({
+                    storyText: '一名江湖客自街角踱步而出。',
+                    attributeChanges: {},
+                    newNpc: {
+                      id: c.id,
+                      name: `测试人物_${c.id}`,
+                      description: '临时登场人物',
+                      disposition: c.disposition,
+                      stanceIntent: '打量来人',
+                      status: c.status
+                    }
+                  })
+                }
+              }]
+            })
+          };
+        }
+        return originalFetch(url, options);
+      };
+
+      const actionRes = await originalFetch(`${baseUrl}/api/game/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          playerInput: '拱手打招呼',
+          gameState,
+          apiKey: 'test-mock-key',
+          baseUrl: 'https://mock.llm.local/v1',
+          modelName: 'gpt-4o-mini'
+        })
+      });
+      assert.strictEqual(actionRes.status, 200);
+      const data = await actionRes.json();
+      assert.strictEqual(
+        data.gameState.npcs[c.id].disposition,
+        c.expected,
+        `case ${c.id} expected disposition=${c.expected}`
+      );
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

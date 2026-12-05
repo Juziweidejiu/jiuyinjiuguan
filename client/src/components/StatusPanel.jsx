@@ -9,6 +9,42 @@ const getAttrTone = (key = '', name = '') => {
   return 'gold';
 };
 
+const CHAOS_LEVELS = [
+  { min: 70, key: 'storm', label: '风雨欲来' },
+  { min: 45, key: 'stirring', label: '暗潮涌动' },
+  { min: -Infinity, key: 'calm', label: '风平浪静' }
+];
+
+const CLOCK_CATEGORY_LABELS = {
+  threat: '威胁',
+  faction: '势力',
+  injury: '伤势',
+  opportunity: '机缘'
+};
+
+const DISPOSITION_LABELS = {
+  friendly: '友善',
+  neutral: '中立',
+  wary: '警惕',
+  hostile: '敌意'
+};
+
+const RESOLVED_CLOCK_STATUSES = new Set(['completed', 'resolved', 'dismissed', 'expired', 'cancelled']);
+
+const getChaosMeta = (chaosLevel) => (
+  CHAOS_LEVELS.find((item) => chaosLevel >= item.min) || CHAOS_LEVELS[2]
+);
+
+const selectVisibleClocks = (worldClocks) => {
+  if (!Array.isArray(worldClocks)) return [];
+  const unresolved = worldClocks.filter(
+    (clock) => clock && typeof clock === 'object' && !RESOLVED_CLOCK_STATUSES.has(clock.status)
+  );
+  const active = unresolved.filter((clock) => clock.status === 'active');
+  const others = unresolved.filter((clock) => clock.status !== 'active');
+  return [...active, ...others].slice(0, 3);
+};
+
 export function StatusPanel({
   playerAttributes = {},
   playerAttributeMax = {},
@@ -20,9 +56,15 @@ export function StatusPanel({
   playerInnerThought = '',
   playerShortTermGoal = '',
   playerLongTermGoal = '',
-  activeNpcs = []
+  activeNpcs = [],
+  chaosLevel = 20,
+  worldClocks = []
 }) {
   const activeNpcList = Array.isArray(activeNpcs) ? activeNpcs : [];
+  const safeChaos = (typeof chaosLevel === 'number' && Number.isFinite(chaosLevel)) ? chaosLevel : 20;
+  const chaosMeta = getChaosMeta(safeChaos);
+  const visibleClocks = selectVisibleClocks(worldClocks);
+  const isCompactCalm = visibleClocks.length === 0 && safeChaos < 45;
 
   return (
     <div className="status-panel hud-panel">
@@ -64,6 +106,52 @@ export function StatusPanel({
             </div>
           )}
         </div>
+      </div>
+
+      {/* World Turbulence & Clocks Section */}
+      <div className={`status-section jy-chaos-panel${isCompactCalm ? ' jy-chaos-compact' : ''}`}>
+        <div className="jy-chaos-header">
+          <span className="jy-chaos-title">江湖暗流</span>
+          <span className="jy-chaos-badge" data-level={chaosMeta.key}>
+            {chaosMeta.label} · 动荡度 {safeChaos}
+          </span>
+        </div>
+        {visibleClocks.length > 0 && (
+          <div className="jy-clock-list">
+            {visibleClocks.map((clock, idx) => {
+              const rawSegments = Number(clock.segments);
+              const segments = (Number.isFinite(rawSegments) && rawSegments > 0) ? Math.round(rawSegments) : 4;
+              const rawProgress = Number(clock.progress);
+              const progress = Number.isFinite(rawProgress)
+                ? Math.max(0, Math.min(segments, Math.round(rawProgress)))
+                : 0;
+              const catLabel = CLOCK_CATEGORY_LABELS[clock.category] || clock.category;
+              const title = clock.title || clock.name || clock.label || clock.id || '未名暗流';
+
+              return (
+                <div key={clock.id || `${title}-${idx}`} className="jy-clock-item">
+                  <div className="jy-clock-header">
+                    <span className="jy-clock-title">{title}</span>
+                    {catLabel && <span className="jy-clock-cat">{catLabel}</span>}
+                  </div>
+                  <div className="jy-clock-dots">
+                    {Array.from({ length: segments }, (_, i) => (
+                      <span
+                        key={i}
+                        className={i < progress ? 'jy-clock-dot filled' : 'jy-clock-dot'}
+                        aria-hidden="true"
+                      />
+                    ))}
+                    <span className="jy-clock-count">{progress}/{segments}</span>
+                  </div>
+                  {clock.consequence && (
+                    <div className="jy-clock-consequence">{clock.consequence}</div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Player Attributes Section */}
@@ -124,14 +212,20 @@ export function StatusPanel({
             <p className="hud-label" style={{ fontStyle: 'italic' }}>此地尚无留名之人</p>
           ) : (
             Object.entries(npcs).map(([npcId, npc]) => {
-              const isTemp = npcId.startsWith('npc-temp') || npcId.startsWith('temp_');
+              const isTemp = Boolean(npc?.isDynamic) || npcId.startsWith('npc-temp') || npcId.startsWith('temp_');
               const isActive = activeNpcList.includes(npcId);
+              const dispositionLabel = npc.disposition ? DISPOSITION_LABELS[npc.disposition] : '';
 
               return (
                 <div key={npcId} className={`npc-card ${isActive ? 'npc-card-active' : ''}`}>
                   <div className="npc-title-row">
                     <span className="npc-name">{npc.name || npcId}</span>
-                    <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                      {dispositionLabel && (
+                        <span className="npc-disposition-tag" data-disposition={npc.disposition}>
+                          {dispositionLabel}
+                        </span>
+                      )}
                       {isActive && (
                         <span className="npc-badge npc-badge-active">
                           🟢 在场
@@ -140,6 +234,11 @@ export function StatusPanel({
                       {isTemp && <span className="npc-badge">萍水相逢</span>}
                     </div>
                   </div>
+
+                  {/* Stance Intent */}
+                  {npc.stanceIntent && (
+                    <div className="npc-stance-intent">盘算：{npc.stanceIntent}</div>
+                  )}
 
                   {/* Location tracking */}
                   {npc.location && (

@@ -18,6 +18,18 @@ const READING_FONT_MODES = [
   { key: 'kai', label: '楷韵', title: '古籍楷韵（古典墨卷感）' }
 ];
 
+const STANCE_OPTIONS = [
+  { value: 'cautious', label: '稳妥', hint: '求稳避险，算筹 +1，减缓变数攀升（Alt+1）' },
+  { value: 'normal', label: '寻常', hint: '不偏不倚，按本色推演（Alt+2）' },
+  { value: 'reckless', label: '搏命', hint: '孤注一掷，算筹 -1，极易激化江湖暗流（Alt+3）' }
+];
+
+const FATE_TIER_LABELS = {
+  great_success: '上签',
+  partial_success: '中签',
+  failure: '下签'
+};
+
 const renderNarrativeContent = (text) => {
   if (typeof text !== 'string' || !text.includes('**')) return text;
   const parts = text.split(/(\*\*[^*\n]+\*\*)/g);
@@ -124,8 +136,28 @@ function App() {
 
   // Form & Action states
   const [actionInput, setActionInput] = useState('');
+  const [actionStance, setActionStance] = useState('normal');
+  const [expandedFateMap, setExpandedFateMap] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    const handleStanceShortcut = (e) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key === '1') {
+        e.preventDefault();
+        setActionStance('cautious');
+      } else if (e.key === '2') {
+        e.preventDefault();
+        setActionStance('normal');
+      } else if (e.key === '3') {
+        e.preventDefault();
+        setActionStance('reckless');
+      }
+    };
+    window.addEventListener('keydown', handleStanceShortcut);
+    return () => window.removeEventListener('keydown', handleStanceShortcut);
+  }, []);
 
   // ComfyUI Image Generation states
   const [drawingImageIndex, setDrawingImageIndex] = useState(null);
@@ -608,7 +640,8 @@ function App() {
             baseUrl: currentConfig.baseUrl,
             modelName: currentConfig.modelName,
             compressThreshold: currentConfig.compressThreshold || 20,
-            trackerConfig: currentConfig.trackerConfig || null
+            trackerConfig: currentConfig.trackerConfig || null,
+            stance: actionStance
           })
         });
 
@@ -621,7 +654,8 @@ function App() {
           playerInput: trimmed,
           gameState: targetBaseState,
           story,
-          config: currentConfig
+          config: currentConfig,
+          stance: actionStance
         });
       }
 
@@ -704,13 +738,20 @@ function App() {
                       location: trackedNpc.location || prevNpc.location || sanitized.currentLocation,
                       innerThought: trackedNpc.innerThought || prevNpc.innerThought || '',
                       shortTermGoal: trackedNpc.shortTermGoal || prevNpc.shortTermGoal || '',
-                      longTermGoal: trackedNpc.longTermGoal || prevNpc.longTermGoal || ''
+                      longTermGoal: trackedNpc.longTermGoal || prevNpc.longTermGoal || '',
+                      disposition: trackedNpc.disposition || prevNpc.disposition || 'neutral',
+                      stanceIntent: trackedNpc.stanceIntent || prevNpc.stanceIntent || ''
                     };
                   });
                 }
 
                 const nextState = {
                   ...prev,
+                  turnCount: prev.turnCount ?? 0,
+                  chaosLevel: prev.chaosLevel ?? 20,
+                  chaosCooldown: prev.chaosCooldown ?? 0,
+                  pendingHooks: Array.isArray(prev.pendingHooks) ? prev.pendingHooks : [],
+                  worldClocks: Array.isArray(prev.worldClocks) ? prev.worldClocks : [],
                   currentTime: sanitized.currentTime || prev.currentTime,
                   currentLocation: sanitized.currentLocation || prev.currentLocation,
                   questStatus: sanitized.questStatus || prev.questStatus,
@@ -1123,6 +1164,8 @@ function App() {
             playerShortTermGoal={gameState?.playerShortTermGoal}
             playerLongTermGoal={gameState?.playerLongTermGoal}
             activeNpcs={gameState?.activeNpcs}
+            chaosLevel={gameState?.chaosLevel ?? 20}
+            worldClocks={gameState?.worldClocks || []}
           />
         </aside>
 
@@ -1169,6 +1212,62 @@ function App() {
                   <div className={`chat-bubble ${getBubbleClass(roleClass)}`}>
                     {renderBubbleHeader(roleClass, msg, index)}
                     <div className="bubble-content">
+                      {roleClass === 'director' && msg.fateResult?.requiresRoll && (() => {
+                        const fate = msg.fateResult;
+                        const tierLabel = fate.tierLabel || FATE_TIER_LABELS[fate.tier] || '命签';
+                        const fateKey = `${gameState?.storyId || 'story'}-${index}`;
+                        const isExpanded = Boolean(expandedFateMap[fateKey]);
+                        const modText = fate.modifier >= 0 ? `+${fate.modifier}` : `${fate.modifier}`;
+                        return (
+                          <div className="jy-fate-strip" data-tier={fate.tier || 'partial_success'}>
+                            <div className="jy-fate-summary-row">
+                              <span className="jy-fate-title">
+                                [{tierLabel}] {fate.title || '天命未明'}
+                              </span>
+                              <button
+                                type="button"
+                                className="jy-fate-toggle"
+                                aria-expanded={isExpanded}
+                                onClick={() => setExpandedFateMap(prev => ({ ...prev, [fateKey]: !prev[fateKey] }))}
+                              >
+                                {isExpanded ? '收起' : '算筹'}
+                              </button>
+                            </div>
+                            {isExpanded && (
+                              <div className="jy-fate-detail">
+                                <div className="jy-fate-formula">
+                                  2d6({fate.d1}+{fate.d2}) {modText} = {fate.total}
+                                </div>
+                                {Array.isArray(fate.modifierBreakdown) && fate.modifierBreakdown.length > 0 && (
+                                  <div className="jy-fate-breakdown">
+                                    修正：{fate.modifierBreakdown.map((b) => `${b.label} ${b.value >= 0 ? `+${b.value}` : b.value}`).join(' · ')}
+                                  </div>
+                                )}
+                                {fate.summary && (
+                                  <div className="jy-fate-summary-text">{fate.summary}</div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+                      {roleClass === 'director' && msg.oracleEvent && (
+                        <div className="jy-oracle-note" data-kind="oracle">
+                          <span className="jy-oracle-tag">江湖变数</span>
+                          <span className="jy-oracle-text">
+                            {msg.oracleEvent.title}
+                            {msg.oracleEvent.prompt ? `：${msg.oracleEvent.prompt}` : ''}
+                          </span>
+                        </div>
+                      )}
+                      {roleClass === 'director' && Array.isArray(msg.triggeredClocks) && msg.triggeredClocks.length > 0 && (
+                        <div className="jy-oracle-note" data-kind="clock">
+                          <span className="jy-oracle-tag">暗流爆发</span>
+                          <span className="jy-oracle-text">
+                            {msg.triggeredClocks.map((c) => `${c.title || '暗流'}${c.consequence ? `：${c.consequence}` : ''}`).join('；')}
+                          </span>
+                        </div>
+                      )}
                       {roleClass === 'player' && editingMessageIndex === index ? (
                         <div className="inline-edit-box">
                           <textarea
@@ -1297,6 +1396,22 @@ function App() {
           {/* Bottom Action Bar */}
           <div className="action-bar-container">
             <form onSubmit={handleActionSubmit} className="action-bar-form">
+              <div className="jy-stance-switch" role="group" aria-label="行事分寸">
+                {STANCE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={`jy-stance-btn${actionStance === opt.value ? ' active' : ''}`}
+                    data-stance={opt.value}
+                    onClick={() => setActionStance(opt.value)}
+                    disabled={isSubmitting}
+                    title={opt.hint}
+                    aria-pressed={actionStance === opt.value}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
               <input
                 type="text"
                 className="action-input"

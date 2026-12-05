@@ -1503,7 +1503,10 @@ test('dynamic attribute caps expand via realm/gear progression and reconcile leg
   assert.strictEqual(initData.gameState.playerAttributeMax.reputation, 500);
 
   const originalFetch = globalThis.fetch;
+  const origRandom = Math.random;
   try {
+    // 固定掷骰为上签，避免 chaosEngine 随机掷出下签/中签时触发护栏剥离或扣血
+    Math.random = () => 0.85;
     globalThis.fetch = async (url, opts) => {
       if (String(url).startsWith(baseUrl)) {
         return originalFetch(url, opts);
@@ -1545,6 +1548,7 @@ test('dynamic attribute caps expand via realm/gear progression and reconcile leg
     assert.strictEqual(actionData.gameState.playerAttributeMax.gear, 500);
     assert.strictEqual(actionData.gameState.playerAttributes.gear, 155);
   } finally {
+    Math.random = origRandom;
     globalThis.fetch = originalFetch;
   }
 });

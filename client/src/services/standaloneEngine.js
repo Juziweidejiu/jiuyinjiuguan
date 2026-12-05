@@ -1,5 +1,19 @@
 import { DEFAULT_STORIES } from '../data/defaultStories';
-import { reconcileGameStateWithStory, sanitizeTrackerState, getEffectiveAttrMax, applyAttributeMaxChanges } from '../utils/gameState';
+import {
+  reconcileGameStateWithStory,
+  sanitizeTrackerState,
+  getEffectiveAttrMax,
+  applyAttributeMaxChanges,
+  VALID_DISPOSITIONS,
+  resolveFallbackDisposition
+} from '../utils/gameState';
+import {
+  resolveFateRoll,
+  evaluateChaosOracle,
+  advanceWorldClocks,
+  buildDirectorChaosPromptBlock,
+  enforceFateOutcomeGuard
+} from '../utils/chaosEngine';
 
 const CUSTOM_STORIES_STORAGE_KEY = 'ltrpg_custom_stories';
 
@@ -64,6 +78,8 @@ export const initGameState = (story) => {
       innerThought: '',
       shortTermGoal: '',
       longTermGoal: '',
+      disposition: resolveFallbackDisposition({ disposition: npc.disposition, status }),
+      stanceIntent: npc.stanceIntent || '',
       status
     };
   });
@@ -98,7 +114,12 @@ export const initGameState = (story) => {
       questStatus: story.startNode?.questStatus || '探索世界',
       playerInnerThought: '',
       playerShortTermGoal: '',
-      playerLongTermGoal: ''
+      playerLongTermGoal: '',
+      turnCount: 0,
+      chaosLevel: 20,
+      chaosCooldown: 0,
+      pendingHooks: [],
+      worldClocks: []
     },
     choices
   };
@@ -348,7 +369,8 @@ export const fetchLLMDirector = async ({
   apiKey,
   baseUrl,
   modelName,
-  activeTriggersText
+  activeTriggersText,
+  chaosPromptBlock
 }) => {
   const currentNpcs = gameState.npcs || {};
   const npcsContext = {};
@@ -357,9 +379,18 @@ export const fetchLLMDirector = async ({
       name: npc.name || id,
       description: npc.description || '',
       location: npc.location || gameState.currentLocation || '未知地点',
+      innerThought: npc.innerThought || '',
+      shortTermGoal: npc.shortTermGoal || '',
+      longTermGoal: npc.longTermGoal || '',
+      disposition: VALID_DISPOSITIONS.has(npc.disposition) ? npc.disposition : resolveFallbackDisposition(npc),
+      stanceIntent: npc.stanceIntent || '',
       status: npc.status || {}
     };
   });
+
+  const effectiveChaosBlock = chaosPromptBlock !== undefined
+    ? chaosPromptBlock
+    : buildDirectorChaosPromptBlock({ gameState });
 
   const systemPrompt = `你是一个高自由度的文字跑团 (TRPG) / 酒馆互动剧本游戏的导演与主控 GM (Game Master)。
 世界观设定：${story.title}
@@ -367,12 +398,12 @@ export const fetchLLMDirector = async ({
 全局属性规则定义：${JSON.stringify(story.globalAttributes || [])}
 主角当前全套属性数值：${JSON.stringify(gameState.playerAttributes || {})}
 主角当前属性上限：${JSON.stringify(gameState.playerAttributeMax || {})}
-当前已知登场 NPC 状态与好感度：${JSON.stringify(npcsContext, null, 2)}
+当前已知登场 NPC 状态、心声与态度：${JSON.stringify(npcsContext, null, 2)}
 当前剧情时间：${gameState.currentTime || '第1天 开始'}
 当前地点：${gameState.currentLocation || '未知地点'}
-当前主线核心目标：${gameState.questStatus || '探索世界'}${activeTriggersText || ''}
+当前主线核心目标：${gameState.questStatus || '探索世界'}${activeTriggersText || ''}${effectiveChaosBlock ? `\n\n${effectiveChaosBlock}` : ''}
 
-请注意：日常修炼/交手/历练的属性增量应循序渐进（通常 ±1~±8）；当且仅当主角达成境界突破、修习更高阶武学/内功或锻造/换装更强兵刃、威望跨阶时，可通过 attributeMaxChanges 适当提升对应拥有 hardMax 的属性上限。
+请注意：日常修炼/交手/历练的属性增量应循序渐进（通常 ±1~±8）；当且仅当主角达成境界突破、修习更高阶武学/内功或锻造/换装更强兵刃、威望跨阶时，可通过 attributeMaxChanges 适当提升对应拥有 hardMax 的属性上限。clockUpdates 为可选字段，仅在需要新建或推进暗流时钟时返回。
 请根据玩家的行动输入推进剧情，并必须以严格的 JSON 对象返回，不要包含 Markdown 代码块标记（如 \`\`\`json）：
 {
   "storyText": "描述接下来发生的故事推进与现场情景（200-400字，文学感强，沉浸式）",
@@ -383,6 +414,9 @@ export const fetchLLMDirector = async ({
   "attributeMaxChanges": {
     "属性名": 上限增量数值
   },
+  "clockUpdates": [
+    { "title": "可选暗流名(12字内)", "category": "threat|faction|injury|opportunity", "segments": 4, "delta": 1, "consequence": "满格后果" }
+  ],
   "nextSuggestedChoices": [
     "行动选项1",
     "行动选项2",
@@ -465,15 +499,18 @@ export const fetchWorldStateTracker = async ({
       location: npc.location || currentGameState.currentLocation || '未知地点',
       innerThought: npc.innerThought || '',
       shortTermGoal: npc.shortTermGoal || '',
-      longTermGoal: npc.longTermGoal || ''
+      longTermGoal: npc.longTermGoal || '',
+      disposition: VALID_DISPOSITIONS.has(npc.disposition) ? npc.disposition : resolveFallbackDisposition(npc),
+      stanceIntent: npc.stanceIntent || ''
     };
   });
 
   const systemPrompt = `你是一个高精度的 TRPG 角色心声与状态追踪器。
+当前已知 NPC 参考：${JSON.stringify(npcsContext)}
 请阅读最新发生的这一幕：
 1. 提取主角表面之下的内心OS（playerInnerThought，30字以内）；
 2. 提取主角即时短期目标（playerShortTermGoal，20字以内）与长期目标（playerLongTermGoal，20字以内）；
-3. 提取在场 NPC 表面之下的真实内心OS（innerThought，30字以内）、所在地（location）、短期目标与长期目标；
+3. 提取在场 NPC 表面之下的真实内心OS（innerThought，30字以内）、所在地（location）、短期目标（shortTermGoal）、长期目标（longTermGoal）、对主角当前态度（disposition，严格取值 friendly/neutral/wary/hostile 之一）以及即时打算（stanceIntent，20字以内）；
 4. 提取当前是否推移了时间（currentTime）或变换了地点（currentLocation）以及在场NPC列表（activeNpcs）。
 
 必须只输出如下格式的纯 JSON 对象：
@@ -490,7 +527,9 @@ export const fetchWorldStateTracker = async ({
       "location": "...",
       "innerThought": "...",
       "shortTermGoal": "...",
-      "longTermGoal": "..."
+      "longTermGoal": "...",
+      "disposition": "friendly|neutral|wary|hostile",
+      "stanceIntent": "..."
     }
   }
 }`;
@@ -530,10 +569,13 @@ export const executeAction = async ({
   playerInput,
   gameState,
   story,
-  config
+  config,
+  stance = 'normal'
 }) => {
-  const currentGameState = { ...gameState };
-  reconcileGameStateWithStory(currentGameState, story);
+  const currentGameState = reconcileGameStateWithStory({
+    ...gameState,
+    history: Array.isArray(gameState?.history) ? [...gameState.history] : []
+  }, story);
 
   const inputStr = playerInput || '';
   const apiKey = (config?.apiKey || '').trim();
@@ -543,6 +585,32 @@ export const executeAction = async ({
 
   await compressHistory(currentGameState, apiKey, baseUrl, modelName, compressThreshold);
   const { activePromptsText: activeTriggersText, matchedTriggers } = evaluateActiveTriggers(currentGameState, story, inputStr);
+
+  const nextTurnCount = (Number.isFinite(currentGameState.turnCount) ? currentGameState.turnCount : 0) + 1;
+  const fateResult = resolveFateRoll({
+    playerInput: inputStr,
+    gameState: currentGameState,
+    story,
+    stance
+  });
+  const oracleResult = evaluateChaosOracle({
+    gameState: currentGameState,
+    storyId: story?.id,
+    fateResult,
+    stance
+  });
+  const preClockResult = advanceWorldClocks({
+    gameState: currentGameState,
+    fateResult,
+    oracleResult,
+    turnCount: nextTurnCount
+  });
+  const chaosPromptBlock = buildDirectorChaosPromptBlock({
+    fateResult,
+    oracleResult,
+    clockResult: preClockResult,
+    gameState: currentGameState
+  });
 
   let parsed = null;
   let fallbackReason = '';
@@ -557,7 +625,8 @@ export const executeAction = async ({
           apiKey,
           baseUrl,
           modelName,
-          activeTriggersText
+          activeTriggersText,
+          chaosPromptBlock
         });
         parsed = extractJson(rawOutput);
         if (parsed && parsed.storyText) break;
@@ -587,12 +656,29 @@ export const executeAction = async ({
     }
   };
 
-  if (parsed && typeof parsed.storyText === 'string' && parsed.storyText.trim().length > 0) {
-    applyAttributeMaxChanges(currentGameState, story, parsed.attributeMaxChanges);
-    applyAttributeChanges(currentGameState, story, parsed.attributeChanges);
+  const oracleEvent = oracleResult.triggeredOracle || null;
 
-    if (parsed.newNpc && typeof parsed.newNpc === 'object' && parsed.newNpc.id && parsed.newNpc.name) {
-      const { id, name, description, status } = parsed.newNpc;
+  if (parsed && typeof parsed.storyText === 'string' && parsed.storyText.trim().length > 0) {
+    const { guardedDirector, nearDeathTriggered } = enforceFateOutcomeGuard({
+      fateResult,
+      parsedDirector: parsed,
+      currentGameState,
+      story
+    });
+
+    applyAttributeMaxChanges(currentGameState, story, guardedDirector.attributeMaxChanges);
+    applyAttributeChanges(currentGameState, story, guardedDirector.attributeChanges);
+
+    const finalClockResult = advanceWorldClocks({
+      gameState: currentGameState,
+      fateResult,
+      oracleResult,
+      directorClockUpdates: guardedDirector.clockUpdates,
+      turnCount: nextTurnCount
+    });
+
+    if (guardedDirector.newNpc && typeof guardedDirector.newNpc === 'object' && guardedDirector.newNpc.id && guardedDirector.newNpc.name) {
+      const { id, name, description, status, disposition, stanceIntent } = guardedDirector.newNpc;
       currentGameState.npcs[id] = {
         name,
         description: description || '',
@@ -600,38 +686,74 @@ export const executeAction = async ({
         innerThought: '',
         shortTermGoal: '',
         longTermGoal: '',
+        disposition: VALID_DISPOSITIONS.has(disposition) ? disposition : resolveFallbackDisposition({ status: status || {} }),
+        stanceIntent: typeof stanceIntent === 'string' ? stanceIntent : '',
+        isDynamic: true,
         status: status || {}
       };
     }
 
+    const finalStoryText = nearDeathTriggered
+      ? `${guardedDirector.storyText}\n\n（【危殆一线生机】你气血已逼近极限，虽勉力保住一命，然稍有风吹草动便可能命悬一线。）`
+      : guardedDirector.storyText;
+
+    currentGameState.turnCount = nextTurnCount;
+    currentGameState.chaosLevel = oracleResult.nextChaosLevel;
+    currentGameState.chaosCooldown = oracleResult.nextCooldown;
+    currentGameState.pendingHooks = oracleResult.nextPendingHooks;
+    currentGameState.worldClocks = finalClockResult.worldClocks;
+
     recordPlayerActionAndTriggers();
     currentGameState.history.push({
       role: 'director',
-      content: parsed.storyText
+      content: finalStoryText,
+      fateResult,
+      oracleEvent,
+      triggeredClocks: finalClockResult.triggeredClocks
     });
 
-    const rawChoices = Array.isArray(parsed.nextSuggestedChoices) ? parsed.nextSuggestedChoices : [];
+    const rawChoices = Array.isArray(guardedDirector.nextSuggestedChoices) ? guardedDirector.nextSuggestedChoices : [];
     const choices = rawChoices.map(c => typeof c === 'string' ? { text: c } : c);
 
     return {
       gameState: currentGameState,
       globalAttributes: story.globalAttributes,
       title: story.title,
-      storyText: parsed.storyText,
+      storyText: finalStoryText,
       choices,
       nextSuggestedChoices: rawChoices.map(c => typeof c === 'string' ? c : (c.text || '')),
-      attributeChanges: parsed.attributeChanges || {},
-      attributeMaxChanges: parsed.attributeMaxChanges || {},
-      newNpc: parsed.newNpc || null,
+      attributeChanges: guardedDirector.attributeChanges || {},
+      attributeMaxChanges: guardedDirector.attributeMaxChanges || {},
+      newNpc: guardedDirector.newNpc || null,
       triggeredEvents: matchedTriggers,
+      fateResult,
+      oracleEvent,
+      clockEvents: {
+        triggeredClocks: finalClockResult.triggeredClocks,
+        worldClocks: finalClockResult.worldClocks
+      },
+      chaosLevel: currentGameState.chaosLevel,
+      nearDeathTriggered,
       isFallback: false
     };
   }
 
+  currentGameState.turnCount = nextTurnCount;
+  currentGameState.chaosLevel = oracleResult.nextChaosLevel;
+  currentGameState.chaosCooldown = oracleResult.nextCooldown;
+  currentGameState.pendingHooks = oracleResult.nextPendingHooks;
+  currentGameState.worldClocks = preClockResult.worldClocks;
+
   const reasonSuffix = fallbackReason ? ` [调试详情: ${fallbackReason}]` : '';
   const FALLBACK_TEXT = `（你的这一步行动没有得到清晰的后续反馈${reasonSuffix}，但世界依然在前行。周围的人似乎都警惕起来。）`;
   recordPlayerActionAndTriggers();
-  currentGameState.history.push({ role: 'director', content: FALLBACK_TEXT });
+  currentGameState.history.push({
+    role: 'director',
+    content: FALLBACK_TEXT,
+    fateResult,
+    oracleEvent,
+    triggeredClocks: preClockResult.triggeredClocks
+  });
 
   return {
     gameState: currentGameState,
@@ -646,6 +768,14 @@ export const executeAction = async ({
     attributeChanges: {},
     newNpc: null,
     triggeredEvents: matchedTriggers || [],
+    fateResult,
+    oracleEvent,
+    clockEvents: {
+      triggeredClocks: preClockResult.triggeredClocks,
+      worldClocks: preClockResult.worldClocks
+    },
+    chaosLevel: currentGameState.chaosLevel,
+    nearDeathTriggered: false,
     isFallback: true
   };
 };
