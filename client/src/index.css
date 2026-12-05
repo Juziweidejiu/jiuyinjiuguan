@@ -2578,6 +2578,8 @@ body {
   .active-story-badge {
     max-width: 180px;
   }
+}
+
 .mobile-bottom-nav {
   display: none;
 }
