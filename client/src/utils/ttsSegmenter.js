@@ -71,6 +71,7 @@ function joinLines(lines) {
  */
 export function segmentNarrativeToVoiceChunks(rawText, options = {}) {
   const singleVoice = Boolean(options?.singleVoice);
+  const fastFirstChunk = options?.fastFirstChunk !== false;
   const minMergeLength = Number.isFinite(Number(options?.minMergeLength))
     ? Math.max(0, Number(options.minMergeLength))
     : 8;
@@ -94,7 +95,30 @@ export function segmentNarrativeToVoiceChunks(rawText, options = {}) {
     const fullText = joinLines(lines);
     if (!fullText || !HAS_ALNUM_OR_LETTER_RE.test(fullText)) return [];
 
-    return splitLongText(fullText, maxChunkLength)
+    let parts = null;
+    if (fastFirstChunk && fullText.length > 55 && maxChunkLength > 55) {
+      const limit = Math.min(55, fullText.length);
+      for (let i = 10; i < limit; i += 1) {
+        if (/[。！？；]/.test(fullText[i])) {
+          let splitEnd = i + 1;
+          if (splitEnd < fullText.length && /[”」』]/.test(fullText[splitEnd])) {
+            splitEnd += 1;
+          }
+          const first = fullText.slice(0, splitEnd).trim();
+          const rest = fullText.slice(splitEnd).trim();
+          if (first && HAS_ALNUM_OR_LETTER_RE.test(first) && rest && HAS_ALNUM_OR_LETTER_RE.test(rest)) {
+            parts = [first, ...splitLongText(rest, maxChunkLength)];
+          }
+          break;
+        }
+      }
+    }
+
+    if (!parts) {
+      parts = splitLongText(fullText, maxChunkLength);
+    }
+
+    return parts
       .filter((part) => part && HAS_ALNUM_OR_LETTER_RE.test(part))
       .map((text, index) => ({ index, role: 'narrator', text }));
   }

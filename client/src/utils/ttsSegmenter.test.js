@@ -99,7 +99,7 @@ describe('segmentNarrativeToVoiceChunks', () => {
     ]);
   });
 
-  it('singleVoice 模式合并混合引号与多行长文为单个 narrator 片段，超 220 字按句末标点切分', () => {
+  it('singleVoice 模式默认启用首句极速短切并保留后续大段合并，超 220 字按句末标点切分', () => {
     const wuxia160 = [
       '残阳如血，古道西风紧，枯树鸦啼。',
       '黑衣剑客按剑而立，冷声道：“阁下跟踪三百里，莫非真以为我不敢出剑？”',
@@ -110,19 +110,60 @@ describe('segmentNarrativeToVoiceChunks', () => {
     ].join('\n');
 
     const singleChunks = segmentNarrativeToVoiceChunks(wuxia160, { singleVoice: true });
-    expect(singleChunks).toHaveLength(1);
-    expect(singleChunks[0].index).toBe(0);
-    expect(singleChunks[0].role).toBe('narrator');
-    expect(singleChunks[0].text).toContain('“阁下跟踪三百里，莫非真以为我不敢出剑？”');
-    expect(singleChunks[0].text).toContain('「少侠剑气凌厉，老夫只是惜才。」');
-    expect(singleChunks[0].text).toContain('『两位再不动手，这壶竹叶青可就要凉透了。』');
-    expect(singleChunks[0].text.length).toBeLessThanOrEqual(220);
+    expect(singleChunks).toHaveLength(2);
+    expect(singleChunks[0]).toEqual({
+      index: 0,
+      role: 'narrator',
+      text: '残阳如血，古道西风紧，枯树鸦啼。'
+    });
+    expect(singleChunks[1].index).toBe(1);
+    expect(singleChunks[1].role).toBe('narrator');
+    expect(singleChunks[1].text).toContain('“阁下跟踪三百里，莫非真以为我不敢出剑？”');
+    expect(singleChunks[1].text).toContain('「少侠剑气凌厉，老夫只是惜才。」');
+    expect(singleChunks[1].text).toContain('『两位再不动手，这壶竹叶青可就要凉透了。』');
+    expect(singleChunks[1].text.length).toBeLessThanOrEqual(220);
+
+    const noFastChunks = segmentNarrativeToVoiceChunks(wuxia160, {
+      singleVoice: true,
+      fastFirstChunk: false
+    });
+    expect(noFastChunks).toHaveLength(1);
+    expect(noFastChunks[0].index).toBe(0);
+    expect(noFastChunks[0].role).toBe('narrator');
+    expect(noFastChunks[0].text).toBe(singleChunks[0].text + singleChunks[1].text);
 
     const wuxiaLong = `${wuxia160}\n${wuxia160}`;
     const longChunks = segmentNarrativeToVoiceChunks(wuxiaLong, { singleVoice: true });
-    expect(longChunks.length).toBeGreaterThan(1);
+    expect(longChunks.length).toBeGreaterThan(2);
+    expect(longChunks[0]).toEqual({
+      index: 0,
+      role: 'narrator',
+      text: '残阳如血，古道西风紧，枯树鸦啼。'
+    });
     expect(longChunks.every((c, idx) => c.index === idx && c.role === 'narrator' && c.text.length <= 220)).toBe(true);
-    expect(longChunks.map((c) => c.text).join('')).toBe(singleChunks[0].text + singleChunks[0].text);
+    expect(longChunks.map((c) => c.text).join('')).toBe(noFastChunks[0].text + noFastChunks[0].text);
+  });
+
+  it('singleVoice 首句短切边界：<=55字不切、前55字无句末标点不强切、句末闭引号不孤立遗留', () => {
+    const short55 = '一二三四五六七八九十。十一十二十三十四十五十六十七十八十九二十一二三四五六七八九十，现在终于刚好凑够五十五字。';
+    expect(short55).toHaveLength(55);
+    expect(segmentNarrativeToVoiceChunks(short55, { singleVoice: true })).toEqual([
+      { index: 0, role: 'narrator', text: short55 }
+    ]);
+
+    const noPunctFirst55 = `${'长夜漫漫古道西风吹过荒村驿站石碑'.repeat(4)}。后面还有一段补充描述文字。`;
+    expect(noPunctFirst55.slice(0, 55)).not.toMatch(/[。！？；]/);
+    expect(segmentNarrativeToVoiceChunks(noPunctFirst55, { singleVoice: true })).toEqual([
+      { index: 0, role: 'narrator', text: noPunctFirst55 }
+    ]);
+
+    const quoteAtEnd = '黑衣人冷冷开口：“今夜谁也别想离开这里。”院外随即响起整齐沉重的脚步声，火把瞬间照亮了整座荒废已久的庭院与青石台阶。';
+    expect(quoteAtEnd.length).toBeGreaterThan(55);
+    const quoteChunks = segmentNarrativeToVoiceChunks(quoteAtEnd, { singleVoice: true });
+    expect(quoteChunks).toEqual([
+      { index: 0, role: 'narrator', text: '黑衣人冷冷开口：“今夜谁也别想离开这里。”' },
+      { index: 1, role: 'narrator', text: '院外随即响起整齐沉重的脚步声，火把瞬间照亮了整座荒废已久的庭院与青石台阶。' }
+    ]);
   });
 });
 
