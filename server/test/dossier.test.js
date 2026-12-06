@@ -28,6 +28,9 @@ import {
   computeDerivedStats,
   useDossierItem,
   autoUseMentionedCombatItems,
+  autoConsumeMentionedPills,
+  refinePendingMeditationPower,
+  getXianxiaMajorBreakthroughCap,
   applyDossierChanges,
   getXianxiaRealmInfo,
   inferFallbackItemCategory,
@@ -724,9 +727,10 @@ test('修仙题材黑名单隔离、4档法器品阶钳制与 useDossierItem 丹
 
   const huanglongRes = useDossierItem(xianxiaDossier, 'item_huanglong', xianxiaState);
   assert.equal(huanglongRes.ok, true);
-  assert.equal(huanglongRes.nextAttributes.neili, 35);
+  assert.equal(huanglongRes.nextAttributes.neili, 20);
+  assert.deepEqual(huanglongRes.pendingRefinementDelta, { neili: 15, sourceItemName: '黄龙丹' });
   assert.equal(huanglongRes.nextAttributes.injury, 14);
-  assert.ok(huanglongRes.itemEvent.includes('法力+15'));
+  assert.ok(huanglongRes.itemEvent.includes('药力待炼化(修为+15)'));
   assert.ok(huanglongRes.itemEvent.includes('丹毒+4'));
 
   const qinglingRes = useDossierItem(huanglongRes.nextDossier, 'item_qingling', { ...xianxiaState, playerAttributes: huanglongRes.nextAttributes });
@@ -1466,6 +1470,163 @@ test('FIX-014：法器售出/消耗自动扣除（removeGears + consumeItems 兜
   assert.equal(res3Exact.nextDossier.bag.gears.length, 1, '袋中相似名「青木圆盾」不受影响');
   assert.equal(res3Exact.guardNotes.length, 0);
   assert.equal(res3Exact.nextGearAttr < state3.playerAttributes.gear, true, '移除已佩身法器后装备评分应同步下降');
+});
+
+test('FEAT-008 红队验收：研读丹方/阵诀自动收录防重与 addBlueprints 限额/黑名单/下签约束', () => {
+  const xianxiaOpts = { storyId: 'fanren_xiuxian', genre: 'xianxia' };
+  const xianxiaStory = { id: 'fanren_xiuxian', genre: 'xianxia', globalAttributes: [] };
+  const baseDossier = sanitizePlayerDossier({
+    bag: {
+      gears: [],
+      items: [
+        { id: 'manual_yangling', name: '养灵散丹方', category: 'manual', qty: 2, summary: '以青灵草与黄精炼制养灵散' },
+        { id: 'manual_lianqi_arr', name: '隔绝敛气阵诀', category: 'manual', qty: 1, summary: '四杆阵旗遮蔽灵气波动' }
+      ]
+    }
+  }, xianxiaOpts);
+  const baseState = {
+    storyId: 'fanren_xiuxian',
+    genre: 'xianxia',
+    playerAttributes: { hp: 100, neili: 20, comprehension: 20 },
+    playerAttributeMax: { hp: 100, neili: 300, comprehension: 100 },
+    playerDossier: baseDossier
+  };
+
+  // 1. 研读丹方自动收录为 alchemy
+  const readPillBp = useDossierItem(baseDossier, 'manual_yangling', baseState, null, xianxiaOpts);
+  assert.equal(readPillBp.ok, true);
+  assert.equal(readPillBp.unlockedBlueprint?.kind, 'alchemy');
+  assert.equal(readPillBp.unlockedBlueprint?.name, '养灵散丹方');
+  assert.equal(readPillBp.nextDossier.blueprints.length, 1);
+
+  // 2. 再次研读同名丹方防重复收录
+  const readPillBpDup = useDossierItem(readPillBp.nextDossier, 'manual_yangling', baseState, null, xianxiaOpts);
+  assert.equal(readPillBpDup.ok, true);
+  assert.equal(readPillBpDup.unlockedBlueprint, null);
+  assert.equal(readPillBpDup.nextDossier.blueprints.length, 1);
+  assert.ok(readPillBpDup.guardNotes.some((n) => n.includes('已掌握')));
+
+  // 3. 研读阵诀自动收录为 formation
+  const readFormBp = useDossierItem(readPillBpDup.nextDossier, 'manual_lianqi_arr', baseState, null, xianxiaOpts);
+  assert.equal(readFormBp.ok, true);
+  assert.equal(readFormBp.unlockedBlueprint?.kind, 'formation');
+  assert.equal(readFormBp.unlockedBlueprint?.name, '隔绝敛气阵诀');
+  assert.equal(readFormBp.nextDossier.blueprints.length, 2);
+
+  // 4. applyDossierChanges.addBlueprints 正常收录、去重、黑名单拦截与单回合限额(2)
+  const addRes = applyDossierChanges({
+    gameState: { ...baseState, playerDossier: readFormBp.nextDossier },
+    dossierChanges: {
+      addBlueprints: [
+        { name: '养灵散丹方', kind: 'alchemy', summary: '重复项应跳过' },
+        { name: '系统面板炼丹术', kind: 'alchemy', summary: '黑名单应拦截' },
+        { name: '青锋剑器谱', kind: 'forging', summary: '玄铁锻造飞剑坯' },
+        { name: '火弹符录', kind: 'talisman', summary: '朱砂绘火弹符' },
+        { name: '超限阵图', kind: 'formation', summary: '超出单回合2条限额应丢弃' }
+      ]
+    },
+    fateResult: { requiresRoll: true, tier: 'success' },
+    story: xianxiaStory
+  });
+  assert.equal(addRes.nextDossier.blueprints.length, 4);
+  assert.ok(addRes.nextDossier.blueprints.some((b) => b.name === '青锋剑器谱' && b.kind === 'forging'));
+  assert.ok(addRes.nextDossier.blueprints.some((b) => b.name === '火弹符录' && b.kind === 'talisman'));
+  assert.equal(addRes.nextDossier.blueprints.some((b) => b.name === '超限阵图'), false);
+  assert.ok(addRes.guardNotes.some((n) => n.includes('黑名单')));
+  assert.ok(addRes.guardNotes.some((n) => n.includes('单回合限额')));
+
+  // 5. 下签失败禁获 addBlueprints
+  const failRes = applyDossierChanges({
+    gameState: { ...baseState, playerDossier: addRes.nextDossier },
+    dossierChanges: {
+      addBlueprints: [{ name: '九转还魂丹方', kind: 'alchemy', summary: '下签应剥离' }]
+    },
+    fateResult: { requiresRoll: true, tier: 'failure' },
+    story: xianxiaStory
+  });
+  assert.equal(failRes.nextDossier.blueprints.length, 4);
+  assert.ok(failRes.guardNotes.some((n) => n.includes('addBlueprints')));
+});
+
+test('FEAT-008 红队验收：服丹自动结算(不缩水/不误扣)与打坐炼化大境界硬锁(99/299)', () => {
+  const xianxiaOpts = { storyId: 'fanren_xiuxian', genre: 'xianxia' };
+  const makeState = (neili = 20, pillQty = 3) => ({
+    storyId: 'fanren_xiuxian',
+    genre: 'xianxia',
+    playerAttributes: { hp: 100, neili, injury: 0, comprehension: 20 },
+    playerAttributeMax: { hp: 100, neili: 500, injury: 100, comprehension: 100 },
+    pendingRefinement: null,
+    pendingItemEvents: [],
+    playerDossier: sanitizePlayerDossier({
+      bag: {
+        gears: [],
+        items: [
+          {
+            id: 'pill_huanglong',
+            name: '黄龙丹',
+            category: 'consumable',
+            qty: pillQty,
+            effects: { attrDelta: { neili: 8, injury: 4 } }
+          }
+        ]
+      }
+    }, xianxiaOpts)
+  });
+
+  // 1. 非服用语境（买两颗黄龙丹）绝不误扣
+  const buyState = makeState(20, 3);
+  const buyRes = autoConsumeMentionedPills(buyState, '去百药堂买两颗黄龙丹', null, xianxiaOpts);
+  assert.equal(buyRes.consumedPills.length, 0);
+  assert.equal(buyRes.nextDossier.bag.items[0].qty, 3);
+  assert.equal(buyRes.nextPendingRefinement, null);
+
+  // 2. 输入「服下两颗黄龙丹并打坐炼化」：精确扣 2 颗，精确 +16 修为与 +8 丹毒，不缩水
+  const eatState = makeState(20, 3);
+  const eatRes = autoConsumeMentionedPills(eatState, '服下两颗黄龙丹并打坐炼化', null, xianxiaOpts);
+  assert.equal(eatRes.consumedPills.length, 1);
+  assert.equal(eatRes.consumedPills[0].qty, 2);
+  assert.equal(eatRes.consumedPills[0].pendingNeili, 16);
+  assert.equal(eatRes.nextDossier.bag.items[0].qty, 1);
+  assert.equal(eatRes.nextAttributes.neili, 20);
+  assert.equal(eatRes.nextAttributes.injury, 8);
+  assert.equal(eatRes.nextPendingRefinement?.neili, 16);
+
+  const refineRes = refinePendingMeditationPower({
+    ...eatState,
+    playerDossier: eatRes.nextDossier,
+    playerAttributes: eatRes.nextAttributes,
+    pendingRefinement: eatRes.nextPendingRefinement
+  }, '服下两颗黄龙丹并打坐炼化', xianxiaOpts);
+  assert.equal(refineRes.refined, true);
+  assert.equal(refineRes.gained, 16);
+  assert.equal(refineRes.cappedAtMajor, false);
+  assert.equal(refineRes.nextAttributes.neili, 36);
+  assert.equal(refineRes.nextPendingRefinement, null);
+
+  // 3. 大境界硬锁：neili = 95 炼化 +16 药力，锁死在 99（炼气大圆满），绝不跨过 100
+  assert.equal(getXianxiaMajorBreakthroughCap(95), 99);
+  assert.equal(getXianxiaMajorBreakthroughCap(295), 299);
+  const cap99Res = refinePendingMeditationPower({
+    ...makeState(95, 1),
+    pendingRefinement: { neili: 16, sources: ['黄龙丹', '黄龙丹'] }
+  }, '盘膝打坐吐纳炼化药力', xianxiaOpts);
+  assert.equal(cap99Res.refined, true);
+  assert.equal(cap99Res.nextAttributes.neili, 99);
+  assert.equal(cap99Res.gained, 4);
+  assert.equal(cap99Res.cappedAtMajor, true);
+  assert.equal(cap99Res.majorCap, 99);
+  assert.equal(cap99Res.nextPendingRefinement, null);
+
+  // 4. 大境界硬锁：neili = 295 炼化 +16 药力，锁死在 299（筑基大圆满），绝不跨过 300
+  const cap299Res = refinePendingMeditationPower({
+    ...makeState(295, 1),
+    pendingRefinement: { neili: 16, sources: ['黄龙丹', '黄龙丹'] }
+  }, '闭关打坐炼化丹药', xianxiaOpts);
+  assert.equal(cap299Res.refined, true);
+  assert.equal(cap299Res.nextAttributes.neili, 299);
+  assert.equal(cap299Res.gained, 4);
+  assert.equal(cap299Res.cappedAtMajor, true);
+  assert.equal(cap299Res.majorCap, 299);
 });
 
 

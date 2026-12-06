@@ -28,6 +28,20 @@ const XIANXIA_SLOT_META = [
   { key: 'rage', label: '绝', hint: '秘术绝杀 · 蓄灵一击' }
 ];
 
+const BLUEPRINT_KIND_LABELS = {
+  alchemy: '丹方',
+  formation: '阵法',
+  forging: '器谱',
+  talisman: '符录'
+};
+
+const BLUEPRINT_ACTION_LABELS = {
+  alchemy: '炼丹',
+  formation: '布阵',
+  forging: '炼器',
+  talisman: '画符'
+};
+
 const getLayerLabel = (layer) => {
   const idx = Math.max(0, Math.min(LAYER_LABELS.length - 1, (Number(layer) || 1) - 1));
   return LAYER_LABELS[idx];
@@ -43,6 +57,8 @@ const countArtMoves = (moves) => {
 export function DossierMartialTab({
   martialArts = [],
   neigong = { activeId: null, learned: [] },
+  blueprints,
+  dossier,
   onSwitchNeigong,
   onQuickInsert,
   isXianxia = false
@@ -55,6 +71,12 @@ export function DossierMartialTab({
   const learnedNeigong = Array.isArray(safeNeigong.learned) ? safeNeigong.learned : [];
   const activeNeigongId = safeNeigong.activeId || null;
   const artsList = Array.isArray(martialArts) ? martialArts : [];
+  const rawBlueprints = Array.isArray(blueprints)
+    ? blueprints
+    : (Array.isArray(dossier?.blueprints) ? dossier.blueprints : []);
+  const blueprintsList = rawBlueprints.filter(
+    (bp) => bp && typeof bp === 'object' && typeof bp.name === 'string' && bp.name.trim()
+  );
 
   const toggleArt = (artKey, currentExpanded) => {
     setExpandedMap((prev) => ({
@@ -257,6 +279,59 @@ export function DossierMartialTab({
           </div>
         )}
       </div>
+
+      {/* 已悟丹方与阵诀（仅仙侠模式且有图谱时显示） */}
+      {isXianxia && blueprintsList.length > 0 && (
+        <div className="status-section jy-dossier-section">
+          <div className="jy-section-heading">
+            <span className="jy-heading-bar jy-heading-bar-jade" aria-hidden="true" />
+            <h3 className="jy-heading-text">已悟丹方与阵诀</h3>
+          </div>
+
+          <div className="jy-dossier-list">
+            {blueprintsList.map((bp, idx) => {
+              const bpKey = bp.id || bp.name || `bp-${idx}`;
+              const kindLabel = BLUEPRINT_KIND_LABELS[bp.kind] || '图谱';
+              const actionLabel = BLUEPRINT_ACTION_LABELS[bp.kind] || '施用';
+
+              return (
+                <div key={bpKey} className="jy-dossier-card">
+                  <div className="jy-dossier-row">
+                    <span className="jy-dossier-art-title-wrap">
+                      <span className="jy-blueprint-kind" data-kind={bp.kind || 'other'}>
+                        {kindLabel}
+                      </span>
+                      <button
+                        type="button"
+                        className="jy-dossier-name-btn"
+                        title={`点按填入「${bp.name}」${actionLabel}草稿${bp.summary ? ` · ${bp.summary}` : ''}`}
+                        aria-label={`以${kindLabel}「${bp.name}」${actionLabel}`}
+                        onClick={() => onQuickInsert?.({ kind: 'blueprint', blueprint: bp })}
+                      >
+                        <span className="jy-dossier-name">{bp.name}</span>
+                      </button>
+                    </span>
+                    <div className="jy-dossier-actions">
+                      <button
+                        type="button"
+                        className="jy-dossier-mini-btn jy-dossier-mini-btn-accent"
+                        title={`将「${bp.name}」${actionLabel}填入输入框`}
+                        aria-label={`${actionLabel}「${bp.name}」`}
+                        onClick={() => onQuickInsert?.({ kind: 'blueprint', blueprint: bp })}
+                      >
+                        {actionLabel}
+                      </button>
+                    </div>
+                  </div>
+                  {bp.summary && (
+                    <div className="jy-dossier-item-desc">{bp.summary}</div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

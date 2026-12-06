@@ -1180,10 +1180,11 @@ test('fanren_xiuxian E2E: /api/game/init, /api/game/action, /api/game/use-item, 
     assert.strictEqual(usePillRes.status, 200);
     const usePillData = await usePillRes.json();
     assert.strictEqual(usePillData.ok, true);
-    assert.strictEqual(usePillData.gameState.playerAttributes.neili, neiliBefore + 8);
+    assert.strictEqual(usePillData.gameState.playerAttributes.neili, neiliBefore);
+    assert.strictEqual(usePillData.gameState.pendingRefinement?.neili, 8);
     assert.strictEqual(usePillData.gameState.playerAttributes.injury, 4);
     assert.ok(usePillData.itemEvent.includes('黄龙丹'));
-    assert.ok(usePillData.itemEvent.includes('法力+8'));
+    assert.ok(usePillData.itemEvent.includes('药力待炼化(修为+8)'));
 
     const useTalRes = await originalFetch(`${baseUrl}/api/game/use-item`, {
       method: 'POST',

@@ -1339,4 +1339,60 @@ describe('StatusPanel & NPC Inner OS', () => {
     expect(screen.getByText('灵力+20')).toBeDefined();
     expect(screen.getByText('丹毒+2')).toBeDefined();
   });
+
+  it('FEAT-008: renders learned blueprints section with kind badges and quick-insert callback in xianxia martial tab only', () => {
+    const onQuickInsert = vi.fn();
+    const dossierWithBlueprints = {
+      martialArts: [],
+      neigong: { activeId: null, learned: [] },
+      equipment: { weapon: null, armor: null, accessory: null },
+      bag: { gears: [], items: [] },
+      sectProfile: { sectId: 'none', sectName: '散修', rank: 'none', contribution: 0, status: 'free' },
+      blueprints: [
+        { id: 'bp_yangling', name: '养灵散丹方', kind: 'alchemy', summary: '青灵草配黄精炼制养灵散' },
+        { id: 'bp_lianqi', name: '隔绝敛气阵诀', kind: 'formation', summary: '四杆阵旗遮蔽灵气波动' }
+      ]
+    };
+
+    const { rerender } = render(
+      <StatusPanel
+        enableDossier={true}
+        story={{ id: 'fanren_xiuxian', genre: 'xianxia' }}
+        storyKey="fanren_xiuxian"
+        playerDossier={dossierWithBlueprints}
+        onQuickInsert={onQuickInsert}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: '功法' }));
+    expect(screen.getByText('已悟丹方与阵诀')).toBeDefined();
+    expect(screen.getByText('丹方')).toBeDefined();
+    expect(screen.getByText('阵法')).toBeDefined();
+    expect(screen.getByText('养灵散丹方')).toBeDefined();
+    expect(screen.getByText('隔绝敛气阵诀')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: '炼丹「养灵散丹方」' }));
+    expect(onQuickInsert).toHaveBeenCalledWith({
+      kind: 'blueprint',
+      blueprint: expect.objectContaining({ id: 'bp_yangling', name: '养灵散丹方', kind: 'alchemy' })
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '布阵「隔绝敛气阵诀」' }));
+    expect(onQuickInsert).toHaveBeenCalledWith({
+      kind: 'blueprint',
+      blueprint: expect.objectContaining({ id: 'bp_lianqi', name: '隔绝敛气阵诀', kind: 'formation' })
+    });
+
+    // 武侠模式下不渲染修仙丹方/阵诀区块
+    rerender(
+      <StatusPanel
+        enableDossier={true}
+        storyKey="jiuyin_sandbox"
+        playerDossier={dossierWithBlueprints}
+        onQuickInsert={onQuickInsert}
+      />
+    );
+    fireEvent.click(screen.getByRole('tab', { name: '武学' }));
+    expect(screen.queryByText('已悟丹方与阵诀')).toBeNull();
+  });
 });

@@ -102,9 +102,10 @@ export function StatusPanel({
         sectProfile: playerDossier.sectProfile && typeof playerDossier.sectProfile === 'object'
           ? playerDossier.sectProfile
           : emptyDossier.sectProfile,
+        blueprints: Array.isArray(playerDossier.blueprints) ? playerDossier.blueprints : [],
         ...(isXianxia || playerDossier.crafts ? { crafts: sanitizeXianxiaCrafts(playerDossier.crafts) } : {})
       }
-    : (isXianxia ? { ...emptyDossier, crafts: sanitizeXianxiaCrafts(null) } : emptyDossier);
+    : (isXianxia ? { ...emptyDossier, blueprints: [], crafts: sanitizeXianxiaCrafts(null) } : { ...emptyDossier, blueprints: [] });
 
   const sectProfile = safeDossier.sectProfile || emptyDossier.sectProfile;
   const rawSectName = typeof sectProfile.sectName === 'string' ? sectProfile.sectName.trim() : '';
@@ -365,6 +366,7 @@ export function StatusPanel({
             <DossierMartialTab
               martialArts={safeDossier.martialArts}
               neigong={safeDossier.neigong}
+              blueprints={safeDossier.blueprints}
               onSwitchNeigong={onSwitchNeigong}
               onQuickInsert={onQuickInsert}
               isXianxia={isXianxia}

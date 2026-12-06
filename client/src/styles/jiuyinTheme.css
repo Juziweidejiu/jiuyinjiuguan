@@ -3025,6 +3025,67 @@ html[data-theme="xuantan"] .jy-choice-custom .jy-choice-key {
   cursor: help;
 }
 
+/* FEAT-008：待炼化药力提示标签（温润金琥珀配色） */
+.jy-refinement-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 0.08rem 0.44rem;
+  border-radius: 2px;
+  background: var(--jy-gold-soft);
+  border: 1px solid var(--jy-gold);
+  color: var(--jy-gold);
+  font-family: var(--font-serif-cn);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+  cursor: help;
+}
+
+/* FEAT-008：已悟丹方与阵诀分类小徽章 */
+.jy-blueprint-kind {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 0.04rem 0.34rem;
+  border-radius: 2px;
+  border: 1px solid var(--jy-border-inner);
+  background: var(--jy-gold-soft);
+  color: var(--jy-gold);
+  font-family: var(--font-serif-cn);
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.jy-blueprint-kind[data-kind="alchemy"] {
+  background: var(--jy-gold-soft);
+  border-color: var(--jy-gold);
+  color: var(--jy-gold);
+}
+
+.jy-blueprint-kind[data-kind="formation"] {
+  background: var(--jy-indigo-soft);
+  border-color: var(--jy-indigo);
+  color: var(--jy-indigo);
+}
+
+.jy-blueprint-kind[data-kind="forging"] {
+  background: var(--jy-crimson-soft);
+  border-color: var(--jy-crimson);
+  color: var(--jy-crimson);
+}
+
+.jy-blueprint-kind[data-kind="talisman"] {
+  background: var(--jy-jade-soft);
+  border-color: var(--jy-jade);
+  color: var(--jy-jade);
+}
+
 @media (min-width: 1280px) {
   .jy-active-buffs-bar {
     max-width: 780px;

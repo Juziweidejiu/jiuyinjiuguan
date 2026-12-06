@@ -1170,6 +1170,22 @@ function App() {
       phrase = payload.item?.category === 'manual'
         ? `翻阅研读「${itemName}」`
         : `取出「${itemName}」使用`;
+    } else if (payload.kind === 'blueprint') {
+      const bpName = typeof payload.blueprint?.name === 'string' ? payload.blueprint.name.trim() : '';
+      if (!bpName) return;
+      targetName = bpName;
+      const bpKind = payload.blueprint?.kind;
+      if (bpKind === 'alchemy') {
+        phrase = `开炉炼制「${bpName}」`;
+      } else if (bpKind === 'formation') {
+        phrase = `布设「${bpName}」`;
+      } else if (bpKind === 'forging') {
+        phrase = `开炉锻造「${bpName}」`;
+      } else if (bpKind === 'talisman') {
+        phrase = `执笔绘制「${bpName}」`;
+      } else {
+        phrase = `施用「${bpName}」`;
+      }
     } else {
       return;
     }
@@ -1891,24 +1907,41 @@ function App() {
 
           {/* Bottom Action Bar */}
           <div className="action-bar-container">
-            {Array.isArray(gameState?.activeBuffs) && gameState.activeBuffs.length > 0 && (
-              <div className="jy-active-buffs-bar" role="status" aria-label="当前临阵增益">
-                <span className="jy-active-buffs-label">临阵增益</span>
-                {gameState.activeBuffs.map((buff, idx) => {
-                  const mod = Number(buff.rollMod || 0);
-                  const modText = mod >= 0 ? `+${mod}` : `${mod}`;
-                  return (
+            {(() => {
+              const activeBuffs = Array.isArray(gameState?.activeBuffs) ? gameState.activeBuffs : [];
+              const pendingRefinementNeili = Number(gameState?.pendingRefinement?.neili || 0);
+              if (activeBuffs.length === 0 && pendingRefinementNeili <= 0) return null;
+              return (
+                <div className="jy-active-buffs-bar" role="status" aria-label="当前临阵增益与待炼化药力">
+                  {activeBuffs.length > 0 && (
+                    <>
+                      <span className="jy-active-buffs-label">临阵增益</span>
+                      {activeBuffs.map((buff, idx) => {
+                        const mod = Number(buff.rollMod || 0);
+                        const modText = mod >= 0 ? `+${mod}` : `${mod}`;
+                        return (
+                          <span
+                            key={buff.id || idx}
+                            className="jy-active-buff-pill"
+                            title={`下次检定自动生效 · 来源：${buff.sourceItemName || buff.label || '行囊物品'}`}
+                          >
+                            {`${buff.label || buff.sourceItemName || '增益'} ${modText}`}
+                          </span>
+                        );
+                      })}
+                    </>
+                  )}
+                  {pendingRefinementNeili > 0 && (
                     <span
-                      key={buff.id || idx}
-                      className="jy-active-buff-pill"
-                      title={`下次检定自动生效 · 来源：${buff.sourceItemName || buff.label || '行囊物品'}`}
+                      className="jy-refinement-pill"
+                      title="服丹药力已入经脉，打坐吐纳或闭关炼化后将精确转入修为（受大境界瓶颈保护）"
                     >
-                      {`${buff.label || buff.sourceItemName || '增益'} ${modText}`}
+                      {`待炼化药力 修为+${Math.round(pendingRefinementNeili)}（打坐炼化）`}
                     </span>
-                  );
-                })}
-              </div>
-            )}
+                  )}
+                </div>
+              );
+            })()}
             <form onSubmit={handleActionSubmit} className="action-bar-form">
               <div className="jy-stance-switch" role="group" aria-label="行事分寸">
                 {STANCE_OPTIONS.map((opt) => (

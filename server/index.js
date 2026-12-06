@@ -6,7 +6,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { parseMarkdownStory } from './utils/storyParser.js';
 import { reconcileGameStateWithStory, sanitizeTrackerState, getEffectiveAttrMax, applyAttributeMaxChanges, VALID_DISPOSITIONS, resolveFallbackDisposition, isDossierEnabledStory, sanitizeNpcExtensions } from './utils/gameState.js';
-import { sanitizePlayerDossier, applyDossierChanges, sanitizeNarrativeText, formatLayerLabel, computeDerivedStats, useDossierItem, autoUseMentionedCombatItems, XIANXIA_CRAFT_KEYS, XIANXIA_CRAFT_META, getCraftTierInfo, getXianxiaRealmInfo } from './utils/dossierEngine.js';
+import { sanitizePlayerDossier, applyDossierChanges, sanitizeNarrativeText, formatLayerLabel, computeDerivedStats, useDossierItem, autoUseMentionedCombatItems, autoConsumeMentionedPills, refinePendingMeditationPower, XIANXIA_CRAFT_KEYS, XIANXIA_CRAFT_META, XIANXIA_BLUEPRINT_KIND_LABELS, getCraftTierInfo, getXianxiaRealmInfo } from './utils/dossierEngine.js';
 import { createCompendiumLookup, buildCompendiumContextBlock, GEAR_SEED, ITEM_SEED, normalizeCompendiumName } from './utils/jiuyinCompendium.js';
 import {
   buildFanrenCompendiumPrompt,
@@ -534,6 +534,15 @@ app.post('/api/game/use-item', (req, res) => {
       });
     }
     gameState.activeBuffs = nextBuffs;
+    if (useRes.pendingRefinementDelta?.neili > 0) {
+      const prevPr = gameState.pendingRefinement && typeof gameState.pendingRefinement === 'object' ? gameState.pendingRefinement : {};
+      const prevNeili = Math.max(0, Math.round(Number(prevPr.neili || 0)));
+      const prevSources = Array.isArray(prevPr.sources) ? prevPr.sources : [];
+      gameState.pendingRefinement = {
+        neili: prevNeili + useRes.pendingRefinementDelta.neili,
+        sources: [...prevSources, useRes.pendingRefinementDelta.sourceItemName].filter(Boolean).slice(-6)
+      };
+    }
     const prevEvents = Array.isArray(gameState.pendingItemEvents) ? gameState.pendingItemEvents : [];
     gameState.pendingItemEvents = useRes.itemEvent
       ? [...prevEvents, useRes.itemEvent].slice(-3)
@@ -549,6 +558,7 @@ app.post('/api/game/use-item', (req, res) => {
       gameState,
       itemEvent: useRes.itemEvent,
       unlockedArt: useRes.unlockedArt,
+      unlockedBlueprint: useRes.unlockedBlueprint || null,
       guardNotes: useRes.guardNotes
     });
   } catch (error) {
@@ -1828,8 +1838,29 @@ const buildDossierRuleBudgetBlock = (gameState, story = null) => {
       return `${slot}:${gear.name}${gear.tier ? `(${gear.tier})` : ''}`;
     }).join('；')
     : '无';
+  const itemAttrLabels = isXianxia
+    ? { neili: '修为', injury: '丹毒', lingli: '灵力', hp: '气血', comprehension: '神识', lifespan: '寿元', silver: '灵石' }
+    : { neili: '内力', injury: '内伤', hp: '气血', comprehension: '悟性', silver: '银两' };
+  const formatItemEffectTag = (item) => {
+    const eff = item?.effects;
+    if (!eff || typeof eff !== 'object') return '';
+    const parts = [];
+    if (eff.attrDelta && typeof eff.attrDelta === 'object') {
+      for (const [k, v] of Object.entries(eff.attrDelta)) {
+        const n = Math.round(Number(v) || 0);
+        if (!n) continue;
+        parts.push(`${itemAttrLabels[k] || k}${n > 0 ? `+${n}` : n}`);
+      }
+    }
+    const buff = eff.nextRollBuff || eff.combatBuff;
+    if (buff && typeof buff === 'object' && Number.isFinite(Number(buff.rollMod)) && Number(buff.rollMod) !== 0) {
+      const rm = Math.round(Number(buff.rollMod));
+      parts.push(`检定${rm > 0 ? `+${rm}` : rm}`);
+    }
+    return parts.length > 0 ? `[${parts.join(',')}]` : '';
+  };
   const inventoryItemsText = bagItems.length > 0
-    ? bagItems.map((i) => `${i.id}|${i.name}×${Math.max(1, Number(i.qty) || 1)}`).join('；')
+    ? bagItems.map((i) => `${i.id}|${i.name}×${Math.max(1, Number(i.qty) || 1)}${formatItemEffectTag(i)}`).join('；')
     : '空';
   const inventoryGearsText = bagGears.length > 0
     ? bagGears.map((g) => `${g.id}|${g.name}(${g.slot || 'gear'})`).join('；')
@@ -1844,12 +1875,23 @@ const buildDossierRuleBudgetBlock = (gameState, story = null) => {
       const modStr = info.rollMod > 0 ? `·+${info.rollMod}` : '';
       return `${XIANXIA_CRAFT_META[k].name} ${info.value}(${info.label}${modStr})`;
     }).join(' | ');
+    const blueprints = Array.isArray(dossier?.blueprints) ? dossier.blueprints : [];
+    const blueprintsLine = blueprints.length > 0
+      ? `【已悟丹方与阵诀】：[${blueprints.map((bp) => `${XIANXIA_BLUEPRINT_KIND_LABELS[bp.kind] || '图谱'}:${bp.name}${bp.summary ? `(${bp.summary})` : ''}`).join('；')}]`
+      : null;
+    const pendingRefinementNeili = Math.max(0, Math.round(Number(gameState?.pendingRefinement?.neili || 0)));
+    const pendingRefinementLine = pendingRefinementNeili > 0
+      ? `【体内待炼化药力】：修为 +${pendingRefinementNeili}（待主角打坐吐纳炼化，严禁未经打坐直接在 attributeChanges 中加算）`
+      : null;
     return [
       `【宗门与修为态势】：境界=${realm.label}（${realmHint}） | 宗门=${sectLabel} | 法器加成：${derivedSummary}`,
       `【当前储物袋实时台账（严禁超库存消耗）】：已佩身法器=[${equippedText}] | 物品=[${inventoryItemsText}] | 备用法器=[${inventoryGearsText}]`,
       `【修仙百艺熟练度】：${craftSummary}`,
+      ...(blueprintsLine ? [blueprintsLine] : []),
+      ...(pendingRefinementLine ? [pendingRefinementLine] : []),
       '【四档法器与凡人修仙铁律】：',
       consumeRuleLine,
+      '- 【已悟图谱与炼丹/布阵兑现铁律】：主角已收录的丹方/阵诀/器谱/符录见上方【已悟丹方与阵诀】，开炉炼丹、布阵、炼器或画符时须对照已悟图谱与储物袋实有灵材演义；若通过传授、拆解或顿悟习得新丹方/阵诀/器谱/符录，可通过 dossierChanges.addBlueprints（数组，单回合最多 2 条，格式 [{"name":"名称","kind":"alchemy|formation|forging|talisman","summary":"功效与主材简介"}]）落账。',
       '- 【灵力与修为分离铁律】：lingli（灵力）是日常施法、御器、炼丹、画符、布阵消耗与打坐调息/回气散回复的常规蓝条（见底力竭但绝不掉境界）；neili（修为）是境界道行积累，日常斗法/施法/画符绝不可扣减 neili（仅冲关失败/散功等极端重创可扣），亦不可因单纯回气刷高 neili，唯有静坐吐纳、修炼灵丹或悟道方可稳步微增 neili。',
       '- 凡已佩身法器即视为已认主生效，严禁在 nextSuggestedChoices 或正文中反复安排「初次祭炼/认主」，仅可安排进阶温养、修补或实战御使；新增法器须尽量附带明确 stats（atk/def/rollMod/maxHpBonus）。',
       '- 百艺品阶门槛：初窥(0~14)仅能试手低阶杂物且易废；入门(15~44)可炼一阶低品丹/修补下品法器/画初阶符/布小聚灵阵；熟练(45~99)稳出黄龙丹/中阶符/下品~上品法器且丹毒略减；精通(100~179)可触筑基辅助丹/符宝临摹/古阵破禁；宗师(180+)方触结丹丹药与本命法宝温养。炼丹/炼器/画符/布阵实践后可通过 dossierChanges.craftDelta({alchemy,forging,talisman,formation}) 增加熟练度（下签损炉亦可得 +1~+3，中/上签 +2~+8）。',
@@ -1900,7 +1942,7 @@ const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl
     : '无在场特定NPC';
   const dossierRuleText = dossierEnabled
     ? (isXianxia
-      ? `\n8. 【修仙账本与斗法演义铁律】：\n   - 新增可选隐藏字段 "combatEval": { "playerMoveType": "real|feint|parry|rage|none", "enemyMoveType": "real|feint|parry|rage|none", "attrMatch": "counter|countered|even|none", "note": "20字内斗法推演手记" }（仅作后台逻辑推演，绝不展示给玩家）。\n   - 严正规定：放行古典修仙词（灵气/灵石/筑基/结丹/符宝/阵盘/寿元/心魔等），但严禁网游系统面板/签到/抽卡/网文油腻词与顾/陆/裴/墨/楚/季/洛/慕容/南宫/沈姓氏，亦严禁出现“实招、虚招、架招、怒招、(第X层)”等机械术语。\n   - 新增可选增量字段 "dossierChanges"（仅在实际习得功法术法、层数突破、获得/换装法器、获丹药符箓或百艺熟练度变动时返回，未变则省略或传 {}；普通回合循序渐进，功法名保持纯净勿加括号后缀）：支持 addMartialArts、addNeigong、upgradeLayers、setActiveNeigong、addGears、removeGears、equipSlot、addItems、consumeItems、sectChange、craftDelta。`
+      ? `\n8. 【修仙账本与斗法演义铁律】：\n   - 新增可选隐藏字段 "combatEval": { "playerMoveType": "real|feint|parry|rage|none", "enemyMoveType": "real|feint|parry|rage|none", "attrMatch": "counter|countered|even|none", "note": "20字内斗法推演手记" }（仅作后台逻辑推演，绝不展示给玩家）。\n   - 严正规定：放行古典修仙词（灵气/灵石/筑基/结丹/符宝/阵盘/寿元/心魔等），但严禁网游系统面板/签到/抽卡/网文油腻词与顾/陆/裴/墨/楚/季/洛/慕容/南宫/沈姓氏，亦严禁出现“实招、虚招、架招、怒招、(第X层)”等机械术语。\n   - 新增可选增量字段 "dossierChanges"（仅在实际习得功法术法、层数突破、获得/换装法器、获丹药符箓或百艺熟练度变动时返回，未变则省略或传 {}；普通回合循序渐进，功法名保持纯净勿加括号后缀）：支持 addMartialArts、addNeigong、upgradeLayers、setActiveNeigong、addGears、removeGears、equipSlot、addItems、consumeItems、addBlueprints、sectChange、craftDelta。`
       : `\n8. 【武学账本与拆招演义铁律】：\n   - 新增可选隐藏字段 "combatEval": { "playerMoveType": "real|feint|parry|rage|none", "enemyMoveType": "real|feint|parry|rage|none", "attrMatch": "counter|countered|even|none", "note": "20字内拆招手记" }（仅作后台逻辑推演，绝不展示给玩家）。\n   - 严正规定：storyText 与 NPC 对白严禁出现“实招、虚招、架招、怒招、阳刚属性、阴柔属性、太极相性、(第X层)”等机械术语，必须写出具体武学名与招式名配肢体前摇白描。\n   - 新增可选增量字段 "dossierChanges"（仅在实际习得招式/内功、重数突破、获得/换装器具、获消耗品时返回，未变则省略或传 {}；普通回合循序渐进，切勿一次发满全套；功法名保持纯净，勿加括号后缀）：支持 addMartialArts、addNeigong、upgradeLayers、setActiveNeigong、addGears、removeGears、equipSlot、addItems、consumeItems。`)
     : '';
   const dossierJsonExample = dossierEnabled
@@ -2322,11 +2364,13 @@ app.post('/api/game/action', async (req, res) => {
       .map((t) => t.grantDossier);
 
     const nextTurnCount = (Number.isFinite(currentGameState.turnCount) ? currentGameState.turnCount : 0) + 1;
+    const actionCompendiumLookup = buildMergedCompendiumLookup(story.id || currentGameState.storyId, story);
+    const actionDossierOptions = { storyId: story.id || currentGameState.storyId, genre: story?.genre || currentGameState?.genre };
     const autoUseResult = autoUseMentionedCombatItems(
       currentGameState,
       inputStr,
-      buildMergedCompendiumLookup(story.id || currentGameState.storyId, story),
-      { storyId: story.id || currentGameState.storyId, genre: story?.genre || currentGameState?.genre }
+      actionCompendiumLookup,
+      actionDossierOptions
     );
     if (autoUseResult.usedItems.length > 0) {
       currentGameState.playerDossier = autoUseResult.nextDossier;
@@ -2334,6 +2378,30 @@ app.post('/api/game/action', async (req, res) => {
       currentGameState.playerAttributeMax = autoUseResult.nextAttributeMax;
       currentGameState.activeBuffs = autoUseResult.nextActiveBuffs;
       currentGameState.pendingItemEvents = autoUseResult.nextPendingItemEvents;
+    }
+    const autoPillResult = autoConsumeMentionedPills(
+      currentGameState,
+      inputStr,
+      actionCompendiumLookup,
+      actionDossierOptions
+    );
+    if (autoPillResult.consumedPills.length > 0) {
+      currentGameState.playerDossier = autoPillResult.nextDossier;
+      currentGameState.playerAttributes = autoPillResult.nextAttributes;
+      currentGameState.playerAttributeMax = autoPillResult.nextAttributeMax;
+      currentGameState.pendingRefinement = autoPillResult.nextPendingRefinement;
+      currentGameState.pendingItemEvents = autoPillResult.nextPendingItemEvents;
+    }
+    const refineResult = refinePendingMeditationPower(
+      currentGameState,
+      inputStr,
+      actionDossierOptions
+    );
+    if (refineResult.refined) {
+      currentGameState.playerAttributes = refineResult.nextAttributes;
+      currentGameState.pendingRefinement = refineResult.nextPendingRefinement;
+      const prevEvents = Array.isArray(currentGameState.pendingItemEvents) ? currentGameState.pendingItemEvents : [];
+      currentGameState.pendingItemEvents = [...prevEvents, refineResult.eventText].slice(-5);
     }
     const derivedStats = computeDerivedStats(currentGameState.playerDossier);
     const fateResult = resolveFateRoll({

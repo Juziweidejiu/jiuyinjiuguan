@@ -1176,10 +1176,11 @@ describe('standaloneEngine', () => {
     const neiliBefore = actionRes.gameState.playerAttributes.neili;
     const pillUse = useOfflineDossierItem(actionRes.gameState, 'pill_huanglong');
     expect(pillUse.ok).toBe(true);
-    expect(pillUse.gameState.playerAttributes.neili).toBe(neiliBefore + 8);
+    expect(pillUse.gameState.playerAttributes.neili).toBe(neiliBefore);
+    expect(pillUse.gameState.pendingRefinement?.neili).toBe(8);
     expect(pillUse.gameState.playerAttributes.injury).toBe(4);
     expect(pillUse.itemEvent).toContain('黄龙丹');
-    expect(pillUse.itemEvent).toContain('法力+8');
+    expect(pillUse.itemEvent).toContain('药力待炼化(修为+8)');
 
     const talUse = useOfflineDossierItem(pillUse.gameState, 'tal_huodan');
     expect(talUse.ok).toBe(true);

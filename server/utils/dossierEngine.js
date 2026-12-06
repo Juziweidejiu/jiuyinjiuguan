@@ -284,6 +284,38 @@ export const XIANXIA_REALM_TIERS = [
   { min: 0, stage: 'lianqi', majorLabel: '炼气期', label: '炼气初期', nextMin: 33, nextLabel: '炼气中期', lifespanCap: 110 }
 ];
 
+export const XIANXIA_BLUEPRINT_KIND_LABELS = { alchemy: '丹方', formation: '阵法', forging: '器谱', talisman: '符录' };
+const VALID_BLUEPRINT_KINDS = new Set(Object.keys(XIANXIA_BLUEPRINT_KIND_LABELS));
+const BLUEPRINT_MANUAL_NAME_RE = /丹方|阵诀|阵图|阵法|器谱|符录|残方/;
+
+function inferBlueprintKind(name, summary = '') {
+  const s = `${name || ''} ${summary || ''}`;
+  if (/丹方|药方|散方|炼丹/.test(s)) return 'alchemy';
+  if (/阵诀|阵图|阵法|阵盘|布阵/.test(s)) return 'formation';
+  if (/器谱|炼器|锻造|铸剑/.test(s)) return 'forging';
+  if (/符录|符箓|画符|符经/.test(s)) return 'talisman';
+  return /阵/.test(s) ? 'formation' : 'alchemy';
+}
+
+function sanitizeBlueprintEntry(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const name = stripLayerSuffix(raw.name || '');
+  const norm = normalizeName(name);
+  if (!name || !norm) return null;
+  const summary = stripLayerSuffix(raw.summary || '');
+  const kind = VALID_BLUEPRINT_KINDS.has(raw.kind) ? raw.kind : inferBlueprintKind(name, summary);
+  const id = (typeof raw.id === 'string' && raw.id.trim()) ? raw.id.trim() : `bp_${norm}`;
+  return { id, name, kind, summary };
+}
+
+export function getXianxiaMajorBreakthroughCap(neili) {
+  const n = Number(neili) || 0;
+  if (n < 100) return 99;
+  if (n < 300) return 299;
+  if (n < 1000) return 999;
+  return Infinity;
+}
+
 export function getXianxiaRealmInfo(neili) {
   const n = Math.max(0, Math.round(Number(neili) || 0));
   const tier = XIANXIA_REALM_TIERS.find((t) => n >= t.min) || XIANXIA_REALM_TIERS[XIANXIA_REALM_TIERS.length - 1];
@@ -476,7 +508,10 @@ function buildItemEntry(raw, comp = null, maxQty = Infinity, options = {}) {
 export function sanitizePlayerDossier(rawDossier, options = {}) {
   const empty = createEmptyPlayerDossier();
   if (!rawDossier || typeof rawDossier !== 'object' || Array.isArray(rawDossier)) {
-    if (isXianxiaContext(options)) empty.crafts = createDefaultXianxiaCrafts();
+    if (isXianxiaContext(options)) {
+      empty.crafts = createDefaultXianxiaCrafts();
+      empty.blueprints = [];
+    }
     return empty;
   }
 
@@ -531,6 +566,21 @@ export function sanitizePlayerDossier(rawDossier, options = {}) {
   empty.sectProfile = sanitizeSectProfile(rawDossier.sectProfile);
   if (isXianxiaContext(options) || (rawDossier.crafts && typeof rawDossier.crafts === 'object' && !Array.isArray(rawDossier.crafts))) {
     empty.crafts = sanitizeXianxiaCrafts(rawDossier.crafts);
+  }
+  if (isXianxiaContext(options) || Array.isArray(rawDossier.blueprints)) {
+    const seenBp = new Set();
+    const blueprints = [];
+    for (const rawBp of (Array.isArray(rawDossier.blueprints) ? rawDossier.blueprints : [])) {
+      if (blueprints.length >= 40) break;
+      const bp = sanitizeBlueprintEntry(rawBp);
+      if (!bp) continue;
+      const norm = normalizeName(bp.name);
+      if (seenBp.has(bp.id) || seenBp.has(norm)) continue;
+      seenBp.add(bp.id);
+      seenBp.add(norm);
+      blueprints.push(bp);
+    }
+    empty.blueprints = blueprints;
   }
   return empty;
 }
@@ -883,7 +933,7 @@ function applyDossierItemUse(dossier, itemId, gameState = {}, compendiumLookup =
   const nextAttributes = cloneJson(gameState?.playerAttributes || {});
   const nextAttributeMax = cloneJson(gameState?.playerAttributeMax || {});
   const lookup = compendiumLookup || gameState?.compendiumLookup || null;
-  const fail = (reason) => ({ ok: false, reason, nextDossier, nextAttributes, nextAttributeMax, activeBuffsDelta: null, unlockedArt: null, itemEvent: '', guardNotes: [reason] });
+  const fail = (reason) => ({ ok: false, reason, nextDossier, nextAttributes, nextAttributeMax, activeBuffsDelta: null, unlockedArt: null, unlockedBlueprint: null, pendingRefinementDelta: null, itemEvent: '', guardNotes: [reason] });
 
   const idx = nextDossier.bag.items.findIndex((i) => i.id === itemId || normalizeName(i.name) === normalizeName(itemId || ''));
   if (idx === -1 || (nextDossier.bag.items[idx].qty || 0) < 1) return fail('行囊中未找到可用物品');
@@ -903,11 +953,17 @@ function applyDossierItemUse(dossier, itemId, gameState = {}, compendiumLookup =
   }
 
   const effects = item.effects && typeof item.effects === 'object' ? item.effects : {};
+  let pendingRefinementDelta = null;
   const effectiveHpMax = (Number(nextAttributeMax?.hp ?? 100) || 100) + computeDerivedStats(nextDossier).maxHpBonus;
   if (effects.attrDelta && typeof effects.attrDelta === 'object') {
     for (const [k, rawDelta] of Object.entries(effects.attrDelta)) {
       const delta = Math.round(Number(rawDelta) || 0);
       if (!delta) continue;
+      if (xianxia && k === 'neili' && delta > 0) {
+        pendingRefinementDelta = { neili: delta, sourceItemName: item.name };
+        summaryParts.push(`药力待炼化(修为+${delta})`);
+        continue;
+      }
       const cur = Number(nextAttributes[k] ?? 0) || 0;
       const capMax = k === 'hp' ? effectiveHpMax : Number(nextAttributeMax?.[k]);
       if (k === 'lifespan' && delta > 0) {
@@ -934,10 +990,12 @@ function applyDossierItemUse(dossier, itemId, gameState = {}, compendiumLookup =
   }
 
   let unlockedArt = null;
+  let matchedCompArt = false;
   if (effects.unlockArtId) {
     const compM = lookupCompendium(lookup, 'martial', effects.unlockArtId);
     const compN = compM ? null : lookupCompendium(lookup, 'neigong', effects.unlockArtId);
     if (compM) {
+      matchedCompArt = true;
       const entry = buildMartialEntry({ ...compM, layer: 1 }, compM, effOptions);
       if (entry && !nextDossier.martialArts.some((a) => a.id === entry.id || normalizeName(a.name) === normalizeName(entry.name))) {
         nextDossier.martialArts.push(entry);
@@ -945,6 +1003,7 @@ function applyDossierItemUse(dossier, itemId, gameState = {}, compendiumLookup =
         summaryParts.push(`领悟「${entry.name}」`);
       } else if (entry) guardNotes.push(`已习得「${entry.name}」`);
     } else if (compN) {
+      matchedCompArt = true;
       const entry = buildNeigongEntry({ ...compN, layer: 1 }, compN, effOptions);
       if (entry && !nextDossier.neigong.learned.some((n) => n.id === entry.id || normalizeName(n.name) === normalizeName(entry.name))) {
         nextDossier.neigong.learned.push(entry);
@@ -957,9 +1016,32 @@ function applyDossierItemUse(dossier, itemId, gameState = {}, compendiumLookup =
     }
   }
 
+  let unlockedBlueprint = null;
+  if (item.category === 'manual' && !unlockedArt && !matchedCompArt && (xianxia || BLUEPRINT_MANUAL_NAME_RE.test(item.name))) {
+    const bp = sanitizeBlueprintEntry({
+      id: item.id ? `bp_${item.id}` : undefined,
+      name: item.name,
+      kind: inferBlueprintKind(item.name, item.summary || item.effectHint || ''),
+      summary: item.summary || item.effectHint || ''
+    });
+    if (bp) {
+      if (!Array.isArray(nextDossier.blueprints)) nextDossier.blueprints = [];
+      const bpNorm = normalizeName(bp.name);
+      const exists = nextDossier.blueprints.some((b) => b && (b.id === bp.id || normalizeName(b.name) === bpNorm));
+      if (exists) {
+        guardNotes.push(`已掌握「${bp.name}」`);
+      } else {
+        if (nextDossier.blueprints.length < 40) nextDossier.blueprints.push(bp);
+        unlockedBlueprint = bp;
+        const kindLabel = XIANXIA_BLUEPRINT_KIND_LABELS[bp.kind] || '图谱';
+        summaryParts.push(`收录${kindLabel}「${bp.name}」`);
+      }
+    }
+  }
+
   const head = summaryParts.length > 0 ? `使用「${item.name}」（${summaryParts.join('，')}）` : `使用「${item.name}」`;
   const itemEvent = item.narrativeCue ? `${head}：${item.narrativeCue}` : head;
-  return { ok: true, reason: '', nextDossier, nextAttributes, nextAttributeMax, activeBuffsDelta, unlockedArt, itemEvent, guardNotes };
+  return { ok: true, reason: '', nextDossier, nextAttributes, nextAttributeMax, activeBuffsDelta, unlockedArt, unlockedBlueprint, pendingRefinementDelta, itemEvent, guardNotes };
 }
 
 export function useDossierItem(...args) {
@@ -1080,6 +1162,187 @@ export function autoUseMentionedCombatItems(gameState, playerInput, compendiumLo
   };
 }
 
+const MEDITATION_REFINE_RE = /打坐|吐纳|闭关|炼化|运转|吸收药力|修炼|调息|引气/;
+
+export function refinePendingMeditationPower(gameState, playerInput, options = null) {
+  const effOptions = options || { storyId: gameState?.storyId, genre: gameState?.genre };
+  const xianxia = isXianxiaContext(effOptions);
+  const pendingNeili = Math.max(0, Math.round(Number(gameState?.pendingRefinement?.neili || 0)));
+  if (!xianxia || pendingNeili <= 0 || typeof playerInput !== 'string' || !MEDITATION_REFINE_RE.test(playerInput)) {
+    return {
+      refined: false,
+      gained: 0,
+      cappedAtMajor: false,
+      majorCap: Infinity,
+      nextAttributes: gameState?.playerAttributes,
+      nextPendingRefinement: gameState?.pendingRefinement ?? null,
+      eventText: ''
+    };
+  }
+  const nextAttributes = cloneJson(gameState?.playerAttributes || {});
+  const curNeili = Number(nextAttributes.neili || 0);
+  const attrMax = Number(gameState?.playerAttributeMax?.neili ?? 300);
+  const majorCap = getXianxiaMajorBreakthroughCap(curNeili);
+  const effectiveCap = Math.min(Number.isFinite(attrMax) ? attrMax : Infinity, majorCap);
+  const nextNeili = clamp(curNeili + pendingNeili, curNeili, effectiveCap);
+  const gained = Math.max(0, nextNeili - curNeili);
+  const cappedAtMajor = (curNeili + pendingNeili) > majorCap;
+  nextAttributes.neili = nextNeili;
+  const nextPendingRefinement = null;
+  const eventText = cappedAtMajor
+    ? `本次打坐炼化丹药药力（修为+${gained}），已抵当前大境界圆满瓶颈（${majorCap}），须闭关冲关方能破境（系统已精确结算，切勿在 attributeChanges 中重复加算丹药修为）`
+    : `本次打坐已将体内丹药药力尽数炼化（修为+${gained}）（系统已精确结算，切勿在 attributeChanges 中重复加算丹药修为）`;
+  return {
+    refined: true,
+    gained,
+    cappedAtMajor,
+    majorCap,
+    nextAttributes,
+    nextPendingRefinement,
+    eventText
+  };
+}
+
+const PILL_CONSUME_INTENT_RE = /服下|吃下|吞服|服用|吞下|吃掉|饮下|炼化/;
+const PILL_NON_CONSUME_PREFIX_RE = /炼制|炼丹|开炉|买|购|卖|售|换|收购|打听|询问|研究|查看|清点|收起|丢弃|弃置/;
+const PILL_FORCE_CONSUME_PREFIX_RE = /服下|吃下|吞服|服用|吞下|吃掉|饮下/;
+const CN_PILL_NUM_MAP = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5 };
+
+function parseMentionedPillCount(prefix) {
+  if (typeof prefix !== 'string' || !prefix) return 1;
+  const m = prefix.match(/([1-5一二两三四五])\s*[颗粒枚瓶丸份剂]?$/);
+  if (!m) return 1;
+  return CN_PILL_NUM_MAP[m[1]] || Number(m[1]) || 1;
+}
+
+export function autoConsumeMentionedPills(gameState, playerInput, compendiumLookup = null, options = null) {
+  const basePendingItemEvents = Array.isArray(gameState?.pendingItemEvents) ? gameState.pendingItemEvents : [];
+  const basePendingRefinement = gameState?.pendingRefinement && typeof gameState.pendingRefinement === 'object'
+    ? cloneJson(gameState.pendingRefinement)
+    : null;
+  const noopResult = () => ({
+    consumedPills: [],
+    nextDossier: gameState?.playerDossier,
+    nextAttributes: gameState?.playerAttributes,
+    nextAttributeMax: gameState?.playerAttributeMax,
+    nextPendingRefinement: basePendingRefinement,
+    nextPendingItemEvents: basePendingItemEvents
+  });
+
+  if (typeof playerInput !== 'string' || !playerInput.trim() || !Array.isArray(gameState?.playerDossier?.bag?.items)) {
+    return noopResult();
+  }
+  if (!PILL_CONSUME_INTENT_RE.test(playerInput)) {
+    return noopResult();
+  }
+
+  const effOptions = options || { storyId: gameState?.storyId, genre: gameState?.genre };
+  const bagSnapshot = gameState.playerDossier.bag.items.slice();
+  let curDossier = gameState.playerDossier;
+  let curAttributes = gameState.playerAttributes;
+  let curAttributeMax = gameState.playerAttributeMax;
+  let curPendingRefinement = basePendingRefinement;
+  let nextPendingItemEvents = basePendingItemEvents.slice();
+  const consumedPills = [];
+  const consumedIds = new Set();
+
+  for (const item of bagSnapshot) {
+    if (!item || (Number(item.qty) || 0) <= 0 || item.category !== 'consumable') continue;
+    const itemName = typeof item.name === 'string' ? item.name.trim() : '';
+    if (itemName.length < 2) continue;
+
+    const ownEffects = item.effects && typeof item.effects === 'object' ? item.effects : null;
+    const hasOwnAttrDelta = Boolean(ownEffects?.attrDelta && typeof ownEffects.attrDelta === 'object' && Object.keys(ownEffects.attrDelta).length > 0);
+    const compItem = !hasOwnAttrDelta ? lookupCompendium(compendiumLookup, 'item', item.id, itemName) : null;
+    const compEffects = compItem?.effects && typeof compItem.effects === 'object' ? compItem.effects : null;
+    const hasCompAttrDelta = Boolean(compEffects?.attrDelta && typeof compEffects.attrDelta === 'object' && Object.keys(compEffects.attrDelta).length > 0);
+    if (!hasOwnAttrDelta && !hasCompAttrDelta) continue;
+
+    const pos = playerInput.indexOf(itemName);
+    if (pos === -1) continue;
+
+    const prefix = playerInput.slice(Math.max(0, pos - 6), pos);
+    if (PILL_NON_CONSUME_PREFIX_RE.test(prefix) && !PILL_FORCE_CONSUME_PREFIX_RE.test(prefix)) {
+      continue;
+    }
+
+    const dedupKey = item.id || itemName;
+    if (consumedIds.has(dedupKey)) continue;
+
+    const liveItem = curDossier?.bag?.items?.find((b) => b && (b.id === item.id || normalizeName(b.name) === normalizeName(itemName)));
+    const availQty = Math.max(0, Math.round(Number(liveItem?.qty) || 0));
+    if (availQty <= 0) continue;
+
+    const reqCount = clamp(parseMentionedPillCount(prefix), 1, Math.min(availQty, 5));
+    let actualCount = 0;
+    let totalPendingNeili = 0;
+    let lastItemEvent = '';
+
+    for (let i = 0; i < reqCount; i += 1) {
+      let dossierForUse = curDossier;
+      if (!hasOwnAttrDelta && hasCompAttrDelta) {
+        dossierForUse = cloneJson(curDossier);
+        const targetIdx = dossierForUse?.bag?.items?.findIndex(
+          (b) => b && (b.id === item.id || normalizeName(b.name) === normalizeName(itemName))
+        );
+        if (targetIdx >= 0) {
+          dossierForUse.bag.items[targetIdx].effects = {
+            ...compEffects,
+            ...(ownEffects || {})
+          };
+        }
+      }
+
+      const curState = {
+        ...gameState,
+        playerAttributes: curAttributes,
+        playerAttributeMax: curAttributeMax
+      };
+      const useRes = applyDossierItemUse(dossierForUse, item.id || itemName, curState, compendiumLookup, effOptions);
+      if (!useRes.ok) break;
+      actualCount += 1;
+      curDossier = useRes.nextDossier;
+      curAttributes = useRes.nextAttributes;
+      curAttributeMax = useRes.nextAttributeMax;
+      lastItemEvent = useRes.itemEvent;
+      if (useRes.pendingRefinementDelta?.neili > 0) {
+        totalPendingNeili += useRes.pendingRefinementDelta.neili;
+        const prevNeili = Math.max(0, Math.round(Number(curPendingRefinement?.neili || 0)));
+        const prevSources = Array.isArray(curPendingRefinement?.sources) ? curPendingRefinement.sources : [];
+        curPendingRefinement = {
+          neili: prevNeili + useRes.pendingRefinementDelta.neili,
+          sources: [...prevSources, useRes.pendingRefinementDelta.sourceItemName || itemName].slice(-6)
+        };
+      }
+    }
+
+    if (actualCount > 0) {
+      consumedIds.add(dedupKey);
+      const countText = actualCount > 1 ? `×${actualCount}` : '';
+      const eventBase = actualCount > 1
+        ? `服下「${itemName}」${countText}${totalPendingNeili > 0 ? `（累计药力待炼化：修为+${totalPendingNeili}）` : ''}`
+        : lastItemEvent;
+      nextPendingItemEvents.push(`${eventBase}（系统已自动扣除并精确结算，切勿在 consumeItems 或 attributeChanges 中重复扣除/加算）`);
+      if (nextPendingItemEvents.length > 5) nextPendingItemEvents = nextPendingItemEvents.slice(-5);
+      consumedPills.push({
+        id: item.id,
+        name: itemName,
+        qty: actualCount,
+        pendingNeili: totalPendingNeili
+      });
+    }
+  }
+
+  return {
+    consumedPills,
+    nextDossier: curDossier,
+    nextAttributes: curAttributes,
+    nextAttributeMax: curAttributeMax,
+    nextPendingRefinement: curPendingRefinement,
+    nextPendingItemEvents
+  };
+}
+
 export function applyDossierChanges({ gameState, dossierChanges, triggerGrants = [], fateResult = null, story = null, compendiumLookup = null, options = null, playerInput = '' }) {
   const effOptions = options || { storyId: story?.id || gameState?.storyId, genre: story?.genre || gameState?.genre };
   const xianxia = isXianxiaContext(effOptions);
@@ -1096,7 +1359,7 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
     ...triggerList.map((b) => ({ batch: b, fromTrigger: true })),
     ...(dossierChanges && typeof dossierChanges === 'object' ? [{ batch: dossierChanges, fromTrigger: false }] : [])
   ];
-  const quota = { newMartial: 0, addedMoves: 0, newNeigong: 0, newGear: 0, itemKeys: new Set() };
+  const quota = { newMartial: 0, addedMoves: 0, newNeigong: 0, newGear: 0, newBlueprint: 0, itemKeys: new Set() };
   const craftGainedKeys = new Set();
 
   for (const { batch, fromTrigger } of batches) {
@@ -1121,7 +1384,7 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
       if (sectRes.penalties) sectPenalties = sectRes.penalties;
     }
     if (isFailure) {
-      for (const k of ['addMartialArts', 'addNeigong', 'addGears', 'newEquipment', 'addItems', 'newItems']) {
+      for (const k of ['addMartialArts', 'addNeigong', 'addGears', 'newEquipment', 'addItems', 'newItems', 'addBlueprints']) {
         if (Array.isArray(batch[k]) && batch[k].length > 0) guardNotes.push(`下签禁获：剥离 ${k}`);
       }
       if (Array.isArray(batch.upgradeLayers) && batch.upgradeLayers.some((u) => Number(u?.delta ?? 1) > 0)) {
@@ -1231,6 +1494,28 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
           existing.qty = existing.unique ? 1 : existing.qty + entry.qty;
         } else {
           nextDossier.bag.items.push(entry);
+        }
+      }
+
+      for (const rawBp of (Array.isArray(batch.addBlueprints) ? batch.addBlueprints : [])) {
+        if (!rawBp || typeof rawBp !== 'object') continue;
+        const cleanName = stripLayerSuffix(rawBp.name);
+        if (!cleanName || hasBlacklistedTerm(cleanName, rawBp.summary, effOptions)) {
+          guardNotes.push(`黑名单或空名拦截图谱：${rawBp.name || ''}`);
+          continue;
+        }
+        const bp = sanitizeBlueprintEntry(rawBp);
+        if (!bp) continue;
+        if (!Array.isArray(nextDossier.blueprints)) nextDossier.blueprints = [];
+        const bpNorm = normalizeName(bp.name);
+        if (nextDossier.blueprints.some((b) => b && (b.id === bp.id || normalizeName(b.name) === bpNorm))) continue;
+        if (quota.newBlueprint >= 2) {
+          guardNotes.push(`单回合限额：超出图谱上限，丢弃「${bp.name}」`);
+          continue;
+        }
+        if (nextDossier.blueprints.length < 40) {
+          nextDossier.blueprints.push(bp);
+          quota.newBlueprint += 1;
         }
       }
     }
