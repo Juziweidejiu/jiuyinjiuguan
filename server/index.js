@@ -1834,7 +1834,7 @@ const buildDossierRuleBudgetBlock = (gameState, story = null) => {
   const inventoryGearsText = bagGears.length > 0
     ? bagGears.map((g) => `${g.id}|${g.name}(${g.slot || 'gear'})`).join('；')
     : '无';
-  const consumeRuleLine = `- 【储物/行囊消耗与置换铁律】：严格依据上方实时库存演义，材料库存为 0 时严禁凭空继续炼丹/画符/炼器，须先采买。凡在正文中售出、赠与、施用或作耗材消耗的物品，必须在同回合 dossierChanges.consumeItems 中按原 id 扣除（格式：[{"id":"原id","name":"原名","qty":1}]）；凡物品形态转化（如抹除印记、开启储物袋、丹药精炼），必须同回合先 consumeItems 扣旧物再 addItems 添新物，严禁新旧共存！同类符丹保持纯净原名，勿随意加“（自制上品）”等括号后缀。`;
+  const consumeRuleLine = `- 【储物/行囊消耗与置换铁律】：严格依据上方实时库存演义，材料库存为 0 时严禁凭空继续炼丹/画符/炼器，须先采买。凡在正文中售出、赠与、施用或作耗材消耗的物品，必须在同回合 dossierChanges.consumeItems 中按原 id 扣除（格式：[{"id":"原id","name":"原名","qty":1}]）；凡物品形态转化（如抹除印记、开启储物袋、丹药精炼），必须同回合先 consumeItems 扣旧物再 addItems 添新物，严禁新旧共存！同类符丹与法器均保持纯净原名，严禁随意加“（自制上品）”“(锋锐)”“(修缮)”等括号后缀；锻造/修缮尚未完工交付到手前严禁提前 addGears，若台账已持有该法器则切勿重复 addGears。`;
   if (isXianxia) {
     const realm = getXianxiaRealmInfo(gameState?.playerAttributes?.neili ?? 0);
     const realmHint = realm.nextMin ? `法力${realm.neili}，距${realm.nextLabel}需${realm.nextMin}` : `法力${realm.neili}，已臻极境`;

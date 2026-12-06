@@ -1165,5 +1165,160 @@ test('FIX-011: autoUseMentionedCombatItems 斗法联动双符扣减并注入 res
   }
 });
 
+test('FIX-013: 法器同基础名去重就地升阶、低属性拦截、已佩身武器就地升阶与品质括号后缀净化', () => {
+  const xianxiaStory = { id: 'fanren_xiuxian', genre: 'xianxia', globalAttributes: [{ key: 'gear', default: 0, max: 200, hardMax: 2000 }] };
+
+  // 1. 储物法器已有「寒刃青铜戈」(atk: 4)，次轮 addGears 传入不同 id 的「寒刃青铜戈(锋锐)」(atk: 5)：就地升阶并保留原 id，不产生重复
+  const bagDossier = sanitizePlayerDossier({
+    bag: {
+      gears: [
+        {
+          id: 'dyn_eq_halberd_orig',
+          name: '寒刃青铜戈',
+          slot: 'weapon',
+          tier: '下品法器',
+          gearBonus: 12,
+          stats: { weaponType: '枪棍', atk: 4, rollMod: 0 }
+        }
+      ],
+      items: []
+    }
+  }, { storyId: 'fanren_xiuxian', genre: 'xianxia' });
+
+  const upgradeRes = applyDossierChanges({
+    gameState: {
+      storyId: 'fanren_xiuxian',
+      genre: 'xianxia',
+      playerAttributes: { gear: 0, neili: 20 },
+      playerAttributeMax: { gear: 200 },
+      playerDossier: bagDossier
+    },
+    dossierChanges: {
+      addGears: [
+        {
+          id: 'dyn_eq_halberd_sharp',
+          name: '寒刃青铜戈(锋锐)',
+          slot: 'weapon',
+          tier: '下品法器',
+          stats: { weaponType: '枪棍', atk: 5, rollMod: 0 },
+          summary: '开锋淬火后的青铜长戈'
+        }
+      ]
+    },
+    fateResult: { requiresRoll: true, tier: 'great_success' },
+    story: xianxiaStory
+  });
+
+  assert.equal(upgradeRes.nextDossier.bag.gears.length, 1, '不应出现两把寒刃青铜戈');
+  assert.equal(upgradeRes.nextDossier.bag.gears[0].id, 'dyn_eq_halberd_orig', '就地升阶须保留原 id');
+  assert.equal(upgradeRes.nextDossier.bag.gears[0].name, '寒刃青铜戈', '名称须保持纯净无括号后缀');
+  assert.equal(upgradeRes.nextDossier.bag.gears[0].stats.atk, 5, '属性须就地升阶为 atk: 5');
+  assert.equal(upgradeRes.guardNotes.some((n) => n.includes('法器就地升阶') && n.includes('寒刃青铜戈')), true);
+
+  // 2. 再次 addGears 传入同基础名但更低属性的「寒刃青铜戈（残破）」(atk: 2)：被拦截，不降级且不新增
+  const downgradeRes = applyDossierChanges({
+    gameState: {
+      storyId: 'fanren_xiuxian',
+      genre: 'xianxia',
+      playerAttributes: { gear: 0, neili: 20 },
+      playerAttributeMax: { gear: 200 },
+      playerDossier: upgradeRes.nextDossier
+    },
+    dossierChanges: {
+      addGears: [
+        {
+          id: 'dyn_eq_halberd_broken',
+          name: '寒刃青铜戈（残破）',
+          slot: 'weapon',
+          tier: '下品法器',
+          stats: { weaponType: '枪棍', atk: 2, rollMod: 0 }
+        }
+      ]
+    },
+    fateResult: { requiresRoll: true, tier: 'great_success' },
+    story: xianxiaStory
+  });
+
+  assert.equal(downgradeRes.nextDossier.bag.gears.length, 1, '低属性同基础名法器不应新增');
+  assert.equal(downgradeRes.nextDossier.bag.gears[0].id, 'dyn_eq_halberd_orig');
+  assert.equal(downgradeRes.nextDossier.bag.gears[0].stats.atk, 5, '已有法器不应被降级');
+  assert.equal(downgradeRes.guardNotes.some((n) => n.includes('重复法器拦截')), true);
+
+  // 3. 已佩身武器（equipment.weapon）命中同基础名更高属性法器时同样就地升阶，不落入 bag.gears 形成重复
+  const equippedDossier = sanitizePlayerDossier({
+    equipment: {
+      weapon: {
+        id: 'dyn_eq_equipped_halberd',
+        name: '寒刃青铜戈',
+        slot: 'weapon',
+        tier: '下品法器',
+        gearBonus: 12,
+        stats: { weaponType: '枪棍', atk: 4, rollMod: 0 }
+      },
+      armor: null,
+      accessory: null
+    },
+    bag: { gears: [], items: [] }
+  }, { storyId: 'fanren_xiuxian', genre: 'xianxia' });
+
+  const equipUpgradeRes = applyDossierChanges({
+    gameState: {
+      storyId: 'fanren_xiuxian',
+      genre: 'xianxia',
+      playerAttributes: { gear: 12, neili: 20 },
+      playerAttributeMax: { gear: 200 },
+      playerDossier: equippedDossier
+    },
+    dossierChanges: {
+      addGears: [
+        {
+          id: 'dyn_eq_halberd_recast',
+          name: '寒刃青铜戈（重铸）',
+          slot: 'weapon',
+          tier: '上品法器',
+          stats: { weaponType: '枪棍', atk: 8, rollMod: 1 }
+        }
+      ]
+    },
+    fateResult: { requiresRoll: true, tier: 'great_success' },
+    story: xianxiaStory
+  });
+
+  assert.equal(equipUpgradeRes.nextDossier.equipment.weapon.id, 'dyn_eq_equipped_halberd', '已佩身武器就地升阶须保留原 id');
+  assert.equal(equipUpgradeRes.nextDossier.equipment.weapon.name, '寒刃青铜戈');
+  assert.equal(equipUpgradeRes.nextDossier.equipment.weapon.stats.atk, 8);
+  assert.equal(equipUpgradeRes.nextDossier.equipment.weapon.stats.rollMod, 1);
+  assert.equal(equipUpgradeRes.nextDossier.bag.gears.length, 0, '已佩身武器升阶不应落入 bag.gears 造成重复');
+  assert.equal(equipUpgradeRes.guardNotes.some((n) => n.includes('法器就地升阶')), true);
+
+  // 4. 全新法器带品质括号后缀（如「寒刃青铜戈(锋锐)」）首次入袋时净化为纯净名「寒刃青铜戈」
+  const freshRes = applyDossierChanges({
+    gameState: {
+      storyId: 'fanren_xiuxian',
+      genre: 'xianxia',
+      playerAttributes: { gear: 0, neili: 20 },
+      playerAttributeMax: { gear: 200 },
+      playerDossier: createEmptyPlayerDossier()
+    },
+    dossierChanges: {
+      addGears: [
+        {
+          name: '寒刃青铜戈(锋锐)',
+          slot: 'weapon',
+          tier: '下品法器',
+          stats: { weaponType: '枪棍', atk: 5, rollMod: 0 }
+        }
+      ]
+    },
+    fateResult: { requiresRoll: true, tier: 'great_success' },
+    story: xianxiaStory
+  });
+
+  assert.equal(freshRes.nextDossier.bag.gears.length, 1);
+  assert.equal(freshRes.nextDossier.bag.gears[0].name, '寒刃青铜戈', '首次入袋的品质括号后缀法器须净化为纯净名');
+  assert.equal(freshRes.nextDossier.bag.gears[0].stats.atk, 5);
+});
+
+
 
 

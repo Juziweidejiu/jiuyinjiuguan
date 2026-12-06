@@ -81,6 +81,32 @@ function stripBracketQualifier(name) {
   return name.replace(/[（(][^()（）]*[)）]/g, '').trim();
 }
 
+const GEAR_QUALITY_BRACKET_RE = /(?:（[^（）]*(?:锋锐|修缮|重铸|淬火|精制|强化|上品|中品|下品|极品|改良|加强|升级|进阶|附魔|开锋|修复|温养|祭炼|自制)[^（）]*）|\([^()]*(?:锋锐|修缮|重铸|淬火|精制|强化|上品|中品|下品|极品|改良|加强|升级|进阶|附魔|开锋|修复|温养|祭炼|自制)[^()]*\))\s*$/;
+
+function stripGearBracketSuffix(name) {
+  if (typeof name !== 'string') return '';
+  let cur = name.trim();
+  const suffixRe = /(?:（[^（）]{1,10}）|\([^()]{1,10}\))\s*$/;
+  while (suffixRe.test(cur)) {
+    cur = cur.replace(suffixRe, '').trim();
+  }
+  return cur || name.trim();
+}
+
+function computeGearPowerScore(stats) {
+  if (!stats || typeof stats !== 'object') return 0;
+  const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  return (
+    n(stats.atk) * 3
+    + n(stats.def) * 3
+    + n(stats.rollMod) * 8
+    + n(stats.stealthMod) * 6
+    + n(stats.maxHpBonus) * 0.5
+    + n(stats.neiliBonus) * 2
+    + n(stats.compBonus) * 2
+  );
+}
+
 function findConsumeItemIndex(items, c) {
   if (!Array.isArray(items) || items.length === 0 || !c || typeof c !== 'object') return -1;
   if (c.id) {
@@ -1129,7 +1155,30 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
         const comp = lookupCompendium(compendiumLookup, 'gear', rawGear.id, cleanName);
         const gear = resolveBatchDynamic('gear', rawGear, comp, playerNeili, compendiumLookup, guardNotes, effOptions);
         if (!gear) continue;
-        if (Object.values(nextDossier.equipment).some((e) => e?.id === gear.id) || nextDossier.bag.gears.some((g) => g.id === gear.id)) continue;
+        const baseName = stripGearBracketSuffix(gear.name);
+        const baseNorm = normalizeName(baseName);
+        const isSameGear = (ex) => {
+          if (!ex) return false;
+          if (ex.id === gear.id) return true;
+          return ex.slot === gear.slot && Boolean(baseNorm) && normalizeName(stripGearBracketSuffix(ex.name)) === baseNorm;
+        };
+        const existing = Object.values(nextDossier.equipment).find(isSameGear) || nextDossier.bag.gears.find(isSameGear);
+        if (existing) {
+          if (computeGearPowerScore(gear.stats) > computeGearPowerScore(existing.stats)) {
+            existing.name = stripGearBracketSuffix(existing.name) || existing.name;
+            existing.stats = gear.stats;
+            if (gear.tier) existing.tier = gear.tier;
+            if (gear.summary) existing.summary = gear.summary;
+            guardNotes.push(`法器就地升阶：「${existing.name}」`);
+          } else {
+            if (!existing.summary && gear.summary) existing.summary = gear.summary;
+            guardNotes.push(`重复法器拦截：「${gear.name}」`);
+          }
+          continue;
+        }
+        if (GEAR_QUALITY_BRACKET_RE.test(gear.name) && baseName) {
+          gear.name = baseName;
+        }
         if (quota.newGear >= 2) { guardNotes.push(`单回合限额：超出获取器具上限，丢弃「${gear.name}」`); continue; }
         if (rawGear.autoEquip === true) {
           const prevEquipped = nextDossier.equipment[gear.slot];
