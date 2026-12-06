@@ -676,3 +676,71 @@ test('FIX-011: 激发小聚灵阵打坐吐纳仍判 craft，斗法双符判 conf
     '斗法激发护盾符/火弹符不应触发 T05_alchemy_talisman_craft'
   );
 });
+
+test('FIX-012: 凡人修仙传 5 个软触发器双端关键词一致、防误触且保留主动意图命中', async () => {
+  const { evaluateActiveTriggers } = await import('../index.js');
+  const { DEFAULT_STORIES } = await import('../../client/src/data/defaultStories.js');
+  const serverStory = JSON.parse(fs.readFileSync(path.join(__dirname, '../stories/fanren_xiuxian.json'), 'utf8'));
+  const clientStory = DEFAULT_STORIES.find((s) => s.id === 'fanren_xiuxian');
+  assert.ok(clientStory, 'defaultStories.js 缺少 fanren_xiuxian');
+
+  const targetIds = [
+    'T07_morning_market_find',
+    'T11_outer_sect_induction',
+    'T14_inner_sect_promotion',
+    'T17_imprint_erasure_fence',
+    'T18_concealed_bait_ambush'
+  ];
+  for (const id of targetIds) {
+    const sTrig = (serverStory.triggers || []).find((t) => t.id === id);
+    const cTrig = (clientStory.triggers || []).find((t) => t.id === id);
+    assert.ok(sTrig && cTrig, `双端均应存在触发器 ${id}`);
+    assert.deepEqual(
+      cTrig.conditions?.contains,
+      sTrig.conditions?.contains,
+      `双端 ${id} 的 conditions.contains 必须完全一致`
+    );
+  }
+
+  const evalIds = (playerInput, attrOverrides = {}) => {
+    const state = {
+      storyId: 'fanren_xiuxian',
+      currentLocation: '青松坊市·长租小院',
+      currentTime: '清晨',
+      triggeredEvents: [],
+      playerAttributes: {
+        hp: 100,
+        injury: 0,
+        neili: 120,
+        comprehension: 30,
+        silver: 50,
+        gear: 20,
+        reputation: 10,
+        karma: 0,
+        ...attrOverrides
+      }
+    };
+    return evaluateActiveTriggers(state, serverStory, playerInput).matchedTriggers.map((t) => t.id);
+  };
+
+  // 负例防误触
+  const bagMatched = evalIds('继续查看无名劫修储物袋');
+  assert.equal(bagMatched.includes('T17_imprint_erasure_fence'), false, '查看无名劫修储物袋不应误触 T17');
+  assert.equal(bagMatched.includes('T18_concealed_bait_ambush'), false, '查看无名劫修储物袋不应误触 T18');
+
+  const jadeMatched = evalIds('在小院研读玉简', { comprehension: 30 });
+  assert.equal(jadeMatched.includes('T07_morning_market_find'), false, '在小院研读玉简不应误触 T07');
+
+  const shopMatched = evalIds('去百药堂买两瓶丹药', { neili: 40 });
+  assert.equal(shopMatched.includes('T11_outer_sect_induction'), false, '去百药堂买两瓶丹药不应误触 T11');
+
+  const skillMatched = evalIds('闭关研习筑基功法', { neili: 120 });
+  assert.equal(skillMatched.includes('T14_inner_sect_promotion'), false, '闭关研习筑基功法不应误触 T14');
+
+  // 正例主动意图正常命中
+  assert.equal(evalIds('去鬼市找胡三娘销赃').includes('T17_imprint_erasure_fence'), true, '主动鬼市销赃应命中 T17');
+  assert.equal(evalIds('运转龟息藏拙钓鱼').includes('T18_concealed_bait_ambush'), true, '主动龟息藏拙钓鱼应命中 T18');
+  assert.equal(evalIds('去青松早市地摊捡漏', { comprehension: 25 }).includes('T07_morning_market_find'), true, '主动逛早市地摊捡漏应命中 T07');
+  assert.equal(evalIds('参加外门试炼拜入百药堂', { neili: 35 }).includes('T11_outer_sect_induction'), true, '主动参加外门试炼拜入应命中 T11');
+  assert.equal(evalIds('申请晋升内门获赐洞府', { neili: 120 }).includes('T14_inner_sect_promotion'), true, '主动晋升内门赐洞府应命中 T14');
+});
