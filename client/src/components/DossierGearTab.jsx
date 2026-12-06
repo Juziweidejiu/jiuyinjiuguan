@@ -249,11 +249,13 @@ const enrichEntryForDisplay = (kind, entry, isXianxia) => {
   const hasSummary = typeof entry.summary === 'string' && entry.summary.trim().length > 0;
   const hasHint = typeof entry.effectHint === 'string' && entry.effectHint.trim().length > 0;
   const hasEffects = Boolean(entry.effects && typeof entry.effects === 'object' && Object.keys(entry.effects).length > 0);
-  if (hasSummary && (kind === 'equipment' || hasHint || hasEffects)) return entry;
+  const hasStats = Boolean(entry.stats && typeof entry.stats === 'object' && Object.keys(entry.stats).length > 0);
+  if (hasSummary && (kind === 'equipment' ? hasStats : (hasHint || hasEffects))) return entry;
   const comp = resolveCompendiumFallback(kind, entry, isXianxia);
   if (!comp) return entry;
   return {
     ...entry,
+    ...(!hasStats && comp.stats ? { stats: comp.stats } : {}),
     ...(!hasEffects && comp.effects ? { effects: comp.effects } : {}),
     ...(!hasHint && comp.effectHint ? { effectHint: comp.effectHint } : {}),
     ...(!hasSummary && comp.summary ? { summary: comp.summary } : {})
@@ -313,9 +315,9 @@ export function DossierGearTab({
   const renderGearMeta = (gear, extraTag = null) => {
     const tierMeta = resolveTierMeta(gear.tier, isXianxia);
     const statTags = buildGearStatTags(gear, isXianxia);
+    const bonusLabel = isXianxia ? '器威' : '器重';
     return (
-      <div className="jy-dossier-equip-info">
-        <span className="jy-dossier-name">{gear.name}</span>
+      <div className="jy-dossier-tags-row">
         {extraTag && <span className="jy-dossier-tag">{extraTag}</span>}
         {tierMeta.label && (
           <span
@@ -331,7 +333,9 @@ export function DossierGearTab({
             <span key={`${tag}-${i}`} className="jy-dossier-tag">{tag}</span>
           ))
         ) : (
-          <span className="jy-dossier-bonus">{formatGearBonus(gear.gearBonus)}</span>
+          <span className="jy-dossier-bonus" title="基础法器评分加成">
+            {bonusLabel} {formatGearBonus(gear.gearBonus)}
+          </span>
         )}
       </div>
     );
@@ -379,34 +383,47 @@ export function DossierGearTab({
 
         <div className="jy-dossier-list">
           {equipSlots.map((slot) => {
-            const gear = safeEquipment[slot.key];
-            const hasGear = Boolean(gear && typeof gear === 'object' && gear.name);
+            const rawGear = safeEquipment[slot.key];
+            const hasGear = Boolean(rawGear && typeof rawGear === 'object' && rawGear.name);
+            const gear = hasGear ? enrichEntryForDisplay('equipment', rawGear, isXianxia) : null;
+            const gearDesc = gear && typeof gear.summary === 'string' ? gear.summary.trim() : '';
 
             return (
               <div
                 key={slot.key}
                 className={`jy-dossier-equip-slot${hasGear ? ' is-filled' : ' is-empty'}`}
-                title={hasGear ? (gear.summary || gear.name) : `${slot.label}空悬未佩`}
+                title={hasGear ? (gearDesc || gear.name) : `${slot.label}空悬未佩`}
               >
-                <span className="jy-dossier-slot-label">{slot.label}</span>
                 {hasGear ? (
-                  <div className="jy-dossier-equip-body">
-                    {renderGearMeta(gear)}
-                    <div className="jy-dossier-actions">
-                      {renderPromoteBtn('equipment', gear)}
-                      <button
-                        type="button"
-                        className="jy-dossier-mini-btn"
-                        title={`卸下${slot.label}「${gear.name}」收入${isXianxia ? '储物袋' : '行囊'}`}
-                        aria-label={`卸下${slot.label}「${gear.name}」`}
-                        onClick={() => onUnequipSlot?.(slot.key)}
-                      >
-                        卸下
-                      </button>
+                  <>
+                    <div className="jy-dossier-row">
+                      <div className="jy-dossier-equip-info">
+                        <span className="jy-dossier-slot-label">{slot.label}</span>
+                        <span className="jy-dossier-name">{gear.name}</span>
+                      </div>
+                      <div className="jy-dossier-actions">
+                        {renderPromoteBtn('equipment', rawGear)}
+                        <button
+                          type="button"
+                          className="jy-dossier-mini-btn"
+                          title={`卸下${slot.label}「${gear.name}」收入${isXianxia ? '储物袋' : '行囊'}`}
+                          aria-label={`卸下${slot.label}「${gear.name}」`}
+                          onClick={() => onUnequipSlot?.(slot.key)}
+                        >
+                          卸下
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                    {renderGearMeta(gear)}
+                    {gearDesc && (
+                      <div className="jy-dossier-item-desc">{gearDesc}</div>
+                    )}
+                  </>
                 ) : (
-                  <span className="jy-dossier-empty-slot">空悬未佩</span>
+                  <>
+                    <span className="jy-dossier-slot-label">{slot.label}</span>
+                    <span className="jy-dossier-empty-slot">空悬未佩</span>
+                  </>
                 )}
               </div>
             );
@@ -439,7 +456,9 @@ export function DossierGearTab({
                   title={gearDesc || gear.name}
                 >
                   <div className="jy-dossier-row">
-                    {renderGearMeta(gear, slotLabel)}
+                    <div className="jy-dossier-equip-info">
+                      <span className="jy-dossier-name">{gear.name}</span>
+                    </div>
                     <div className="jy-dossier-actions">
                       {renderPromoteBtn('equipment', rawGear)}
                       <button
@@ -453,6 +472,7 @@ export function DossierGearTab({
                       </button>
                     </div>
                   </div>
+                  {renderGearMeta(gear, slotLabel)}
                   {gearDesc && (
                     <div className="jy-dossier-item-desc">{gearDesc}</div>
                   )}
@@ -498,12 +518,6 @@ export function DossierGearTab({
                     <div className="jy-dossier-equip-info">
                       <span className="jy-dossier-name">{item.name}</span>
                       <span className="jy-dossier-qty">×{qty}</span>
-                      <span className="jy-dossier-cat-tag" data-category={item.category || 'curio'}>
-                        {catMeta.label}
-                      </span>
-                      {effectTags.map((tag, i) => (
-                        <span key={`${tag}-${i}`} className="jy-dossier-tag">{tag}</span>
-                      ))}
                     </div>
                     <div className="jy-dossier-actions">
                       {renderPromoteBtn('items', rawItem)}
@@ -543,6 +557,14 @@ export function DossierGearTab({
                         </button>
                       )}
                     </div>
+                  </div>
+                  <div className="jy-dossier-tags-row">
+                    <span className="jy-dossier-cat-tag" data-category={item.category || 'curio'}>
+                      {catMeta.label}
+                    </span>
+                    {effectTags.map((tag, i) => (
+                      <span key={`${tag}-${i}`} className="jy-dossier-tag">{tag}</span>
+                    ))}
                   </div>
                   {itemDesc ? (
                     <div className="jy-dossier-item-desc">{itemDesc}</div>

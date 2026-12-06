@@ -943,10 +943,10 @@ describe('StatusPanel & NPC Inner OS', () => {
     );
 
     const initialBadges = container.querySelectorAll('.jy-realm-badge');
-    expect(initialBadges.length).toBe(2);
+    expect(initialBadges.length).toBe(1);
     expect(initialBadges[0].textContent).toBe('炼气初期');
     expect(initialBadges[0].className).toContain('is-lianqi');
-    expect(initialBadges[1].textContent).toBe('炼气初期');
+    expect(initialBadges[0].closest('.jy-sect-card')).not.toBeNull();
 
     // 筑基中期
     rerender(
@@ -959,6 +959,7 @@ describe('StatusPanel & NPC Inner OS', () => {
       />
     );
     const zhujiBadges = container.querySelectorAll('.jy-realm-badge');
+    expect(zhujiBadges.length).toBe(1);
     expect(zhujiBadges[0].textContent).toBe('筑基中期');
     expect(zhujiBadges[0].className).toContain('is-zhuji');
 
@@ -1138,5 +1139,104 @@ describe('StatusPanel & NPC Inner OS', () => {
     // 第二次点击才触发回调
     fireEvent.click(confirmBtn);
     expect(onDiscardItem).toHaveBeenCalledWith('dyn_item_oldbag');
+  });
+
+  it('renders lastAttrDeltas pills with semantic positive/negative polarity and omits zero deltas', () => {
+    const attrs = [
+      { key: 'neili', name: '法力修为', default: 10, min: 0, max: 300 },
+      { key: 'hp', name: '气血', default: 100, min: 0, max: 100 },
+      { key: 'injury', name: '丹毒', default: 0, min: 0, max: 100 },
+      { key: 'notoriety', name: '追杀风声', default: 0, min: 0, max: 100 },
+      { key: 'silver', name: '灵石', default: 10, min: 0, max: 9999 }
+    ];
+    const { container } = render(
+      <StatusPanel
+        globalAttributes={attrs}
+        playerAttributes={{ neili: 12, hp: 95, injury: 10, notoriety: 2, silver: 10 }}
+        lastAttrDeltas={{ neili: 2, hp: -5, injury: 10, notoriety: -3, silver: 0 }}
+      />
+    );
+
+    const pills = Array.from(container.querySelectorAll('.attr-delta-pill'));
+    expect(pills.length).toBe(4);
+
+    const findPillByAttrName = (name) => {
+      const row = Array.from(container.querySelectorAll('.attr-item'))
+        .find((el) => el.querySelector('.attr-name')?.textContent === name);
+      return row?.querySelector('.attr-delta-pill') || null;
+    };
+
+    const neiliPill = findPillByAttrName('法力修为');
+    expect(neiliPill?.textContent).toBe('+2');
+    expect(neiliPill?.classList.contains('is-positive')).toBe(true);
+
+    const hpPill = findPillByAttrName('气血');
+    expect(hpPill?.textContent).toBe('-5');
+    expect(hpPill?.classList.contains('is-negative')).toBe(true);
+
+    const injuryPill = findPillByAttrName('丹毒');
+    expect(injuryPill?.textContent).toBe('+10');
+    expect(injuryPill?.classList.contains('is-negative')).toBe(true);
+
+    const notorietyPill = findPillByAttrName('追杀风声');
+    expect(notorietyPill?.textContent).toBe('-3');
+    expect(notorietyPill?.classList.contains('is-positive')).toBe(true);
+
+    expect(findPillByAttrName('灵石')).toBeNull();
+  });
+
+  it('labels pure gearBonus with 器威/器重 and backfills equipped gear summary from compendium', () => {
+    const dossierWithPureBonusAndEquipped = {
+      martialArts: [],
+      neigong: { activeId: null, learned: [] },
+      equipment: {
+        weapon: { id: 'eq_qingzhu_feijian', name: '青竹飞剑', slot: 'weapon', tier: '1档·下品', gearBonus: 12 },
+        armor: null,
+        accessory: null
+      },
+      bag: {
+        gears: [
+          { id: 'dyn_eq_plain', name: '古拙铜印', slot: 'accessory', tier: '上品法器', gearBonus: 20 }
+        ],
+        items: []
+      },
+      sectProfile: { sectId: 'none', sectName: '散修', rank: 'none', contribution: 0, status: 'free' }
+    };
+
+    const { container, rerender } = render(
+      <StatusPanel
+        enableDossier={true}
+        storyKey="fanren_xiuxian"
+        playerDossier={dossierWithPureBonusAndEquipped}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: '储物袋' }));
+    expect(screen.getByText('器威 +20')).toBeDefined();
+    const equippedSlot = container.querySelector('.jy-dossier-equip-slot.is-filled');
+    expect(equippedSlot).not.toBeNull();
+    const equippedDesc = equippedSlot.querySelector('.jy-dossier-item-desc');
+    expect(equippedDesc).not.toBeNull();
+    expect(equippedDesc.textContent).toContain('青竹灵木配寒铁剑脊炼成');
+
+    rerender(
+      <StatusPanel
+        enableDossier={true}
+        storyKey="jiuyin_sandbox"
+        playerDossier={{
+          ...dossierWithPureBonusAndEquipped,
+          equipment: { weapon: null, armor: null, accessory: null },
+          bag: {
+            gears: [
+              { id: 'dyn_eq_wuxia', name: '精钢护腕', slot: 'armor', tier: '良品', gearBonus: 20 }
+            ],
+            items: []
+          },
+          sectProfile: { sectId: 'none', sectName: '江湖散人', rank: 'none', contribution: 0, status: 'free' }
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole('tab', { name: '行囊' }));
+    expect(screen.getByText('器重 +20')).toBeDefined();
   });
 });

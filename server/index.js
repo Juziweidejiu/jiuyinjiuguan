@@ -1819,6 +1819,15 @@ const buildDossierRuleBudgetBlock = (gameState, story = null) => {
   const derivedSummary = `攻+${d.totalAtk} 防+${d.totalDef} 气血上限+${d.maxHpBonus} 战骰${d.combatRollMod >= 0 ? '+' : ''}${d.combatRollMod} 潜行${d.stealthRollMod >= 0 ? '+' : ''}${d.stealthRollMod}`;
   const bagItems = Array.isArray(dossier?.bag?.items) ? dossier.bag.items : [];
   const bagGears = Array.isArray(dossier?.bag?.gears) ? dossier.bag.gears : [];
+  const eq = dossier?.equipment || {};
+  const equippedSlots = ['weapon', 'armor', 'accessory'];
+  const equippedText = equippedSlots.some((slot) => eq[slot]?.name)
+    ? equippedSlots.map((slot) => {
+      const gear = eq[slot];
+      if (!gear || !gear.name) return `${slot}:空`;
+      return `${slot}:${gear.name}${gear.tier ? `(${gear.tier})` : ''}`;
+    }).join('；')
+    : '无';
   const inventoryItemsText = bagItems.length > 0
     ? bagItems.map((i) => `${i.id}|${i.name}×${Math.max(1, Number(i.qty) || 1)}`).join('；')
     : '空';
@@ -1837,10 +1846,11 @@ const buildDossierRuleBudgetBlock = (gameState, story = null) => {
     }).join(' | ');
     return [
       `【宗门与修为态势】：境界=${realm.label}（${realmHint}） | 宗门=${sectLabel} | 法器加成：${derivedSummary}`,
-      `【当前储物袋实时台账（严禁超库存消耗）】：物品=[${inventoryItemsText}] | 备用法器=[${inventoryGearsText}]`,
+      `【当前储物袋实时台账（严禁超库存消耗）】：已佩身法器=[${equippedText}] | 物品=[${inventoryItemsText}] | 备用法器=[${inventoryGearsText}]`,
       `【修仙百艺熟练度】：${craftSummary}`,
       '【四档法器与凡人修仙铁律】：',
       consumeRuleLine,
+      '- 凡已佩身法器即视为已认主生效，严禁在 nextSuggestedChoices 或正文中反复安排「初次祭炼/认主」，仅可安排进阶温养、修补或实战御使；新增法器须尽量附带明确 stats（atk/def/rollMod/maxHpBonus）。',
       '- 百艺品阶门槛：初窥(0~14)仅能试手低阶杂物且易废；入门(15~44)可炼一阶低品丹/修补下品法器/画初阶符/布小聚灵阵；熟练(45~99)稳出黄龙丹/中阶符/下品~上品法器且丹毒略减；精通(100~179)可触筑基辅助丹/符宝临摹/古阵破禁；宗师(180+)方触结丹丹药与本命法宝温养。炼丹/炼器/画符/布阵实践后可通过 dossierChanges.craftDelta({alchemy,forging,talisman,formation}) 增加熟练度（下签损炉亦可得 +1~+3，中/上签 +2~+8）。',
       '- 法器分「下品法器/上品法器/符宝/法宝」四档：炼气（法力<80）至多上品法器，80~199至多符宝，>=200方许法宝；自创法器/丹药/符箓须附合理 stats/effects 并严守境界数值上限。凡通过 addItems 新增自创物品，必须填写 category（consumable=丹药/符箓, manual=玉简/残图/丹方, curio=灵材/灵草/储物袋/信符）与简洁 summary（10~25字直白说明具体效果或用途），丹药/符箓尽量附带 effects（如 attrDelta 或 nextRollBuff）。',
       '- 单宗门锁与大境界瓶颈：青霜谷/赤焰门/百药堂/玄阴宗受单宗门锁约束（未结丹出师或叛宗不可另投）；炼气→筑基→结丹大境界突破须受丹毒、煞气与寿元大限约束。',
@@ -1853,7 +1863,7 @@ const buildDossierRuleBudgetBlock = (gameState, story = null) => {
   }
   return [
     `【门派与器物态势】：师门=${sectLabel} | 装备加成：${derivedSummary}`,
-    `【当前行囊实时台账（严禁超库存消耗）】：物品=[${inventoryItemsText}] | 备用器具=[${inventoryGearsText}]`,
+    `【当前行囊实时台账（严禁超库存消耗）】：已佩身装备=[${equippedText}] | 物品=[${inventoryItemsText}] | 备用器具=[${inventoryGearsText}]`,
     '【四档器物与动态人物预算铁律】：',
     consumeRuleLine,
     '- 装备分「凡品/良品/百炼/奇珍」四档：内力<20至多良品，20~79至多百炼，>=80方许奇珍；自创新装备/物品须附合理 stats/effects 并符合 tier/category/useMode 约束。',

@@ -58,6 +58,23 @@ const FATE_TIER_LABELS = {
 const TTS_PREVIEW_SAMPLE = '夜风微凉，客栈门前灯影摇曳。“阁下夜访至此，不知所为何事？”';
 const TTS_PREVIEW_KEY = '__tts_preview__';
 
+const computeAttrDeltas = (prevAttrs, nextAttrs) => {
+  if (!prevAttrs || !nextAttrs || typeof prevAttrs !== 'object' || typeof nextAttrs !== 'object') {
+    return {};
+  }
+  const deltas = {};
+  const keys = new Set([...Object.keys(prevAttrs), ...Object.keys(nextAttrs)]);
+  for (const key of keys) {
+    const prevVal = Number(prevAttrs[key] ?? 0);
+    const nextVal = Number(nextAttrs[key] ?? 0);
+    const diff = Math.round(nextVal - prevVal);
+    if (Number.isFinite(diff) && diff !== 0) {
+      deltas[key] = diff;
+    }
+  }
+  return deltas;
+};
+
 const renderNarrativeContent = (text) => {
   if (typeof text !== 'string' || !text.includes('**')) return text;
   const parts = text.split(/(\*\*[^*\n]+\*\*)/g);
@@ -197,6 +214,7 @@ function App() {
   const [activeStoryTitle, setActiveStoryTitle] = useState('');
   const [globalAttributes, setGlobalAttributes] = useState([]);
   const [gameState, setGameState] = useState(null);
+  const [lastAttrDeltas, setLastAttrDeltas] = useState({});
   const [selectedStoryId, setSelectedStoryId] = useState(null);
 
   // Form & Action states
@@ -422,6 +440,7 @@ function App() {
 
       // Clear all editing/rollback states
       setPrevGameState(null);
+      setLastAttrDeltas({});
       setEditingMessageIndex(null);
       setEditingText('');
       setErrorMsg('');
@@ -503,6 +522,7 @@ function App() {
     setIsSubmitting(true);
     setErrorMsg('');
     setPrevGameState(null);
+    setLastAttrDeltas({});
     setEditingMessageIndex(null);
     setEditingText('');
     try {
@@ -775,6 +795,7 @@ function App() {
       }
 
       setGameState(updatedGameState);
+      setLastAttrDeltas(computeAttrDeltas(targetBaseState?.playerAttributes, updatedGameState?.playerAttributes));
       setActionInput('');
       setEditingMessageIndex(null);
       setEditingText('');
@@ -1029,6 +1050,7 @@ function App() {
         return;
       }
       setGameState(res.gameState);
+      setLastAttrDeltas(computeAttrDeltas(gameState?.playerAttributes, res.gameState?.playerAttributes));
       persistGameState(res.gameState.storyId || storyId, res.gameState);
       showStatusBanner('success', res.itemEvent || '已使用行囊物品');
     };
@@ -1069,6 +1091,7 @@ function App() {
         return;
       }
       setGameState(data.gameState);
+      setLastAttrDeltas(computeAttrDeltas(gameState?.playerAttributes, data.gameState?.playerAttributes));
       persistGameState(data.gameState.storyId || storyId, data.gameState);
       showStatusBanner('success', data.itemEvent || '已使用行囊物品');
     } catch {
@@ -1595,6 +1618,7 @@ function App() {
           <StatusPanel
             playerAttributes={gameState?.playerAttributes || {}}
             playerAttributeMax={gameState?.playerAttributeMax || {}}
+            lastAttrDeltas={lastAttrDeltas}
             globalAttributes={globalAttributes}
             npcs={gameState?.npcs || {}}
             currentTime={gameState?.currentTime}

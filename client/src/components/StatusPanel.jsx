@@ -21,6 +21,8 @@ const SECT_RANK_LABELS = {
   graduated: '客卿'
 };
 
+const NEGATIVE_ATTR_KEYS = new Set(['injury', 'karma', 'notoriety']);
+
 const formatSigned = (num) => {
   const n = Number(num) || 0;
   return n >= 0 ? `+${n}` : `${n}`;
@@ -74,7 +76,8 @@ export function StatusPanel({
   promotedCodexIds,
   story = null,
   gameState = null,
-  isXianxia: isXianxiaProp
+  isXianxia: isXianxiaProp,
+  lastAttrDeltas = {}
 }) {
   const [activeTab, setActiveTab] = useState('stats');
   const [craftsExpanded, setCraftsExpanded] = useState(true);
@@ -253,6 +256,11 @@ export function StatusPanel({
                   const capTooltip = hasDynamicCap
                     ? (attr.growthSource ? `↗ 随${attr.growthSource}提升上限` : '↗ 上限可突破')
                     : undefined;
+                  const rawDelta = lastAttrDeltas && typeof lastAttrDeltas === 'object' ? lastAttrDeltas[attr.key] : undefined;
+                  const delta = rawDelta !== undefined && rawDelta !== null && rawDelta !== '' ? Number(rawDelta) : 0;
+                  const hasDelta = Number.isFinite(delta) && delta !== 0;
+                  const isPositiveChange = NEGATIVE_ATTR_KEYS.has(attr.key) ? delta < 0 : delta > 0;
+                  const deltaText = delta > 0 ? `+${delta}` : `${delta}`;
 
                   return (
                     <div
@@ -262,23 +270,23 @@ export function StatusPanel({
                       title={capTooltip}
                     >
                       <div className="attr-label-row">
-                        <span className="attr-name-group">
-                          <span className="attr-name">{attr.name || attr.key}</span>
-                          {xianxiaRealm && attr.key === 'neili' && (
-                            <span
-                              className={`jy-realm-badge jy-realm-badge-inline is-${xianxiaRealm.stage}`}
-                              title={xianxiaRealmTooltip}
-                            >
-                              {xianxiaRealm.label}
-                            </span>
-                          )}
-                        </span>
-                        {hasDynamicCap ? (
+                        <span className="attr-name">{attr.name || attr.key}</span>
+                        {(hasDynamicCap || hasDelta) ? (
                           <span className="attr-value-group">
                             <span className="attr-value">{val} / {max}</span>
-                            <span className="attr-cap-badge">
-                              {max >= hardMax ? `极境已满 (${hardMax})` : `极境 ${hardMax}`}
-                            </span>
+                            {hasDelta && (
+                              <span
+                                className={`attr-delta-pill ${isPositiveChange ? 'is-positive' : 'is-negative'}`}
+                                title={`本回合变动 ${deltaText}`}
+                              >
+                                {deltaText}
+                              </span>
+                            )}
+                            {hasDynamicCap && (
+                              <span className="attr-cap-badge">
+                                {max >= hardMax ? `极境已满 (${hardMax})` : `极境 ${hardMax}`}
+                              </span>
+                            )}
                           </span>
                         ) : (
                           <span className="attr-value">{val} / {max}</span>
