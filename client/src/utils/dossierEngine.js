@@ -28,7 +28,7 @@ export function inferFallbackItemCategory(name) {
   return 'consumable';
 }
 const VALID_ITEM_USE_MODES = new Set(['instant', 'combat_buff', 'study', 'curio']);
-const VALID_BUFF_ACTIONS = new Set(['conflict', 'stealth', 'craft', 'explore', 'social', 'all']);
+const VALID_BUFF_ACTIONS = new Set(['conflict', 'stealth', 'craft', 'explore', 'social', 'breakthrough', 'all']);
 const VALID_SECT_STATUS = new Set(['free', 'active', 'graduated', 'traitor']);
 export const VALID_GEAR_TRAITS = ['易损', '利刃', '破甲', '轻灵', '断金', '淬毒', '隐匿', '固本'];
 const VALID_GEAR_TRAIT_SET = new Set(VALID_GEAR_TRAITS);
@@ -170,8 +170,8 @@ function findRemoveGearIndex(gears, target) {
   return -1;
 }
 
-export function discardDossierItem(dossier, itemId, qty = 'all') {
-  const next = sanitizePlayerDossier(dossier);
+export function discardDossierItem(dossier, itemId, qty = 'all', options = {}) {
+  const next = sanitizePlayerDossier(dossier, options);
   if (!itemId) return { ok: false, reason: '缺少物品标识', nextDossier: next };
   const idx = next.bag.items.findIndex((i) => i && (i.id === itemId || i.name === itemId));
   if (idx === -1) return { ok: false, reason: '储物袋中未找到该物品', nextDossier: next };
@@ -362,6 +362,49 @@ function sanitizeMoves(rawMoves) {
   return result;
 }
 
+function sanitizeNeigongPassiveStats(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out = {};
+  for (const k of ['atk', 'def', 'maxHpBonus', 'spiritBonus', 'lifespanBonus']) {
+    if (raw[k] !== undefined && raw[k] !== null && Number.isFinite(Number(raw[k]))) {
+      out[k] = Math.round(Number(raw[k]));
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+function sanitizeNeigongRollBonus(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const mod = Number(raw.mod);
+  if (!Number.isFinite(mod) || mod === 0) return null;
+  const scopes = Array.isArray(raw.scopes)
+    ? [...new Set(raw.scopes.filter((s) => typeof s === 'string' && s.trim()))]
+    : [];
+  return { mod: Math.round(mod), scopes };
+}
+
+function sanitizeNeigongMeditateSideEffect(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out = {};
+  for (const k of ['injuryDelta', 'karmaDelta', 'lingliBonus']) {
+    if (raw[k] !== undefined && raw[k] !== null && Number.isFinite(Number(raw[k]))) {
+      out[k] = Math.round(Number(raw[k]));
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+function sanitizeNeigongRequirements(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out = {};
+  for (const k of ['minNeili', 'minKarma', 'minComp']) {
+    if (raw[k] !== undefined && raw[k] !== null && Number.isFinite(Number(raw[k]))) {
+      out[k] = Math.round(Number(raw[k]));
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 function buildMartialEntry(raw, comp = null, options = {}) {
   const xianxia = isXianxiaContext(options);
   const weaponSet = xianxia ? XIANXIA_WEAPONS : VALID_WEAPONS;
@@ -369,7 +412,7 @@ function buildMartialEntry(raw, comp = null, options = {}) {
   const norm = normalizeName(name);
   if (!name || !norm) return null;
   const id = comp?.id || (typeof raw.id === 'string' && raw.id.trim()) || `ma_${norm}`;
-  return {
+  const entry = {
     id, name,
     sect: stripLayerSuffix(comp?.sect || raw.sect || '') || (xianxia ? '散修' : '江湖'),
     weapon: weaponSet.has(comp?.weapon || raw.weapon) ? (comp?.weapon || raw.weapon) : (xianxia ? '法器' : '拳脚'),
@@ -378,6 +421,14 @@ function buildMartialEntry(raw, comp = null, options = {}) {
     summary: stripLayerSuffix(raw.summary || comp?.summary || ''),
     moves: sanitizeMoves(raw.moves)
   };
+  if (xianxia) {
+    const el = stripLayerSuffix(String(comp?.element || raw.element || ''));
+    const role = stripLayerSuffix(String(comp?.role || raw.role || ''));
+    if (el) entry.element = el;
+    if (role) entry.role = role;
+    entry.proficiency = clamp(Math.round(Number(raw.proficiency ?? comp?.proficiency ?? 0) || 0), 0, 100);
+  }
+  return entry;
 }
 
 function buildNeigongEntry(raw, comp = null, options = {}) {
@@ -386,13 +437,42 @@ function buildNeigongEntry(raw, comp = null, options = {}) {
   const norm = normalizeName(name);
   if (!name || !norm) return null;
   const id = comp?.id || (typeof raw.id === 'string' && raw.id.trim()) || `ng_${norm}`;
-  return {
+  const entry = {
     id, name,
     sect: stripLayerSuffix(comp?.sect || raw.sect || '') || (xianxia ? '散修' : '江湖'),
     attr: VALID_ATTRS.has(comp?.attr || raw.attr) ? (comp?.attr || raw.attr) : 'taiji',
     layer: clampLayer(raw.layer ?? 1),
     summary: stripLayerSuffix(raw.summary || comp?.summary || '')
   };
+  const tierNumRaw = comp?.tierNum ?? raw.tierNum;
+  if (tierNumRaw !== undefined && tierNumRaw !== null && Number.isFinite(Number(tierNumRaw))) {
+    entry.tierNum = clamp(Math.round(Number(tierNumRaw)), 1, 9);
+  }
+  const tierStr = stripLayerSuffix(String(comp?.tier || raw.tier || ''));
+  if (tierStr) entry.tier = tierStr;
+  const elementStr = stripLayerSuffix(String(comp?.element || raw.element || ''));
+  if (elementStr) entry.element = elementStr;
+  const maxNeiliRaw = comp?.maxNeili ?? raw.maxNeili;
+  if (maxNeiliRaw !== undefined && maxNeiliRaw !== null && Number.isFinite(Number(maxNeiliRaw)) && Number(maxNeiliRaw) > 0) {
+    entry.maxNeili = Math.round(Number(maxNeiliRaw));
+  }
+  const rateRaw = comp?.cultivationRate ?? raw.cultivationRate;
+  if (rateRaw !== undefined && rateRaw !== null && Number.isFinite(Number(rateRaw)) && Number(rateRaw) > 0) {
+    entry.cultivationRate = Number(rateRaw);
+  }
+  const btRaw = comp?.breakthroughMod ?? raw.breakthroughMod;
+  if (btRaw !== undefined && btRaw !== null && Number.isFinite(Number(btRaw))) {
+    entry.breakthroughMod = Math.round(Number(btRaw));
+  }
+  const passiveStats = sanitizeNeigongPassiveStats(comp?.passiveStats ?? raw.passiveStats);
+  if (passiveStats) entry.passiveStats = passiveStats;
+  const rollBonus = sanitizeNeigongRollBonus(comp?.rollBonus ?? raw.rollBonus);
+  if (rollBonus) entry.rollBonus = rollBonus;
+  const meditateSideEffect = sanitizeNeigongMeditateSideEffect(comp?.meditateSideEffect ?? raw.meditateSideEffect);
+  if (meditateSideEffect) entry.meditateSideEffect = meditateSideEffect;
+  const requirements = sanitizeNeigongRequirements(comp?.requirements ?? raw.requirements);
+  if (requirements) entry.requirements = requirements;
+  return entry;
 }
 
 function sanitizeGearStats(rawStats, rawTop = null, options = {}) {
@@ -900,22 +980,48 @@ export function sanitizeDynamicEntry(kind, raw, playerNeili = 0, options = {}) {
   };
 }
 
-export function computeDerivedStats(dossier) {
-  const out = { totalAtk: 0, totalDef: 0, maxHpBonus: 0, combatRollMod: 0, stealthRollMod: 0, neiliBonus: 0, compBonus: 0, karmaBonus: 0, notorietyMod: 0 };
+export function computeDerivedStats(dossier, options = {}) {
+  const out = {
+    totalAtk: 0,
+    totalDef: 0,
+    maxHpBonus: 0,
+    combatRollMod: 0,
+    stealthRollMod: 0,
+    neiliBonus: 0,
+    compBonus: 0,
+    karmaBonus: 0,
+    notorietyMod: 0,
+    spiritBonus: 0,
+    lifespanBonus: 0
+  };
   const eq = dossier?.equipment;
-  if (!eq || typeof eq !== 'object') return out;
-  for (const slot of VALID_EQUIP_SLOTS) {
-    const s = eq[slot]?.stats;
-    if (!s || typeof s !== 'object') continue;
-    out.totalAtk += Number(s.atk) || 0;
-    out.totalDef += Number(s.def) || 0;
-    out.maxHpBonus += Number(s.maxHpBonus) || 0;
-    out.combatRollMod += Number(s.rollMod) || 0;
-    out.stealthRollMod += Number(s.stealthMod) || 0;
-    out.neiliBonus += Number(s.neiliBonus) || 0;
-    out.compBonus += Number(s.compBonus) || 0;
-    out.karmaBonus += Number(s.karmaBonus) || 0;
-    out.notorietyMod += Number(s.notorietyMod) || 0;
+  if (eq && typeof eq === 'object') {
+    for (const slot of VALID_EQUIP_SLOTS) {
+      const s = eq[slot]?.stats;
+      if (!s || typeof s !== 'object') continue;
+      out.totalAtk += Number(s.atk) || 0;
+      out.totalDef += Number(s.def) || 0;
+      out.maxHpBonus += Number(s.maxHpBonus) || 0;
+      out.combatRollMod += Number(s.rollMod) || 0;
+      out.stealthRollMod += Number(s.stealthMod) || 0;
+      out.neiliBonus += Number(s.neiliBonus) || 0;
+      out.compBonus += Number(s.compBonus) || 0;
+      out.karmaBonus += Number(s.karmaBonus) || 0;
+      out.notorietyMod += Number(s.notorietyMod) || 0;
+    }
+  }
+  if (isXianxiaContext(options)) {
+    const activeId = dossier?.neigong?.activeId;
+    const learned = Array.isArray(dossier?.neigong?.learned) ? dossier.neigong.learned : [];
+    const activeNg = activeId ? learned.find((n) => n && n.id === activeId) : null;
+    const ps = activeNg?.passiveStats;
+    if (ps && typeof ps === 'object') {
+      out.totalAtk += Number(ps.atk) || 0;
+      out.totalDef += Number(ps.def) || 0;
+      out.maxHpBonus += Number(ps.maxHpBonus) || 0;
+      out.spiritBonus += Number(ps.spiritBonus) || 0;
+      out.lifespanBonus += Number(ps.lifespanBonus) || 0;
+    }
   }
   out.combatRollMod = clamp(out.combatRollMod, -2, 2);
   out.stealthRollMod = clamp(out.stealthRollMod, -1, 2);
@@ -954,7 +1060,7 @@ function applyDossierItemUse(dossier, itemId, gameState = {}, compendiumLookup =
 
   const effects = item.effects && typeof item.effects === 'object' ? item.effects : {};
   let pendingRefinementDelta = null;
-  const effectiveHpMax = (Number(nextAttributeMax?.hp ?? 100) || 100) + computeDerivedStats(nextDossier).maxHpBonus;
+  const effectiveHpMax = (Number(nextAttributeMax?.hp ?? 100) || 100) + computeDerivedStats(nextDossier, effOptions).maxHpBonus;
   if (effects.attrDelta && typeof effects.attrDelta === 'object') {
     for (const [k, rawDelta] of Object.entries(effects.attrDelta)) {
       const delta = Math.round(Number(rawDelta) || 0);
@@ -1585,4 +1691,381 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
   const changed = JSON.stringify(prevDossier) !== JSON.stringify(nextDossier)
     || sync.nextGearAttr !== caps.currentGearVal || sync.nextGearMax !== caps.currentGearMax;
   return { nextDossier, nextGearAttr: sync.nextGearAttr, nextGearMax: sync.nextGearMax, guardNotes, sectPenalties, changed };
+}
+
+// ============================================================================
+// 修仙功法层数联动、元数据补齐、转修重修与术法五档火候
+// ============================================================================
+
+export function computeNeigongLayerByNeili(neili, maxNeili = 150) {
+  const n = Math.max(0, Number(neili) || 0);
+  const cap = Math.max(1, Number(maxNeili) || 150);
+  if (n >= cap) return 9;
+  return clamp(Math.floor((n / cap) * 8) + 1, 1, 9);
+}
+
+export function enrichNeigongSpec(ng, compendiumLookup = null) {
+  if (!ng || typeof ng !== 'object') return null;
+  const comp = lookupCompendium(compendiumLookup, 'neigong', ng.id, ng.name);
+  const tierNumRaw = ng.tierNum ?? comp?.tierNum;
+  const maxNeiliRaw = ng.maxNeili ?? comp?.maxNeili;
+  const rateRaw = ng.cultivationRate ?? comp?.cultivationRate;
+  const btRaw = ng.breakthroughMod ?? comp?.breakthroughMod;
+  const passiveStats = sanitizeNeigongPassiveStats(ng.passiveStats ?? comp?.passiveStats);
+  const rollBonus = sanitizeNeigongRollBonus(ng.rollBonus ?? comp?.rollBonus);
+  const meditateSideEffect = sanitizeNeigongMeditateSideEffect(ng.meditateSideEffect ?? comp?.meditateSideEffect);
+  const requirements = sanitizeNeigongRequirements(ng.requirements ?? comp?.requirements);
+  const tier = stripLayerSuffix(String(ng.tier || comp?.tier || ''));
+  const element = stripLayerSuffix(String(ng.element || comp?.element || ''));
+  return {
+    ...ng,
+    sect: stripLayerSuffix(ng.sect || comp?.sect || '') || '散修',
+    summary: stripLayerSuffix(ng.summary || comp?.summary || ''),
+    tierNum: Number.isFinite(Number(tierNumRaw)) ? clamp(Math.round(Number(tierNumRaw)), 1, 9) : 1,
+    ...(tier ? { tier } : {}),
+    ...(element ? { element } : {}),
+    maxNeili: Number.isFinite(Number(maxNeiliRaw)) && Number(maxNeiliRaw) > 0 ? Math.round(Number(maxNeiliRaw)) : 150,
+    cultivationRate: Number.isFinite(Number(rateRaw)) && Number(rateRaw) > 0 ? Number(rateRaw) : 1.0,
+    breakthroughMod: Number.isFinite(Number(btRaw)) ? Math.round(Number(btRaw)) : 0,
+    ...(passiveStats ? { passiveStats } : {}),
+    ...(rollBonus ? { rollBonus } : {}),
+    ...(meditateSideEffect ? { meditateSideEffect } : {}),
+    ...(requirements ? { requirements } : {})
+  };
+}
+
+export function syncXianxiaNeigongLayers(gameState, compendiumLookup = null) {
+  if (!gameState || typeof gameState !== 'object') return gameState;
+  if (!isXianxiaContext({ gameState })) return gameState;
+  const dossier = gameState.playerDossier;
+  if (!dossier?.neigong || !Array.isArray(dossier.neigong.learned) || dossier.neigong.learned.length === 0) {
+    return gameState;
+  }
+  const activeId = dossier.neigong.activeId || dossier.neigong.learned[0]?.id || null;
+  const attrs = gameState.playerAttributes || gameState.playerStats || {};
+  const neili = Number(attrs.neili ?? 0) || 0;
+  const nextLearned = dossier.neigong.learned.map((ng) => {
+    const enriched = enrichNeigongSpec(ng, compendiumLookup);
+    if (!enriched) return ng;
+    if (enriched.id === activeId) {
+      const targetLayer = computeNeigongLayerByNeili(neili, enriched.maxNeili);
+      enriched.layer = Math.min(9, Math.max(clampLayer(enriched.layer), targetLayer));
+    }
+    return enriched;
+  });
+  return {
+    ...gameState,
+    playerDossier: {
+      ...dossier,
+      neigong: {
+        ...dossier.neigong,
+        activeId,
+        learned: nextLearned
+      }
+    }
+  };
+}
+
+const ROLL_SCOPE_ZH = { conflict: '斗法', stealth: '隐匿', craft: '百艺', explore: '探秘', social: '交涉' };
+
+export function formatNeigongEffectTags(ng) {
+  if (!ng || typeof ng !== 'object') return [];
+  const tags = [];
+  if (Number.isFinite(Number(ng.maxNeili)) && Number(ng.maxNeili) > 0) {
+    const maxN = Math.round(Number(ng.maxNeili));
+    const realmInfo = getXianxiaRealmInfo(maxN);
+    tags.push(`上限·${realmInfo.label}${maxN}`);
+  }
+  if (Number.isFinite(Number(ng.cultivationRate)) && Number(ng.cultivationRate) > 0 && Number(ng.cultivationRate) !== 1) {
+    tags.push(`吐纳×${Number(ng.cultivationRate)}`);
+  }
+  if (Number.isFinite(Number(ng.breakthroughMod)) && Number(ng.breakthroughMod) > 0) {
+    tags.push(`破境+${Math.round(Number(ng.breakthroughMod))}`);
+  }
+  const ps = ng.passiveStats && typeof ng.passiveStats === 'object' ? ng.passiveStats : null;
+  if (ps) {
+    if (Number(ps.atk)) tags.push(`攻伐+${Math.round(Number(ps.atk))}`);
+    if (Number(ps.def)) tags.push(`防御+${Math.round(Number(ps.def))}`);
+    if (Number(ps.maxHpBonus)) tags.push(`气血+${Math.round(Number(ps.maxHpBonus))}`);
+    if (Number(ps.spiritBonus)) tags.push(`神识+${Math.round(Number(ps.spiritBonus))}`);
+    if (Number(ps.lifespanBonus)) tags.push(`寿元+${Math.round(Number(ps.lifespanBonus))}`);
+  }
+  const rb = ng.rollBonus && typeof ng.rollBonus === 'object' ? ng.rollBonus : null;
+  if (rb && Number(rb.mod) > 0) {
+    const scopeLabels = (Array.isArray(rb.scopes) ? rb.scopes : []).map((s) => ROLL_SCOPE_ZH[s] || s).filter(Boolean);
+    const prefix = scopeLabels.length > 0 ? scopeLabels.join('/') : '检定';
+    tags.push(`${prefix}+${Math.round(Number(rb.mod))}`);
+  }
+  const ms = ng.meditateSideEffect && typeof ng.meditateSideEffect === 'object' ? ng.meditateSideEffect : null;
+  if (ms) {
+    if (Number(ms.injuryDelta) < 0) tags.push(`打坐丹毒${Math.round(Number(ms.injuryDelta))}`);
+    else if (Number(ms.injuryDelta) > 0) tags.push(`打坐积毒+${Math.round(Number(ms.injuryDelta))}`);
+    if (Number(ms.karmaDelta) < 0) tags.push(`打坐清煞${Math.round(Number(ms.karmaDelta))}`);
+    else if (Number(ms.karmaDelta) > 0) tags.push(`打坐煞气+${Math.round(Number(ms.karmaDelta))}`);
+    if (Number(ms.lingliBonus) > 0) tags.push(`打坐回灵+${Math.round(Number(ms.lingliBonus))}`);
+  }
+  return tags;
+}
+
+const ELEMENT_SHARED_CHARS = ['木', '火', '金', '水', '土', '神', '体', '阴', '魔'];
+const ELEMENT_CONFLICT_PAIRS = [['金', '木'], ['木', '土'], ['土', '水'], ['水', '火'], ['火', '金']];
+
+function classifyNeigongRespec(oldElement, newElement) {
+  const oldEl = String(oldElement || '');
+  const newEl = String(newElement || '');
+  const oldIsDemonic = /[魔阴]/.test(oldEl);
+  const targetIsDemonic = /[魔阴]/.test(newEl);
+  if (oldIsDemonic !== targetIsDemonic) {
+    return {
+      type: 'conflict',
+      label: '改道重修',
+      keepRate: 0.60,
+      injuryDelta: 15,
+      karmaDelta: targetIsDemonic ? 5 : 0,
+      grantRootBuff: false
+    };
+  }
+  const hasShared = ELEMENT_SHARED_CHARS.some((ch) => oldEl.includes(ch) && newEl.includes(ch));
+  if (hasShared) {
+    return {
+      type: 'same',
+      label: '同源进阶',
+      keepRate: 0.85,
+      injuryDelta: 0,
+      karmaDelta: 0,
+      grantRootBuff: true
+    };
+  }
+  const isElementConflict = ELEMENT_CONFLICT_PAIRS.some(
+    ([a, b]) => (oldEl.includes(a) && newEl.includes(b)) || (oldEl.includes(b) && newEl.includes(a))
+  );
+  if (isElementConflict) {
+    return {
+      type: 'conflict',
+      label: '改道重修',
+      keepRate: 0.60,
+      injuryDelta: 15,
+      karmaDelta: targetIsDemonic ? 5 : 0,
+      grantRootBuff: false
+    };
+  }
+  return {
+    type: 'cross',
+    label: '跨脉转修',
+    keepRate: 0.75,
+    injuryDelta: 8,
+    karmaDelta: 0,
+    grantRootBuff: false
+  };
+}
+
+export function previewNeigongRespec(gameState, targetNeigongId, compendiumLookup = null) {
+  const learned = Array.isArray(gameState?.playerDossier?.neigong?.learned)
+    ? gameState.playerDossier.neigong.learned
+    : [];
+  const activeId = gameState?.playerDossier?.neigong?.activeId || null;
+  const targetNorm = normalizeName(targetNeigongId || '');
+  const rawTarget = learned.find((n) => n && (n.id === targetNeigongId || (targetNorm && normalizeName(n.name) === targetNorm)));
+  if (!rawTarget) {
+    return { ok: false, reason: '未习得目标功法，无法转修', current: null, target: null };
+  }
+  if (rawTarget.id === activeId) {
+    return { ok: false, reason: '该功法已是当前主修功法', current: enrichNeigongSpec(rawTarget, compendiumLookup), target: enrichNeigongSpec(rawTarget, compendiumLookup) };
+  }
+  const rawCurrent = activeId ? learned.find((n) => n && n.id === activeId) : null;
+  const current = rawCurrent ? enrichNeigongSpec(rawCurrent, compendiumLookup) : null;
+  const target = enrichNeigongSpec(rawTarget, compendiumLookup);
+
+  const attrs = gameState?.playerAttributes || gameState?.playerStats || {};
+  const curNeili = Math.max(0, Math.round(Number(attrs.neili ?? 0) || 0));
+  const curKarma = Math.round(Number(attrs.karma ?? 0) || 0);
+  const req = target?.requirements || {};
+  if (Number(req.minNeili) > 0 && curNeili < Number(req.minNeili)) {
+    return { ok: false, reason: `法力修为不足（需至少 ${req.minNeili}）`, current, target };
+  }
+  if (Number(req.minKarma) > 0 && curKarma < Number(req.minKarma)) {
+    return { ok: false, reason: `煞气不足（需至少 ${req.minKarma}）`, current, target };
+  }
+
+  const cls = classifyNeigongRespec(current?.element || '', target?.element || '');
+  const majorFloor = curNeili >= 1000 ? 1000 : curNeili >= 300 ? 300 : curNeili >= 100 ? 100 : 0;
+  const nextNeili = Math.max(majorFloor, Math.floor(curNeili * cls.keepRate));
+  const neiliLoss = Math.max(0, curNeili - nextNeili);
+  return {
+    ok: true,
+    reason: '',
+    current,
+    target,
+    ...cls,
+    curNeili,
+    majorFloor,
+    nextNeili,
+    neiliLoss
+  };
+}
+
+export function respecActiveNeigong(gameState, targetNeigongId, compendiumLookup = null) {
+  const preview = previewNeigongRespec(gameState, targetNeigongId, compendiumLookup);
+  if (!preview.ok) {
+    return { ok: false, reason: preview.reason, preview, nextGameState: gameState };
+  }
+
+  const nextState = cloneJson(gameState || {});
+  const attrMax = nextState.playerAttributeMax || {};
+  const applyStatUpdates = (targetObj) => {
+    targetObj.neili = preview.nextNeili;
+    if (preview.injuryDelta) {
+      const curInj = Number(targetObj.injury ?? 0) || 0;
+      const injMax = Number.isFinite(Number(attrMax.injury)) ? Number(attrMax.injury) : 100;
+      targetObj.injury = clamp(curInj + preview.injuryDelta, 0, injMax);
+    }
+    if (preview.karmaDelta) {
+      const curK = Number(targetObj.karma ?? 0) || 0;
+      const kMax = Number(attrMax.karma);
+      targetObj.karma = Number.isFinite(kMax) ? clamp(curK + preview.karmaDelta, 0, kMax) : Math.max(0, curK + preview.karmaDelta);
+    }
+  };
+
+  if (nextState.playerAttributes && typeof nextState.playerAttributes === 'object') {
+    applyStatUpdates(nextState.playerAttributes);
+  }
+  if (nextState.playerStats && typeof nextState.playerStats === 'object') {
+    applyStatUpdates(nextState.playerStats);
+  }
+  if (!nextState.playerAttributes && !nextState.playerStats) {
+    nextState.playerAttributes = {};
+    applyStatUpdates(nextState.playerAttributes);
+  }
+
+  nextState.peakNeili = Math.max(Number(nextState.peakNeili || 0), preview.curNeili);
+
+  if (!Array.isArray(nextState.activeBuffs)) nextState.activeBuffs = [];
+  if (preview.grantRootBuff) {
+    nextState.activeBuffs = nextState.activeBuffs.filter((b) => b && b.tag !== '重修根基厚实');
+    nextState.activeBuffs.push({
+      id: 'buff_respec_root',
+      tag: '重修根基厚实',
+      rollMod: 1,
+      actionClass: 'breakthrough',
+      source: preview.target.name
+    });
+  }
+
+  if (nextState.playerDossier?.neigong) {
+    nextState.playerDossier.neigong.activeId = preview.target.id;
+  }
+
+  const syncedState = syncXianxiaNeigongLayers(nextState, compendiumLookup);
+  const events = Array.isArray(syncedState.pendingItemEvents) ? syncedState.pendingItemEvents.slice() : [];
+  const oldName = preview.current?.name || '旧功';
+  const extraParts = [];
+  if (preview.injuryDelta > 0) extraParts.push(`丹毒/道伤+${preview.injuryDelta}`);
+  if (preview.karmaDelta > 0) extraParts.push(`煞气+${preview.karmaDelta}`);
+  if (preview.grantRootBuff) extraParts.push('获得「重修根基厚实」(破境+1)');
+  events.push(
+    `散功转修【${preview.label}】：由《${oldName}》改修《${preview.target.name}》，法力 ${preview.curNeili}→${preview.nextNeili}${extraParts.length > 0 ? `（${extraParts.join('，')}）` : ''}`
+  );
+  syncedState.pendingItemEvents = events.slice(-5);
+
+  return { ok: true, reason: '', preview, nextGameState: syncedState };
+}
+
+export const XIANXIA_SPELL_PROFICIENCY_TIERS = [
+  { min: 100, label: '化境', rollMod: 1, nextMin: null },
+  { min: 75, label: '圆满', rollMod: 1, nextMin: 100 },
+  { min: 45, label: '大成', rollMod: 1, nextMin: 75 },
+  { min: 20, label: '小成', rollMod: 0, nextMin: 45 },
+  { min: 0, label: '初成', rollMod: 0, nextMin: 20 }
+];
+
+export function getSpellProficiencyInfo(proficiency) {
+  const val = clamp(Math.round(Number(proficiency) || 0), 0, 100);
+  const tier = XIANXIA_SPELL_PROFICIENCY_TIERS.find((t) => val >= t.min)
+    || XIANXIA_SPELL_PROFICIENCY_TIERS[XIANXIA_SPELL_PROFICIENCY_TIERS.length - 1];
+  return {
+    value: val,
+    label: tier.label,
+    rollMod: tier.rollMod,
+    nextMin: tier.nextMin,
+    max: 100
+  };
+}
+
+const SPELL_PRACTICE_RE = /演练|参悟|练习|打磨|揣摩|熟悉|修习/;
+const SPELL_COMBAT_RE = /斗法|交手|击杀|反杀|斩向|轰向|攻向|偷袭|迎敌|杀敌|生死|妖兽|魔修|强敌|恶斗|激战|对敌|格挡|抵挡|反击/;
+
+function matchesSpellAction(art, actionText) {
+  if (!art || typeof art !== 'object') return false;
+  if (art.name && actionText.includes(art.name)) return true;
+  if (art.moves && typeof art.moves === 'object') {
+    for (const slot of MOVE_SLOTS) {
+      const list = Array.isArray(art.moves[slot]) ? art.moves[slot] : [];
+      if (list.some((m) => m?.name && actionText.includes(m.name))) return true;
+    }
+  }
+  return false;
+}
+
+export function advanceSpellProficiency(gameState, actionText, { mode = 'auto', rollOutcome = 'mid' } = {}) {
+  const arts = gameState?.playerDossier?.martialArts;
+  if (!Array.isArray(arts) || arts.length === 0 || typeof actionText !== 'string' || !actionText.trim()) {
+    return { updated: [], notes: [] };
+  }
+  const resolvedMode = (mode === 'practice' || mode === 'combat')
+    ? mode
+    : (SPELL_PRACTICE_RE.test(actionText) && !SPELL_COMBAT_RE.test(actionText) ? 'practice' : 'combat');
+
+  const isHigh = rollOutcome === 'high' || rollOutcome === 'great_success';
+  const isLow = rollOutcome === 'low' || rollOutcome === 'failure';
+  const gain = resolvedMode === 'practice'
+    ? (isHigh ? 9 : (isLow ? 4 : 7))
+    : (isHigh ? 12 : (isLow ? 5 : 10));
+  const cap = resolvedMode === 'practice' ? 45 : 100;
+
+  const updated = [];
+  const notes = [];
+  for (const art of arts) {
+    if (!matchesSpellAction(art, actionText)) continue;
+    const prev = clamp(Math.round(Number(art.proficiency) || 0), 0, 100);
+    if (resolvedMode === 'practice' && prev >= 45) {
+      const info = getSpellProficiencyInfo(prev);
+      updated.push({
+        id: art.id,
+        name: art.name,
+        mode: resolvedMode,
+        prev,
+        next: prev,
+        delta: 0,
+        tierLabel: info.label,
+        upgraded: false,
+        cappedByPractice: true
+      });
+      notes.push(`《${art.name}》已至大成火候（${prev}/100），日常演练难再寸进，须经实战斗法方能突破圆满`);
+      continue;
+    }
+    const next = Math.min(cap, prev + gain);
+    const delta = next - prev;
+    const cappedByPractice = resolvedMode === 'practice' && next === 45 && (prev + gain) >= 45;
+    art.proficiency = next;
+    const prevInfo = getSpellProficiencyInfo(prev);
+    const nextInfo = getSpellProficiencyInfo(next);
+    const upgraded = nextInfo.label !== prevInfo.label;
+    updated.push({
+      id: art.id,
+      name: art.name,
+      mode: resolvedMode,
+      prev,
+      next,
+      delta,
+      tierLabel: nextInfo.label,
+      upgraded,
+      cappedByPractice
+    });
+    if (upgraded) {
+      notes.push(`《${art.name}》火候精进至【${nextInfo.label}】（${next}/100）`);
+    } else if (delta > 0) {
+      notes.push(`《${art.name}》熟练度+${delta}（${nextInfo.label} ${next}/100）`);
+    }
+  }
+  return { updated, notes };
 }

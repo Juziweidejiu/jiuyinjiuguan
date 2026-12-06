@@ -33,20 +33,20 @@ test('server and client fanrenCompendium.js must be byte-for-byte SHA256 identic
   assert.strictEqual(serverHash, clientHash, '双端 fanrenCompendium.js SHA256 必须一致');
 });
 
-test('fanrenCompendium contains exact 88 entries with unique IDs and names', () => {
-  assert.strictEqual(FANREN_ARTS.length, 18);
+test('fanrenCompendium contains exact 100 entries (19 main neigong + 11 spells) with unique IDs, names, and valid stats', () => {
+  assert.strictEqual(FANREN_ARTS.length, 30);
   assert.strictEqual(FANREN_EQUIPMENT.length, 24);
   assert.strictEqual(FANREN_TALISMANS.length, 16);
   assert.strictEqual(FANREN_PILLS.length, 16);
   assert.strictEqual(FANREN_ARRAYS_AND_MATERIALS.length, 14);
 
   assert.deepStrictEqual(FANREN_COMPENDIUM_COUNTS, {
-    arts: 18,
+    arts: 30,
     equipment: 24,
     talismans: 16,
     pills: 16,
     arraysAndMaterials: 14,
-    total: 88,
+    total: 100,
   });
 
   const allEntries = [
@@ -56,12 +56,30 @@ test('fanrenCompendium contains exact 88 entries with unique IDs and names', () 
     ...FANREN_PILLS,
     ...FANREN_ARRAYS_AND_MATERIALS,
   ];
-  assert.strictEqual(allEntries.length, 88);
+  assert.strictEqual(allEntries.length, 100);
 
   const idSet = new Set(allEntries.map((e) => e.id));
   const nameSet = new Set(allEntries.map((e) => e.name));
-  assert.strictEqual(idSet.size, 88, '88 项图鉴 ID 不可重复');
-  assert.strictEqual(nameSet.size, 88, '88 项图鉴名称不可重复');
+  assert.strictEqual(idSet.size, 100, '100 项图鉴 ID 不可重复');
+  assert.strictEqual(nameSet.size, 100, '100 项图鉴名称不可重复');
+
+  // 红队边界校验：19 门主修功法 + 11 门术法，无黑名单词，主修功法均具备 maxNeili 与 cultivationRate
+  const MAIN_ROLES = new Set(['主修吐纳', '主修神识']);
+  const mainNeigong = FANREN_ARTS.filter((a) => MAIN_ROLES.has(a.role));
+  const spells = FANREN_ARTS.filter((a) => !MAIN_ROLES.has(a.role));
+  assert.strictEqual(mainNeigong.length, 19, '主修功法应恰好为 19 门');
+  assert.strictEqual(spells.length, 11, '术法神通应恰好为 11 门');
+
+  const XIANXIA_BLACKLIST_RE = /叮|宿主|系统面板|签到|抽卡|氪金|属性点|经验值|法力值|血瓶|哥布林|史莱姆|瞳孔骤缩|倒吸一口凉气|桀桀|走火入魔/;
+  for (const ng of mainNeigong) {
+    assert.ok(Number.isFinite(ng.maxNeili) && ng.maxNeili > 0, `${ng.name} 缺少合法 maxNeili`);
+    assert.ok(Number.isFinite(ng.cultivationRate) && ng.cultivationRate >= 1.0, `${ng.name} 缺少合法 cultivationRate`);
+    assert.ok(typeof ng.element === 'string' && ng.element.trim().length > 0, `${ng.name} 缺少 element`);
+    assert.strictEqual(XIANXIA_BLACKLIST_RE.test(`${ng.name} ${ng.summary || ''} ${ng.sect || ''}`), false, `${ng.name} 命中黑名单词`);
+  }
+  for (const sp of spells) {
+    assert.strictEqual(XIANXIA_BLACKLIST_RE.test(`${sp.name} ${sp.summary || ''} ${sp.sect || ''}`), false, `${sp.name} 命中黑名单词`);
+  }
 
   // 验证 24 件装备均具备量化攻防/修正与 traits
   for (const eq of FANREN_EQUIPMENT) {

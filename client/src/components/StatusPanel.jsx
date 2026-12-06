@@ -68,6 +68,8 @@ export function StatusPanel({
   enableDossier = false,
   playerDossier = null,
   onSwitchNeigong,
+  onPreviewRespecNeigong,
+  onRespecNeigong,
   onEquipGear,
   onUnequipSlot,
   onQuickInsert,
@@ -120,7 +122,11 @@ export function StatusPanel({
   const isSectTraitor = sectProfile.status === 'traitor';
   const isSectActive = sectProfile.status === 'active';
   const sectContribution = Number.isFinite(Number(sectProfile.contribution)) ? Number(sectProfile.contribution) : 0;
-  const derivedStats = computeDerivedStats(safeDossier);
+  const derivedStats = computeDerivedStats(safeDossier, {
+    isXianxia,
+    storyId: story?.id || gameState?.storyId,
+    genre: story?.genre || gameState?.genre
+  });
   const neiliAttrDef = globalAttributes.find((a) => a && a.key === 'neili');
   const currentNeili = playerAttributes.neili !== undefined
     ? playerAttributes.neili
@@ -367,7 +373,11 @@ export function StatusPanel({
               martialArts={safeDossier.martialArts}
               neigong={safeDossier.neigong}
               blueprints={safeDossier.blueprints}
+              pendingRefinement={gameState?.pendingRefinement || null}
+              playerNeili={Number(currentNeili) || 0}
               onSwitchNeigong={onSwitchNeigong}
+              onPreviewRespecNeigong={onPreviewRespecNeigong}
+              onRespecNeigong={onRespecNeigong}
               onQuickInsert={onQuickInsert}
               isXianxia={isXianxia}
             />

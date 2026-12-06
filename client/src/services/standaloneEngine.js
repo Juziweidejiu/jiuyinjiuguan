@@ -24,12 +24,21 @@ import {
   XIANXIA_BLUEPRINT_KIND_LABELS,
   getCraftTierInfo,
   getXianxiaRealmInfo,
+  getXianxiaMajorBreakthroughCap,
+  formatLayerLabel,
   sanitizeNarrativeText,
   computeDerivedStats,
   useDossierItem as resolveDossierItemUse,
+  discardDossierItem,
   autoUseMentionedCombatItems,
   autoConsumeMentionedPills,
   refinePendingMeditationPower,
+  syncXianxiaNeigongLayers,
+  formatNeigongEffectTags,
+  previewNeigongRespec,
+  respecActiveNeigong,
+  getSpellProficiencyInfo,
+  advanceSpellProficiency,
   normalizeName,
   hasBlacklistedTerm
 } from '../utils/dossierEngine';
@@ -38,6 +47,7 @@ import {
   buildCompendiumContextBlock
 } from '../utils/jiuyinCompendium';
 import {
+  createFanrenCompendiumLookup,
   buildFanrenCompendiumPrompt,
   FANREN_ARTS,
   FANREN_EQUIPMENT,
@@ -457,7 +467,7 @@ export const useOfflineDossierItem = (gameState, itemId) => {
     ? [...prevEvents, res.itemEvent].slice(-3)
     : [...prevEvents].slice(-3);
 
-  const nextGameState = {
+  const rawNextGameState = {
     ...gameState,
     playerDossier: res.nextDossier,
     playerAttributes: res.nextAttributes,
@@ -466,6 +476,9 @@ export const useOfflineDossierItem = (gameState, itemId) => {
     pendingRefinement: nextPendingRefinement,
     pendingItemEvents: nextPendingItemEvents
   };
+  const nextGameState = (rawNextGameState.genre === 'xianxia' || rawNextGameState.storyId === 'fanren_xiuxian')
+    ? syncXianxiaNeigongLayers(rawNextGameState, createFanrenCompendiumLookup())
+    : rawNextGameState;
 
   return {
     ok: true,
@@ -475,6 +488,211 @@ export const useOfflineDossierItem = (gameState, itemId) => {
     unlockedBlueprint: res.unlockedBlueprint || null,
     guardNotes: res.guardNotes || []
   };
+};
+
+export const discardStandaloneDossierItem = (story, gameState, itemId, qty = 'all') => {
+  if (!gameState || typeof gameState !== 'object' || !gameState.playerDossier) {
+    return { ok: false, reason: '当前剧本未开启行囊档案', gameState };
+  }
+  const options = {
+    storyId: story?.id || gameState?.storyId,
+    genre: story?.genre || gameState?.genre
+  };
+  const res = discardDossierItem(gameState.playerDossier, itemId, qty, options);
+  if (!res.ok) {
+    return { ok: false, reason: res.reason || '弃置物品失败', gameState };
+  }
+  return {
+    ok: true,
+    gameState: {
+      ...gameState,
+      playerDossier: res.nextDossier
+    }
+  };
+};
+
+export const previewStandaloneNeigongRespec = (story, gameState, neigongId) => {
+  const lookup = createFanrenCompendiumLookup();
+  return previewNeigongRespec(gameState, neigongId, lookup);
+};
+
+export const respecStandaloneNeigong = (story, gameState, neigongId) => {
+  const lookup = createFanrenCompendiumLookup();
+  const result = respecActiveNeigong(gameState, neigongId, lookup);
+  if (!result.ok) {
+    return { ok: false, reason: result.reason, preview: result.preview, gameState };
+  }
+  return {
+    ok: true,
+    reason: '',
+    result,
+    preview: result.preview,
+    gameState: result.nextGameState
+  };
+};
+
+const isXianxiaContextState = (story, gameState = null) => Boolean(
+  story?.genre === 'xianxia'
+  || story?.id === 'fanren_xiuxian'
+  || gameState?.storyId === 'fanren_xiuxian'
+  || gameState?.genre === 'xianxia'
+);
+
+const XIANXIA_MEDITATION_RE = /打坐|吐纳|闭关|炼化|运转|吸收药力|修炼|调息|引气/;
+const XIANXIA_BREAKTHROUGH_RE = /筑基|结丹|凝丹|破境|冲关|突破瓶颈|大境界/;
+
+const getActiveXianxiaNeigong = (gameState) => {
+  const learned = Array.isArray(gameState?.playerDossier?.neigong?.learned)
+    ? gameState.playerDossier.neigong.learned
+    : [];
+  if (learned.length === 0) return null;
+  const activeId = gameState?.playerDossier?.neigong?.activeId;
+  return learned.find((n) => n && n.id === activeId) || learned[0] || null;
+};
+
+const getXianxiaEffectiveCultivationRate = (gameState, activeNg) => {
+  const baseRate = Number(activeNg?.cultivationRate) > 0 ? Number(activeNg.cultivationRate) : 1.0;
+  const curNeili = Number(gameState?.playerAttributes?.neili ?? 0) || 0;
+  const peakNeili = Number(gameState?.peakNeili || 0) || 0;
+  return curNeili < peakNeili ? Number((baseRate + 0.25).toFixed(2)) : baseRate;
+};
+
+const settleXianxiaMeditationPreTurn = (gameState, playerInput, story) => {
+  const events = [];
+  if (!isXianxiaContextState(story, gameState) || typeof playerInput !== 'string' || !XIANXIA_MEDITATION_RE.test(playerInput)) {
+    return { isMeditating: false, activeNg: null, effectiveRate: 1, hardNeiliCap: Infinity, ngMaxNeili: Infinity, cappedAtNeigong: false, events };
+  }
+  const activeNg = getActiveXianxiaNeigong(gameState);
+  const attrs = gameState.playerAttributes || (gameState.playerAttributes = {});
+  const curNeili = Math.max(0, Math.round(Number(attrs.neili ?? 0) || 0));
+  const majorCap = getXianxiaMajorBreakthroughCap(curNeili);
+  const ngMaxNeili = Number(activeNg?.maxNeili) > 0 ? Math.round(Number(activeNg.maxNeili)) : Infinity;
+  const attrMaxNeili = Number(gameState?.playerAttributeMax?.neili);
+  const hardNeiliCap = Math.min(majorCap, ngMaxNeili, Number.isFinite(attrMaxNeili) ? attrMaxNeili : Infinity);
+  const effectiveRate = getXianxiaEffectiveCultivationRate(gameState, activeNg);
+  const pendingNeili = Math.max(0, Math.round(Number(gameState?.pendingRefinement?.neili || 0)));
+  let cappedAtNeigong = curNeili >= ngMaxNeili;
+
+  if (pendingNeili > 0) {
+    if (cappedAtNeigong) {
+      events.push(`已至《${activeNg?.name || '当前功法'}》极境，打坐不再增修为，需转修高阶功法`);
+    } else {
+      const scaledGain = Math.max(1, Math.round(pendingNeili * effectiveRate));
+      const nextNeili = Math.max(curNeili, Math.min(hardNeiliCap, curNeili + scaledGain));
+      const gained = Math.max(0, nextNeili - curNeili);
+      attrs.neili = nextNeili;
+      gameState.pendingRefinement = null;
+      if (nextNeili >= ngMaxNeili) {
+        cappedAtNeigong = true;
+        events.push(`本次打坐炼化丹药药力（修为+${gained}），已至《${activeNg?.name || '当前功法'}》极境，打坐不再增修为，需转修高阶功法`);
+      } else if (curNeili + scaledGain > majorCap) {
+        events.push(`本次打坐炼化丹药药力（修为+${gained}），已抵当前大境界圆满瓶颈（${majorCap}），须闭关冲关方能破境（系统已精确结算，切勿在 attributeChanges 中重复加算丹药修为）`);
+      } else {
+        const rateHint = effectiveRate !== 1 ? `（功法与明悟倍率×${effectiveRate}）` : '';
+        events.push(`本次打坐已将体内丹药药力尽数炼化（修为+${gained}）${rateHint}（系统已精确结算，切勿在 attributeChanges 中重复加算丹药修为）`);
+      }
+    }
+  } else if (cappedAtNeigong && activeNg?.name) {
+    events.push(`已至《${activeNg.name}》极境，打坐不再增修为，需转修高阶功法`);
+  }
+
+  const side = activeNg?.meditateSideEffect && typeof activeNg.meditateSideEffect === 'object'
+    ? activeNg.meditateSideEffect
+    : null;
+  if (side) {
+    const sideNotes = [];
+    const attrMax = gameState.playerAttributeMax || {};
+    const getAttrMax = (key, fallback) => {
+      if (Number.isFinite(Number(attrMax[key]))) return Number(attrMax[key]);
+      const def = Array.isArray(story?.globalAttributes) ? story.globalAttributes.find((a) => a?.key === key) : null;
+      return Number.isFinite(Number(def?.max)) ? Number(def.max) : fallback;
+    };
+    const injDelta = Math.round(Number(side.injuryDelta) || 0);
+    if (injDelta !== 0 && attrs.injury !== undefined) {
+      const prev = Number(attrs.injury) || 0;
+      const maxInj = getAttrMax('injury', 100);
+      const next = Math.max(0, Math.min(maxInj, prev + injDelta));
+      if (next !== prev) {
+        attrs.injury = next;
+        sideNotes.push(`丹毒/道伤${next - prev > 0 ? `+${next - prev}` : next - prev}`);
+      }
+    }
+    const karmaDelta = Math.round(Number(side.karmaDelta) || 0);
+    if (karmaDelta !== 0 && attrs.karma !== undefined) {
+      const prev = Number(attrs.karma) || 0;
+      const maxK = getAttrMax('karma', Infinity);
+      const next = Math.max(0, Math.min(maxK, prev + karmaDelta));
+      if (next !== prev) {
+        attrs.karma = next;
+        sideNotes.push(`煞气${next - prev > 0 ? `+${next - prev}` : next - prev}`);
+      }
+    }
+    const lingliBonus = Math.round(Number(side.lingliBonus) || 0);
+    if (lingliBonus > 0 && attrs.lingli !== undefined) {
+      const prev = Number(attrs.lingli) || 0;
+      const maxL = getAttrMax('lingli', 100);
+      const next = Math.max(0, Math.min(maxL, prev + lingliBonus));
+      if (next !== prev) {
+        attrs.lingli = next;
+        sideNotes.push(`灵力+${next - prev}`);
+      }
+    }
+    if (sideNotes.length > 0) {
+      events.push(`运转《${activeNg.name}》吐纳余韵：${sideNotes.join('，')}`);
+    }
+  }
+
+  return { isMeditating: true, activeNg, effectiveRate, hardNeiliCap, ngMaxNeili, cappedAtNeigong, events };
+};
+
+const buildXianxiaEffectiveRollBuffs = (gameState, playerInput, story) => {
+  const baseBuffs = Array.isArray(gameState?.activeBuffs) ? gameState.activeBuffs : [];
+  if (!isXianxiaContextState(story, gameState)) return baseBuffs;
+  const text = String(playerInput || '');
+  const isBreakthrough = XIANXIA_BREAKTHROUGH_RE.test(text);
+  const mappedBuffs = baseBuffs.map((b) => (
+    b && b.actionClass === 'breakthrough' && isBreakthrough
+      ? { ...b, actionClass: 'all' }
+      : b
+  ));
+  const virtualBuffs = [];
+  const activeNg = getActiveXianxiaNeigong(gameState);
+  if (activeNg) {
+    const rb = activeNg.rollBonus && typeof activeNg.rollBonus === 'object' ? activeNg.rollBonus : null;
+    if (rb && Number(rb.mod) > 0 && Array.isArray(rb.scopes) && rb.scopes.length > 0) {
+      virtualBuffs.push({
+        label: `功法·${activeNg.name}`,
+        actionClasses: rb.scopes,
+        rollMod: Math.round(Number(rb.mod))
+      });
+    }
+    if (isBreakthrough && Number(activeNg.breakthroughMod) > 0) {
+      virtualBuffs.push({
+        label: `破境·${activeNg.name}`,
+        actionClass: 'all',
+        rollMod: Math.round(Number(activeNg.breakthroughMod))
+      });
+    }
+  }
+  const arts = Array.isArray(gameState?.playerDossier?.martialArts) ? gameState.playerDossier.martialArts : [];
+  const matchedArt = arts.find((art) => {
+    if (!art || typeof art !== 'object') return false;
+    const profInfo = getSpellProficiencyInfo(art.proficiency);
+    if (profInfo.rollMod <= 0) return false;
+    if (art.name && text.includes(art.name)) return true;
+    const moves = art.moves && typeof art.moves === 'object' ? art.moves : {};
+    return ['real', 'feint', 'parry', 'rage'].some((slot) => (
+      Array.isArray(moves[slot]) && moves[slot].some((m) => m?.name && text.includes(m.name))
+    ));
+  });
+  if (matchedArt) {
+    virtualBuffs.push({
+      label: `术法火候·${matchedArt.name}`,
+      actionClass: 'all',
+      rollMod: 1
+    });
+  }
+  return [...mappedBuffs, ...virtualBuffs];
 };
 
 export const initGameState = (story) => {
@@ -582,12 +800,15 @@ export const initGameState = (story) => {
   if (isDossierEnabledStory(story, null)) {
     gameState.playerDossier = sanitizePlayerDossier(null, { storyId: story.id, genre: story.genre });
   }
+  const finalGameState = isXianxiaContextState(story, gameState)
+    ? syncXianxiaNeigongLayers(gameState, createFanrenCompendiumLookup())
+    : gameState;
 
   return {
     storyId: story.id,
     title: story.title,
     globalAttributes: story.globalAttributes || [],
-    gameState,
+    gameState: finalGameState,
     choices
   };
 };
@@ -862,7 +1083,9 @@ export const fetchLLMDirector = async ({
 
   const dossierEnabled = isDossierEnabledStory(story, gameState);
   const isXianxia = story?.genre === 'xianxia' || story?.id === 'fanren_xiuxian' || gameState?.storyId === 'fanren_xiuxian' || gameState?.genre === 'xianxia';
-  const derivedStats = dossierEnabled ? computeDerivedStats(gameState.playerDossier) : null;
+  const derivedStats = dossierEnabled
+    ? computeDerivedStats(gameState.playerDossier, { storyId: story?.id || gameState?.storyId, genre: story?.genre || gameState?.genre })
+    : null;
   const sectProfile = dossierEnabled ? gameState.playerDossier?.sectProfile : null;
   const pendingItemEvents = Array.isArray(gameState.pendingItemEvents)
     ? gameState.pendingItemEvents.filter(Boolean).slice(-3)
@@ -929,8 +1152,31 @@ export const fetchLLMDirector = async ({
   const pendingRefinementLine = (dossierEnabled && isXianxia && pendingRefinementNeili > 0)
     ? `\n【体内待炼化药力】：修为 +${pendingRefinementNeili}（待主角打坐吐纳炼化，严禁未经打坐直接在 attributeChanges 中加算）`
     : '';
+  const activeNgContextLine = (dossierEnabled && isXianxia)
+    ? (() => {
+      const activeNg = getActiveXianxiaNeigong(gameState);
+      if (!activeNg) return '';
+      const curNeiliVal = Number(gameState?.playerAttributes?.neili ?? 0) || 0;
+      const ngTags = formatNeigongEffectTags(activeNg);
+      const capNote = Number(activeNg.maxNeili) > 0 && curNeiliVal >= Number(activeNg.maxNeili)
+        ? '【已至本卷极境，需转修】'
+        : '';
+      return `\n【主修功法】：《${activeNg.name}》（${formatLayerLabel(activeNg.layer)}${ngTags.length > 0 ? ` · ${ngTags.join(' / ')}` : ''}）${capNote}`;
+    })()
+    : '';
+  const spellsContextLine = (dossierEnabled && isXianxia)
+    ? (() => {
+      const artsList = Array.isArray(gameState?.playerDossier?.martialArts) ? gameState.playerDossier.martialArts : [];
+      if (artsList.length === 0) return '';
+      return `\n【已学术法神通】：[${artsList.map((a) => {
+        const pInfo = getSpellProficiencyInfo(a?.proficiency);
+        const realmSuffix = pInfo.value >= 100 ? '·已臻化境·可施意境变招' : '';
+        return `${a.name}(${pInfo.label}·${pInfo.value}/100${realmSuffix})`;
+      }).join('；')}]`;
+    })()
+    : '';
   const dossierDerivedContext = dossierEnabled
-    ? `${realmSummaryLine}\n主角${isXianxia ? '宗门' : '门派'}身份：${sectProfile?.sectName || (isXianxia ? '无宗散修' : '江湖散人')}（阶位:${sectProfile?.rank || 'none'} | 贡献:${sectProfile?.contribution ?? 0} | 状态:${sectProfile?.status || 'free'}）\n${isXianxia ? '法器' : '装备'}衍生战力：攻击+${derivedStats.totalAtk} | 防御+${derivedStats.totalDef} | 气血上限+${derivedStats.maxHpBonus} | 交手骰修正${derivedStats.combatRollMod >= 0 ? `+${derivedStats.combatRollMod}` : derivedStats.combatRollMod} | 潜踪骰修正${derivedStats.stealthRollMod >= 0 ? `+${derivedStats.stealthRollMod}` : derivedStats.stealthRollMod}${inventoryLine}${craftSummaryLine}${blueprintsLine}${pendingRefinementLine}`
+    ? `${realmSummaryLine}${activeNgContextLine}${spellsContextLine}\n主角${isXianxia ? '宗门' : '门派'}身份：${sectProfile?.sectName || (isXianxia ? '无宗散修' : '江湖散人')}（阶位:${sectProfile?.rank || 'none'} | 贡献:${sectProfile?.contribution ?? 0} | 状态:${sectProfile?.status || 'free'}）\n${isXianxia ? '功法与法器' : '装备'}衍生战力：攻击+${derivedStats.totalAtk} | 防御+${derivedStats.totalDef} | 气血上限+${derivedStats.maxHpBonus} | 交手骰修正${derivedStats.combatRollMod >= 0 ? `+${derivedStats.combatRollMod}` : derivedStats.combatRollMod} | 潜踪骰修正${derivedStats.stealthRollMod >= 0 ? `+${derivedStats.stealthRollMod}` : derivedStats.stealthRollMod}${inventoryLine}${craftSummaryLine}${blueprintsLine}${pendingRefinementLine}`
     : realmSummaryLine;
   const compendiumBlock = dossierEnabled
     ? (isXianxia
@@ -1173,10 +1419,15 @@ export const executeAction = async ({
   config,
   stance = 'normal'
 }) => {
-  const currentGameState = reconcileGameStateWithStory({
+  let currentGameState = reconcileGameStateWithStory({
     ...gameState,
     history: Array.isArray(gameState?.history) ? [...gameState.history] : []
   }, story);
+  const isXianxiaAction = isXianxiaContextState(story, currentGameState);
+  const fanrenLookup = isXianxiaAction ? createFanrenCompendiumLookup() : null;
+  if (isXianxiaAction) {
+    currentGameState = syncXianxiaNeigongLayers(currentGameState, fanrenLookup);
+  }
 
   const inputStr = playerInput || '';
   const apiKey = (config?.apiKey || '').trim();
@@ -1218,26 +1469,41 @@ export const executeAction = async ({
       currentGameState.pendingRefinement = autoPillResult.nextPendingRefinement;
       currentGameState.pendingItemEvents = autoPillResult.nextPendingItemEvents;
     }
-    const refineResult = refinePendingMeditationPower(
-      currentGameState,
-      inputStr,
-      actionDossierOptions
-    );
-    if (refineResult.refined) {
-      currentGameState.playerAttributes = refineResult.nextAttributes;
-      currentGameState.pendingRefinement = refineResult.nextPendingRefinement;
-      const prevEvents = Array.isArray(currentGameState.pendingItemEvents) ? currentGameState.pendingItemEvents : [];
-      currentGameState.pendingItemEvents = [...prevEvents, refineResult.eventText].slice(-5);
+    let xianxiaMeditationCtx = null;
+    if (isXianxiaAction) {
+      xianxiaMeditationCtx = settleXianxiaMeditationPreTurn(currentGameState, inputStr, story);
+      if (xianxiaMeditationCtx.events.length > 0) {
+        const prevEvents = Array.isArray(currentGameState.pendingItemEvents) ? currentGameState.pendingItemEvents : [];
+        currentGameState.pendingItemEvents = [...prevEvents, ...xianxiaMeditationCtx.events].slice(-5);
+      }
+      currentGameState = syncXianxiaNeigongLayers(currentGameState, fanrenLookup);
+    } else {
+      const refineResult = refinePendingMeditationPower(
+        currentGameState,
+        inputStr,
+        actionDossierOptions
+      );
+      if (refineResult.refined) {
+        currentGameState.playerAttributes = refineResult.nextAttributes;
+        currentGameState.pendingRefinement = refineResult.nextPendingRefinement;
+        const prevEvents = Array.isArray(currentGameState.pendingItemEvents) ? currentGameState.pendingItemEvents : [];
+        currentGameState.pendingItemEvents = [...prevEvents, refineResult.eventText].slice(-5);
+      }
     }
+    currentGameState.__xianxiaMeditationCtx = xianxiaMeditationCtx;
   }
-  const derivedStats = dossierEnabled ? computeDerivedStats(currentGameState.playerDossier) : undefined;
+  const actionRollOptions = { storyId: story?.id || currentGameState.storyId, genre: story?.genre || currentGameState?.genre };
+  const derivedStats = dossierEnabled ? computeDerivedStats(currentGameState.playerDossier, actionRollOptions) : undefined;
+  const effectiveRollBuffs = buildXianxiaEffectiveRollBuffs(currentGameState, inputStr, story);
+  const xianxiaMeditationCtx = currentGameState.__xianxiaMeditationCtx || null;
+  delete currentGameState.__xianxiaMeditationCtx;
   const fateResult = resolveFateRoll({
     playerInput: inputStr,
     gameState: currentGameState,
     story,
     stance,
     derivedStats,
-    activeBuffs: currentGameState.activeBuffs
+    activeBuffs: effectiveRollBuffs
   });
   if (Array.isArray(fateResult.consumedBuffIds) && fateResult.consumedBuffIds.length > 0) {
     const consumedSet = new Set(fateResult.consumedBuffIds);
@@ -1361,7 +1627,34 @@ export const executeAction = async ({
 
     const hpBefore = currentGameState.playerAttributes?.hp;
     const injuryBefore = currentGameState.playerAttributes?.injury;
+    const nextTurnPendingNotes = [];
     applyAttributeMaxChanges(currentGameState, story, guardedDirector.attributeMaxChanges);
+    if (
+      isXianxiaAction
+      && xianxiaMeditationCtx?.isMeditating
+      && !XIANXIA_BREAKTHROUGH_RE.test(inputStr)
+      && guardedDirector.attributeChanges?.player
+      && Number(guardedDirector.attributeChanges.player.neili) > 0
+    ) {
+      const curNeiliNow = Number(currentGameState.playerAttributes?.neili ?? 0) || 0;
+      const ngMax = Number(xianxiaMeditationCtx.ngMaxNeili);
+      if (Number.isFinite(ngMax) && curNeiliNow >= ngMax) {
+        guardedDirector.attributeChanges.player.neili = 0;
+        if (xianxiaMeditationCtx.activeNg?.name) {
+          nextTurnPendingNotes.push(`已至《${xianxiaMeditationCtx.activeNg.name}》极境，打坐不再增修为，需转修高阶功法`);
+        }
+      } else {
+        const rawGain = Number(guardedDirector.attributeChanges.player.neili);
+        const scaledGain = Math.max(1, Math.round(rawGain * (xianxiaMeditationCtx.effectiveRate || 1)));
+        const majorCapNow = getXianxiaMajorBreakthroughCap(curNeiliNow);
+        const hardCapNow = Math.min(majorCapNow, Number.isFinite(ngMax) ? ngMax : Infinity);
+        const clampedGain = Math.max(0, Math.min(scaledGain, hardCapNow - curNeiliNow));
+        guardedDirector.attributeChanges.player.neili = clampedGain;
+        if (Number.isFinite(ngMax) && curNeiliNow + clampedGain >= ngMax && xianxiaMeditationCtx.activeNg?.name) {
+          nextTurnPendingNotes.push(`已至《${xianxiaMeditationCtx.activeNg.name}》极境，打坐不再增修为，需转修高阶功法`);
+        }
+      }
+    }
     applyAttributeChanges(currentGameState, story, guardedDirector.attributeChanges);
     applyGuaranteedAndReckless({ hpBefore, injuryBefore, nearDeathTriggered });
 
@@ -1452,12 +1745,30 @@ export const executeAction = async ({
       ? `${cleanStoryText}\n\n（【危殆一线生机】你气血已逼近极限，虽勉力保住一命，然稍有风吹草动便可能命悬一线。）`
       : cleanStoryText;
 
+    if (isXianxiaAction) {
+      currentGameState = syncXianxiaNeigongLayers(currentGameState, fanrenLookup);
+      const spellRollOutcome = fateResult.tier === 'great_success'
+        ? 'high'
+        : (fateResult.tier === 'failure' ? 'low' : 'mid');
+      const spellRes = advanceSpellProficiency(currentGameState, inputStr, {
+        mode: 'auto',
+        rollOutcome: spellRollOutcome
+      });
+      if (Array.isArray(spellRes.updated) && spellRes.updated.length > 0) {
+        spellRes.updated.forEach((u, idx) => {
+          if ((u.upgraded || u.cappedByPractice) && spellRes.notes[idx]) {
+            nextTurnPendingNotes.push(spellRes.notes[idx]);
+          }
+        });
+      }
+    }
+
     currentGameState.turnCount = nextTurnCount;
     currentGameState.chaosLevel = oracleResult.nextChaosLevel;
     currentGameState.chaosCooldown = oracleResult.nextCooldown;
     currentGameState.pendingHooks = oracleResult.nextPendingHooks;
     currentGameState.worldClocks = finalClockResult.worldClocks;
-    currentGameState.pendingItemEvents = [];
+    currentGameState.pendingItemEvents = nextTurnPendingNotes.slice(-5);
 
     recordPlayerActionAndTriggers();
     currentGameState.history.push({
@@ -1514,12 +1825,30 @@ export const executeAction = async ({
     injuryBefore: currentGameState.playerAttributes?.injury,
     nearDeathTriggered: false
   });
+  const fallbackPendingNotes = [];
+  if (isXianxiaAction) {
+    currentGameState = syncXianxiaNeigongLayers(currentGameState, fanrenLookup);
+    const spellRollOutcome = fateResult.tier === 'great_success'
+      ? 'high'
+      : (fateResult.tier === 'failure' ? 'low' : 'mid');
+    const spellRes = advanceSpellProficiency(currentGameState, inputStr, {
+      mode: 'auto',
+      rollOutcome: spellRollOutcome
+    });
+    if (Array.isArray(spellRes.updated) && spellRes.updated.length > 0) {
+      spellRes.updated.forEach((u, idx) => {
+        if ((u.upgraded || u.cappedByPractice) && spellRes.notes[idx]) {
+          fallbackPendingNotes.push(spellRes.notes[idx]);
+        }
+      });
+    }
+  }
   currentGameState.turnCount = nextTurnCount;
   currentGameState.chaosLevel = oracleResult.nextChaosLevel;
   currentGameState.chaosCooldown = oracleResult.nextCooldown;
   currentGameState.pendingHooks = oracleResult.nextPendingHooks;
   currentGameState.worldClocks = preClockResult.worldClocks;
-  currentGameState.pendingItemEvents = [];
+  currentGameState.pendingItemEvents = fallbackPendingNotes.slice(-5);
 
   const reasonSuffix = fallbackReason ? ` [调试详情: ${fallbackReason}]` : '';
   const FALLBACK_TEXT = `（你的这一步行动没有得到清晰的后续反馈${reasonSuffix}，但世界依然在前行。周围的人似乎都警惕起来。）`;

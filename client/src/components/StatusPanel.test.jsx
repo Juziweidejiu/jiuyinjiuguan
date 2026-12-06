@@ -1016,11 +1016,13 @@ describe('StatusPanel & NPC Inner OS', () => {
     expect(promoteBtn.getAttribute('title')).toContain('永久记入本剧本图鉴');
   });
 
-  it('adapts martial tab to xianxia terminology (主修功法/术法神通/攻破护绝) and renders summaries', () => {
+  it('adapts martial tab to xianxia terminology (去武侠化: 五行徽章/效果胶囊/平铺施法与演练按钮) and omits wuxia 4-slot placeholders', () => {
+    const onQuickInsert = vi.fn();
     const { container } = render(
       <StatusPanel
         enableDossier={true}
         storyKey="fanren_xiuxian"
+        onQuickInsert={onQuickInsert}
         playerDossier={{
           martialArts: [
             {
@@ -1028,8 +1030,11 @@ describe('StatusPanel & NPC Inner OS', () => {
               name: '灵木控火术',
               sect: '散修',
               weapon: '法器',
+              element: '木火',
+              role: '攻伐术法',
               attr: 'taiji',
               layer: 1,
+              proficiency: 22,
               summary: '木火双灵根入门小术，兼顾炼丹控火与低阶斗法牵制。',
               moves: {
                 real: [{ id: 'mv_linghuo_zhi', name: '灵火指', summary: '指尖凝出赤青小火苗' }],
@@ -1046,6 +1051,10 @@ describe('StatusPanel & NPC Inner OS', () => {
                 id: 'art_qingmu_changchun',
                 name: '青木长春诀',
                 sect: '青霜谷',
+                element: '木',
+                maxNeili: 150,
+                cultivationRate: 1.15,
+                passiveStats: { maxHpBonus: 10, lifespanBonus: 10 },
                 attr: 'taiji',
                 layer: 1,
                 summary: '打坐保底进境加一成五，寿元大限增十年。'
@@ -1064,13 +1073,38 @@ describe('StatusPanel & NPC Inner OS', () => {
     expect(screen.getByText('术法神通')).toBeDefined();
     expect(screen.getByText('青霜谷功法')).toBeDefined();
     expect(screen.getByText('打坐保底进境加一成五，寿元大限增十年。')).toBeDefined();
+    // 五行徽章与数值效果胶囊
+    expect(screen.getByText('木')).toBeDefined();
+    expect(screen.getByText('木火')).toBeDefined();
+    expect(screen.getByText('吐纳×1.15')).toBeDefined();
+    expect(screen.getByText('寿元+10')).toBeDefined();
+    // 术法火候与平铺施法/演练按钮
     expect(screen.getByText('灵木控火术')).toBeDefined();
     expect(screen.getByText('2式')).toBeDefined();
     expect(screen.getByText('灵火指')).toBeDefined();
     expect(screen.getByText('缠绕术')).toBeDefined();
-    expect(container.textContent).toContain('[护] 尚未领悟');
+    expect(screen.getByText('小成 22/100')).toBeDefined();
+    // 去武侠化：无 4 式空槽、无刚柔太极徽章、无内功/外功旧称
+    expect(container.querySelector('.jy-dossier-slot-placeholder')).toBeNull();
+    expect(container.querySelector('.jy-dossier-attr')).toBeNull();
+    expect(container.textContent).not.toContain('尚未领悟');
     expect(container.textContent).not.toContain('内功心法');
     expect(container.textContent).not.toContain('外功武学');
+    expect(container.textContent).not.toContain('拳脚');
+    // 单功法隐藏「主修」印章
+    expect(container.querySelector('.jy-dossier-active-seal')).toBeNull();
+
+    // 平铺施法与演练回调
+    fireEvent.click(screen.getByRole('button', { name: '施展灵木控火术「灵火指」' }));
+    expect(onQuickInsert).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'move',
+      move: expect.objectContaining({ name: '灵火指' })
+    }));
+    fireEvent.click(screen.getByRole('button', { name: '演练术法「灵木控火术」' }));
+    expect(onQuickInsert).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'practice',
+      art: expect.objectContaining({ id: 'spell_lingmu_konghuo' })
+    }));
   });
 
   it('reconcileGameStateWithStory backfills missing xianxia starter neigong and spell on legacy saves', () => {
@@ -1394,5 +1428,104 @@ describe('StatusPanel & NPC Inner OS', () => {
     );
     fireEvent.click(screen.getByRole('tab', { name: '武学' }));
     expect(screen.queryByText('已悟丹方与阵诀')).toBeNull();
+  });
+
+  it('red-team: multi-neigong respec inline confirm bar, pendingRefinement switch to 入定炼化, and wuxia zero-regression', async () => {
+    const onPreviewRespecNeigong = vi.fn().mockResolvedValue({
+      ok: true,
+      label: '同源进阶',
+      keepRate: 0.85,
+      curNeili: 120,
+      nextNeili: 102,
+      neiliLoss: 18,
+      majorFloor: 100,
+      injuryDelta: 0,
+      karmaDelta: 0,
+      grantRootBuff: true
+    });
+    const onRespecNeigong = vi.fn().mockResolvedValue({ ok: true });
+    const onQuickInsert = vi.fn();
+
+    const multiNeigongDossier = {
+      martialArts: [],
+      neigong: {
+        activeId: 'art_qingmu_changchun',
+        learned: [
+          { id: 'art_qingmu_changchun', name: '青木长春诀', sect: '青霜谷', element: '木', maxNeili: 150, cultivationRate: 1.15, layer: 6 },
+          { id: 'art_kurong_shengsheng', name: '枯荣生生经', sect: '百药堂', element: '木', maxNeili: 999, cultivationRate: 1.5, layer: 1 }
+        ]
+      },
+      equipment: { weapon: null, armor: null, accessory: null },
+      bag: { gears: [], items: [] },
+      sectProfile: { sectId: 'qingshuanggu', sectName: '青霜谷', rank: 'inner', contribution: 40, status: 'active' }
+    };
+
+    const { rerender } = render(
+      <StatusPanel
+        enableDossier={true}
+        storyKey="fanren_xiuxian"
+        playerAttributes={{ neili: 120 }}
+        gameState={{ storyId: 'fanren_xiuxian', pendingRefinement: { neili: 24, sources: ['黄龙丹'] } }}
+        playerDossier={multiNeigongDossier}
+        onPreviewRespecNeigong={onPreviewRespecNeigong}
+        onRespecNeigong={onRespecNeigong}
+        onQuickInsert={onQuickInsert}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: '功法' }));
+    // 多功法显示「主修」印章与「转修」按钮
+    expect(screen.getByText('主修')).toBeDefined();
+    // 有待炼化药力时按钮切换「入定炼化」
+    const refineBtn = screen.getByRole('button', { name: '以「青木长春诀」入定炼化' });
+    expect(refineBtn.textContent).toBe('入定炼化');
+    fireEvent.click(refineBtn);
+    expect(onQuickInsert).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'refine',
+      pendingNeili: 24
+    }));
+
+    // 点击「转修」弹出内联确认条并可确认执行
+    fireEvent.click(screen.getByRole('button', { name: '转修「枯荣生生经」为主修功法' }));
+    expect(onPreviewRespecNeigong).toHaveBeenCalledWith('art_kurong_shengsheng');
+    const confirmBtn = await screen.findByRole('button', { name: '确认转修' });
+    expect(screen.getByText(/同源进阶/)).toBeDefined();
+    expect(screen.getByText(/大境界保底：不低于 100/)).toBeDefined();
+    fireEvent.click(confirmBtn);
+    expect(onRespecNeigong).toHaveBeenCalledWith('art_kurong_shengsheng');
+
+    // 武侠模式 100% 零回归：保留「运转」「调息」与刚柔太极徽章
+    rerender(
+      <StatusPanel
+        enableDossier={true}
+        storyKey="jiuyin_sandbox"
+        pendingRefinement={{ neili: 24 }}
+        playerDossier={{
+          martialArts: [
+            {
+              id: 'ma_wudang',
+              name: '武当长拳',
+              weapon: '拳脚',
+              attr: 'taiji',
+              layer: 2,
+              moves: { real: [{ id: 'm1', name: '揽雀尾' }], feint: [], parry: [], rage: [] }
+            }
+          ],
+          neigong: {
+            activeId: 'ng_zuowang',
+            learned: [
+              { id: 'ng_zuowang', name: '坐忘功', sect: '武当', attr: 'taiji', layer: 2 },
+              { id: 'ng_hanbing', name: '寒冰真气', sect: '嵩山', attr: 'yin', layer: 1 }
+            ]
+          },
+          equipment: { weapon: null, armor: null, accessory: null },
+          bag: { gears: [], items: [] }
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole('tab', { name: '武学' }));
+    expect(screen.getByRole('button', { name: '运转「寒冰真气」为主修内功' })).toBeDefined();
+    expect(screen.getByRole('button', { name: '以「坐忘功」调息' })).toBeDefined();
+    expect(screen.getByText('[架] 尚未领悟 · 观战或请教可补齐')).toBeDefined();
   });
 });

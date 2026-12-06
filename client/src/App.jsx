@@ -16,6 +16,8 @@ import {
   executeAction as executeStandaloneAction,
   fetchWorldStateTracker as fetchStandaloneWorldStateTracker,
   useOfflineDossierItem as applyOfflineDossierItem,
+  previewStandaloneNeigongRespec,
+  respecStandaloneNeigong,
   promoteOfflineCodexEntry,
   getOfflineCodexOverlay
 } from './services/standaloneEngine';
@@ -999,12 +1001,118 @@ function App() {
 
   const handleDiscardItem = useCallback((itemId) => {
     if (isSubmitting || !gameState || !itemId) return;
-    const res = discardDossierItem(gameState.playerDossier, itemId, 'all');
+    const res = discardDossierItem(gameState.playerDossier, itemId, 'all', {
+      storyId: activeStoryDetail?.id || gameState?.storyId,
+      genre: activeStoryDetail?.genre || gameState?.genre
+    });
     if (!res.ok) return;
     const nextState = { ...gameState, playerDossier: res.nextDossier };
     setGameState(nextState);
     persistGameState(nextState.storyId, nextState);
-  }, [isSubmitting, gameState, persistGameState]);
+  }, [isSubmitting, gameState, activeStoryDetail, persistGameState]);
+
+  const handlePreviewRespecNeigong = useCallback(async (neigongId) => {
+    if (!gameState || !neigongId) {
+      return { ok: false, reason: '当前状态不可转修' };
+    }
+    const storyId = gameState.storyId || selectedStoryId || '';
+    const runOfflinePreview = () => previewStandaloneNeigongRespec(activeStoryDetail, gameState, neigongId);
+    if (standaloneMode) {
+      return runOfflinePreview();
+    }
+    try {
+      const postPreview = () => fetch('/api/dossier/respec-neigong', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ storyId, neigongId, preview: true })
+      });
+      let res = await postPreview();
+      if (res.status === 404 && storyId) {
+        await fetch('/api/game/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            storyId,
+            savePayload: {
+              storyId,
+              storyTitle: activeStoryTitle || storyId,
+              gameState,
+              savedAt: new Date().toISOString()
+            }
+          })
+        });
+        res = await postPreview();
+      }
+      const data = await res.json();
+      if (data?.preview) return data.preview;
+      return { ok: false, reason: data?.error || '无法获取转修预览' };
+    } catch {
+      setStandaloneMode(true);
+      return runOfflinePreview();
+    }
+  }, [gameState, selectedStoryId, activeStoryDetail, standaloneMode, activeStoryTitle]);
+
+  const handleRespecNeigong = useCallback(async (neigongId) => {
+    if (isSubmitting || !gameState || !neigongId) {
+      return { ok: false, reason: '当前无法执行转修' };
+    }
+    const storyId = gameState.storyId || selectedStoryId || '';
+    const applyRespecSuccess = (nextGameState, preview) => {
+      setGameState(nextGameState);
+      setLastAttrDeltas(computeAttrDeltas(gameState?.playerAttributes, nextGameState?.playerAttributes));
+      persistGameState(nextGameState.storyId || storyId, nextGameState);
+      const targetName = preview?.target?.name || '新功法';
+      const label = preview?.label || '散功转修';
+      showStatusBanner('success', `【${label}】已改修《${targetName}》，法力 ${preview?.curNeili ?? ''}→${preview?.nextNeili ?? ''}`);
+    };
+    const runOfflineRespec = () => {
+      const res = respecStandaloneNeigong(activeStoryDetail, gameState, neigongId);
+      if (!res.ok) {
+        showStatusBanner('error', res.reason || '转修失败');
+        return { ok: false, reason: res.reason || '转修失败' };
+      }
+      applyRespecSuccess(res.gameState, res.preview);
+      return { ok: true, gameState: res.gameState, preview: res.preview };
+    };
+    if (standaloneMode) {
+      return runOfflineRespec();
+    }
+    try {
+      const postRespec = () => fetch('/api/dossier/respec-neigong', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ storyId, neigongId, preview: false })
+      });
+      let res = await postRespec();
+      if (res.status === 404 && storyId) {
+        await fetch('/api/game/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            storyId,
+            savePayload: {
+              storyId,
+              storyTitle: activeStoryTitle || storyId,
+              gameState,
+              savedAt: new Date().toISOString()
+            }
+          })
+        });
+        res = await postRespec();
+      }
+      const data = await res.json();
+      if (!res.ok || !data?.ok || !data?.gameState) {
+        const reason = data?.error || '转修失败';
+        showStatusBanner('error', reason);
+        return { ok: false, reason };
+      }
+      applyRespecSuccess(data.gameState, data.preview);
+      return { ok: true, gameState: data.gameState, preview: data.preview };
+    } catch {
+      setStandaloneMode(true);
+      return runOfflineRespec();
+    }
+  }, [isSubmitting, gameState, selectedStoryId, activeStoryDetail, standaloneMode, activeStoryTitle, persistGameState, showStatusBanner]);
 
   const activeStoryKey = gameState?.storyId || '';
   useEffect(() => {
@@ -1162,7 +1270,17 @@ function App() {
       const neigongName = typeof payload.neigong?.name === 'string' ? payload.neigong.name.trim() : '';
       if (!neigongName) return;
       targetName = neigongName;
-      phrase = `运转「${neigongName}」调息`;
+      phrase = `运转「${neigongName}」打坐吐纳`;
+    } else if (payload.kind === 'refine') {
+      const neigongName = typeof payload.neigong?.name === 'string' ? payload.neigong.name.trim() : '';
+      if (!neigongName) return;
+      targetName = neigongName;
+      phrase = `运转「${neigongName}」入定打坐，炼化体内药力`;
+    } else if (payload.kind === 'practice') {
+      const artName = typeof payload.art?.name === 'string' ? payload.art.name.trim() : '';
+      if (!artName) return;
+      targetName = artName;
+      phrase = `静心演练「${artName}」，揣摩法诀火候`;
     } else if (payload.kind === 'item') {
       const itemName = typeof payload.item?.name === 'string' ? payload.item.name.trim() : '';
       if (!itemName) return;
@@ -1651,7 +1769,11 @@ function App() {
             drawingStatus={drawingStatus}
             enableDossier={dossierEnabled}
             playerDossier={gameState?.playerDossier}
+            story={activeStoryDetail}
+            gameState={gameState}
             onSwitchNeigong={handleSwitchNeigong}
+            onPreviewRespecNeigong={handlePreviewRespecNeigong}
+            onRespecNeigong={handleRespecNeigong}
             onEquipGear={handleEquipGear}
             onUnequipSlot={handleUnequipSlot}
             onQuickInsert={handleQuickInsert}

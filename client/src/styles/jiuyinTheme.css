@@ -3091,3 +3091,189 @@ html[data-theme="xuantan"] .jy-choice-custom .jy-choice-key {
     max-width: 780px;
   }
 }
+
+/* Wave 2：修仙功法与术法神通去武侠化样式（古典羊皮纸 / 玄坛兼容） */
+.jy-dossier-element {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 0.04rem 0.36rem;
+  border-radius: 2px;
+  border: 1px solid var(--jy-jade);
+  background: var(--jy-jade-soft);
+  color: var(--jy-jade);
+  font-family: var(--font-serif-cn);
+  font-size: 0.69rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.jy-neigong-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.24rem;
+  margin-top: 0.32rem;
+}
+
+.jy-neigong-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.06rem 0.36rem;
+  border-radius: 2px;
+  border: 1px solid var(--jy-border-inner);
+  background: var(--jy-bg-slot);
+  color: var(--jy-text-secondary);
+  font-family: var(--font-serif-cn);
+  font-size: 0.7rem;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.jy-neigong-cap-alert {
+  margin-top: 0.34rem;
+  padding: 0.24rem 0.46rem;
+  border-radius: 2px;
+  border: 1px solid var(--jy-gold);
+  border-left: 3px solid var(--jy-gold);
+  background: var(--jy-gold-soft);
+  color: var(--jy-gold);
+  font-family: var(--font-serif-cn);
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.jy-respec-confirm-box {
+  margin-top: 0.44rem;
+  padding: 0.46rem 0.54rem;
+  border-radius: 3px;
+  border: 1px dashed var(--jy-crimson);
+  background: var(--jy-bg-paper-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 0.26rem;
+  font-family: var(--font-serif-cn);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--jy-text-primary);
+}
+
+.jy-respec-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-weight: 700;
+  color: var(--jy-crimson);
+}
+
+.jy-respec-rate {
+  padding: 0.04rem 0.34rem;
+  border-radius: 2px;
+  background: var(--jy-crimson-soft);
+  border: 1px solid var(--jy-crimson);
+  font-size: 0.69rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.jy-respec-line {
+  color: var(--jy-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.jy-respec-line.is-floor {
+  color: var(--jy-jade);
+  font-weight: 600;
+}
+
+.jy-respec-error {
+  color: var(--jy-crimson);
+  font-weight: 600;
+}
+
+.jy-respec-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.38rem;
+  margin-top: 0.16rem;
+}
+
+.jy-spell-prof-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 0.04rem 0.36rem;
+  border-radius: 2px;
+  border: 1px solid var(--jy-border-inner);
+  background: var(--jy-bg-slot);
+  color: var(--jy-text-secondary);
+  font-family: var(--font-serif-cn);
+  font-size: 0.69rem;
+  font-weight: 600;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.jy-spell-prof-badge.is-dacheng {
+  border-color: var(--jy-indigo);
+  background: var(--jy-indigo-soft);
+  color: var(--jy-indigo);
+}
+
+.jy-spell-prof-badge.is-huajing {
+  border-color: var(--jy-gold);
+  background: var(--jy-gold-soft);
+  color: var(--jy-gold);
+  font-weight: 700;
+}
+
+.jy-spell-prof-bar-wrap {
+  margin: 0.12rem 0 0.28rem;
+}
+
+.jy-spell-prof-bar {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--jy-bg-slot);
+  border: 1px solid var(--jy-border-inner);
+  overflow: hidden;
+}
+
+.jy-spell-prof-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--jy-jade), var(--jy-indigo));
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.jy-spell-move-flat-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.32rem;
+  margin: 0.24rem 0 0.34rem;
+}
+
+.jy-spell-practice-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.48rem;
+  padding-top: 0.32rem;
+  border-top: 1px dashed var(--jy-border-inner);
+}
+
+.jy-spell-practice-hint {
+  font-size: 0.72rem;
+  color: var(--jy-text-muted);
+  line-height: 1.35;
+}
+
+html[data-theme="xuantan"] .jy-respec-confirm-box {
+  background: var(--jy-bg-slot);
+  border-color: var(--jy-crimson);
+}

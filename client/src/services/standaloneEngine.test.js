@@ -16,6 +16,8 @@ import {
   fetchWorldStateTracker,
   executeAction,
   useOfflineDossierItem,
+  previewStandaloneNeigongRespec,
+  respecStandaloneNeigong,
   getOfflineCodexOverlay,
   promoteOfflineCodexEntry,
   deleteOfflineCodexEntry
@@ -1266,5 +1268,53 @@ describe('standaloneEngine', () => {
     });
     expect(cultRes.fateResult.actionClass).toBe('craft');
     expect(cultRes.fateResult.isTraining).toBe(true);
+  });
+
+  it('red-team: previewStandaloneNeigongRespec & respecStandaloneNeigong enforce keepRate, majorFloor, peakNeili, and requirements', () => {
+    const story = getStoryDetail('fanren_xiuxian');
+    const baseState = {
+      storyId: 'fanren_xiuxian',
+      genre: 'xianxia',
+      playerAttributes: { neili: 110, karma: 10, injury: 2 },
+      playerAttributeMax: { neili: 300, injury: 100, karma: 100 },
+      activeBuffs: [],
+      pendingItemEvents: [],
+      playerDossier: {
+        martialArts: [],
+        neigong: {
+          activeId: 'art_qingmu_changchun',
+          learned: [
+            { id: 'art_qingmu_changchun', name: '青木长春诀', layer: 7 },
+            { id: 'art_kurong_shengsheng', name: '枯荣生生经', layer: 1 },
+            { id: 'art_baigu_huamo', name: '白骨化魔经', layer: 1 }
+          ]
+        },
+        equipment: { weapon: null, armor: null, accessory: null },
+        bag: { gears: [], items: [] }
+      }
+    };
+
+    // 1) 不满足 minKarma: 30 时预览与执行均拦截
+    const blockedPreview = previewStandaloneNeigongRespec(story, baseState, 'art_baigu_huamo');
+    expect(blockedPreview.ok).toBe(false);
+    expect(blockedPreview.reason).toContain('煞气不足');
+    const blockedExec = respecStandaloneNeigong(story, baseState, 'art_baigu_huamo');
+    expect(blockedExec.ok).toBe(false);
+    expect(blockedExec.gameState.playerDossier.neigong.activeId).toBe('art_qingmu_changchun');
+
+    // 2) 同源转修：筑基 110 折算 85%=93，触发大境界保底 100，赐重修根基厚实 Buff，记录 peakNeili=110
+    const samePreview = previewStandaloneNeigongRespec(story, baseState, 'art_kurong_shengsheng');
+    expect(samePreview.ok).toBe(true);
+    expect(samePreview.type).toBe('same');
+    expect(samePreview.majorFloor).toBe(100);
+    expect(samePreview.nextNeili).toBe(100);
+    expect(samePreview.grantRootBuff).toBe(true);
+
+    const sameExec = respecStandaloneNeigong(story, baseState, 'art_kurong_shengsheng');
+    expect(sameExec.ok).toBe(true);
+    expect(sameExec.gameState.playerDossier.neigong.activeId).toBe('art_kurong_shengsheng');
+    expect(sameExec.gameState.playerAttributes.neili).toBe(100);
+    expect(sameExec.gameState.peakNeili).toBe(110);
+    expect(sameExec.gameState.activeBuffs.some((b) => b.tag === '重修根基厚实' && b.rollMod === 1)).toBe(true);
   });
 });
