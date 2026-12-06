@@ -17,6 +17,16 @@ const VALID_ATTRS = new Set(['yang', 'yin', 'taiji']);
 const VALID_EQUIP_SLOTS = new Set(['weapon', 'armor', 'accessory']);
 const VALID_ITEM_CATEGORIES = new Set(['consumable', 'manual', 'curio']);
 const ITEM_CATEGORY_ALIAS = { pill: 'consumable', elixir: 'consumable', talisman: 'consumable', formation: 'curio', material: 'curio', jade_slip: 'manual', 丹药: 'consumable', 符箓: 'consumable', 玉简: 'manual', 功法: 'manual', 秘籍: 'manual', 阵盘: 'curio', 灵材: 'curio', 灵草: 'curio', 奇物: 'curio' };
+const MANUAL_ITEM_NAME_RE = /玉简|残图|地图|竹片|丹方|器谱|符谱|功法|秘籍|心法|剑诀|手札|秘录|卷轴|残卷|书册|典籍/;
+const CURIO_ITEM_NAME_RE = /储物袋|储物戒|灵纸|朱砂|灵草|灵药|妖丹|灵矿|精金|玄铁|矿石|令牌|信符|玉佩|阵盘|阵旗|香囊|残片|碎片|兽皮|鳞片|紫猴花|青叶草|凝露花|寒铁/;
+
+export function inferFallbackItemCategory(name) {
+  const s = typeof name === 'string' ? name.trim() : '';
+  if (!s) return 'consumable';
+  if (MANUAL_ITEM_NAME_RE.test(s)) return 'manual';
+  if (CURIO_ITEM_NAME_RE.test(s)) return 'curio';
+  return 'consumable';
+}
 const VALID_ITEM_USE_MODES = new Set(['instant', 'combat_buff', 'study', 'curio']);
 const VALID_BUFF_ACTIONS = new Set(['conflict', 'stealth', 'craft', 'explore', 'social', 'all']);
 const VALID_SECT_STATUS = new Set(['free', 'active', 'graduated', 'traitor']);
@@ -307,7 +317,7 @@ function buildItemEntry(raw, comp = null, maxQty = Infinity, options = {}) {
   const qty = unique ? 1 : clamp(Number.isFinite(rawQty) && rawQty > 0 ? rawQty : 1, 1, maxQty);
   const rawCat = comp?.category || raw.category;
   const mappedCat = xianxia ? (ITEM_CATEGORY_ALIAS[rawCat] || rawCat) : rawCat;
-  const category = VALID_ITEM_CATEGORIES.has(mappedCat) ? mappedCat : 'consumable';
+  const category = VALID_ITEM_CATEGORIES.has(mappedCat) ? mappedCat : inferFallbackItemCategory(name);
   const useModeRaw = comp?.useMode ?? raw.useMode;
   const reqRaw = comp?.req ?? raw.req;
   const effects = sanitizeItemEffects(comp?.effects ?? raw.effects);
@@ -647,7 +657,7 @@ export function sanitizeDynamicEntry(kind, raw, playerNeili = 0, options = {}) {
   }
 
   const mappedCat = xianxia ? (ITEM_CATEGORY_ALIAS[raw.category] || raw.category) : raw.category;
-  const category = VALID_ITEM_CATEGORIES.has(mappedCat) ? mappedCat : 'consumable';
+  const category = VALID_ITEM_CATEGORIES.has(mappedCat) ? mappedCat : inferFallbackItemCategory(safeName);
   const rawEffects = (raw.effects && typeof raw.effects === 'object' && !Array.isArray(raw.effects)) ? raw.effects : {};
   const effects = {};
   if (rawEffects.attrDelta && typeof rawEffects.attrDelta === 'object' && !Array.isArray(rawEffects.attrDelta)) {

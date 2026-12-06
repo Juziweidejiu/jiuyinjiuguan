@@ -1,5 +1,7 @@
 import React from 'react';
 import { computeDerivedStats } from '../utils/dossierEngine';
+import { lookupFanrenEntry } from '../utils/fanrenCompendium';
+import { findCompendiumEntry } from '../utils/jiuyinCompendium';
 
 const WUXIA_EQUIP_SLOTS = [
   { key: 'weapon', label: '兵刃' },
@@ -234,11 +236,44 @@ const buildItemEffectTags = (item, isXianxia = false) => {
   return tags;
 };
 
+const resolveCompendiumFallback = (kind, entry, isXianxia) => {
+  if (!entry || typeof entry !== 'object') return null;
+  if (isXianxia) {
+    return lookupFanrenEntry(entry.id) || lookupFanrenEntry(entry.name) || null;
+  }
+  return findCompendiumEntry(kind, entry.id) || findCompendiumEntry(kind, entry.name) || null;
+};
+
+const enrichEntryForDisplay = (kind, entry, isXianxia) => {
+  if (!entry || typeof entry !== 'object') return entry;
+  const hasSummary = typeof entry.summary === 'string' && entry.summary.trim().length > 0;
+  const hasHint = typeof entry.effectHint === 'string' && entry.effectHint.trim().length > 0;
+  const hasEffects = Boolean(entry.effects && typeof entry.effects === 'object' && Object.keys(entry.effects).length > 0);
+  if (hasSummary && (kind === 'equipment' || hasHint || hasEffects)) return entry;
+  const comp = resolveCompendiumFallback(kind, entry, isXianxia);
+  if (!comp) return entry;
+  return {
+    ...entry,
+    ...(!hasEffects && comp.effects ? { effects: comp.effects } : {}),
+    ...(!hasHint && comp.effectHint ? { effectHint: comp.effectHint } : {}),
+    ...(!hasSummary && comp.summary ? { summary: comp.summary } : {})
+  };
+};
+
+const buildItemDescription = (item) => {
+  const hint = typeof item?.effectHint === 'string' ? item.effectHint.trim() : '';
+  const summary = typeof item?.summary === 'string' ? item.summary.trim() : '';
+  if (hint && summary) {
+    if (summary.includes(hint)) return summary;
+    if (hint.includes(summary)) return hint;
+    return `${hint} · ${summary}`;
+  }
+  return hint || summary || '';
+};
+
 const buildItemTooltip = (item) => {
-  const parts = [];
-  if (item.effectHint) parts.push(item.effectHint);
-  if (item.summary) parts.push(item.summary);
-  return parts.join(' · ') || item.name;
+  const desc = buildItemDescription(item);
+  return desc || item.name;
 };
 
 export function DossierGearTab({
@@ -303,13 +338,13 @@ export function DossierGearTab({
     return (
       <button
         type="button"
-        className="jy-dossier-mini-btn"
+        className="jy-dossier-mini-btn jy-dossier-promote-btn"
         disabled={promoted}
-        title={promoted ? `「${entry.name}」已收录入志` : `将「${entry.name}」收录入志`}
+        title={promoted ? `「${entry.name}」已永久记入本剧本图鉴` : `将「${entry.name}」永久记入本剧本图鉴，后续回合与新开档均可沿用此设定`}
         aria-label={promoted ? `「${entry.name}」已入志` : `将「${entry.name}」收录入志`}
         onClick={() => onPromoteCodex(bucket, entry)}
       >
-        {promoted ? '已入志' : '收录入志'}
+        {promoted ? '已入志' : '入志'}
       </button>
     );
   };
@@ -381,21 +416,23 @@ export function DossierGearTab({
           <p className="jy-dossier-empty">{isXianxia ? '储物袋内无备用灵器法宝' : '行囊内无备用兵刃护具'}</p>
         ) : (
           <div className="jy-dossier-list">
-            {bagGears.map((gear, idx) => {
-              if (!gear || typeof gear !== 'object') return null;
+            {bagGears.map((rawGear, idx) => {
+              if (!rawGear || typeof rawGear !== 'object') return null;
+              const gear = enrichEntryForDisplay('equipment', rawGear, isXianxia);
               const gearKey = gear.id || gear.name || `gear-${idx}`;
               const slotLabel = slotLabels[gear.slot] || gear.slot || (isXianxia ? '法器' : '器具');
+              const gearDesc = typeof gear.summary === 'string' ? gear.summary.trim() : '';
 
               return (
                 <div
                   key={gearKey}
                   className="jy-dossier-card jy-dossier-gear-card"
-                  title={gear.summary || gear.name}
+                  title={gearDesc || gear.name}
                 >
                   <div className="jy-dossier-row">
                     {renderGearMeta(gear, slotLabel)}
                     <div className="jy-dossier-actions">
-                      {renderPromoteBtn('equipment', gear)}
+                      {renderPromoteBtn('equipment', rawGear)}
                       <button
                         type="button"
                         className="jy-dossier-mini-btn jy-dossier-mini-btn-accent"
@@ -407,6 +444,9 @@ export function DossierGearTab({
                       </button>
                     </div>
                   </div>
+                  {gearDesc && (
+                    <div className="jy-dossier-item-desc">{gearDesc}</div>
+                  )}
                 </div>
               );
             })}
@@ -425,8 +465,9 @@ export function DossierGearTab({
           <p className="jy-dossier-empty">{isXianxia ? '储物袋空空，未携丹符灵材' : '随身空空，未携丹药秘札'}</p>
         ) : (
           <div className="jy-dossier-list">
-            {bagItems.map((item, idx) => {
-              if (!item || typeof item !== 'object') return null;
+            {bagItems.map((rawItem, idx) => {
+              if (!rawItem || typeof rawItem !== 'object') return null;
+              const item = enrichEntryForDisplay('items', rawItem, isXianxia);
               const itemKey = item.id || item.name || `item-${idx}`;
               const catMeta = categoryMetaMap[item.category] || {
                 label: isXianxia ? '灵材杂物' : '杂物',
@@ -436,6 +477,7 @@ export function DossierGearTab({
               const qty = Number.isFinite(Number(item.qty)) ? Number(item.qty) : 1;
               const tooltip = buildItemTooltip(item);
               const effectTags = buildItemEffectTags(item, isXianxia);
+              const itemDesc = buildItemDescription(item);
 
               return (
                 <div
@@ -455,7 +497,7 @@ export function DossierGearTab({
                       ))}
                     </div>
                     <div className="jy-dossier-actions">
-                      {renderPromoteBtn('items', item)}
+                      {renderPromoteBtn('items', rawItem)}
                       {catMeta.actionText && (
                         <button
                           type="button"
@@ -475,6 +517,13 @@ export function DossierGearTab({
                       )}
                     </div>
                   </div>
+                  {itemDesc ? (
+                    <div className="jy-dossier-item-desc">{itemDesc}</div>
+                  ) : (
+                    effectTags.length === 0 && (
+                      <div className="jy-dossier-item-desc is-muted">未录详述，可在剧情中探查用途</div>
+                    )
+                  )}
                 </div>
               );
             })}

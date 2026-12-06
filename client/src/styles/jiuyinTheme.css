@@ -2845,3 +2845,28 @@ html[data-theme="xuantan"] .jy-choice-custom .jy-choice-key {
   border-color: #7c3a6c;
   color: #7c3a6c;
 }
+
+.jy-dossier-item-desc {
+  margin-top: 0.28rem;
+  padding-top: 0.24rem;
+  border-top: 1px dashed var(--jy-border-inner);
+  font-size: 0.72rem;
+  line-height: 1.42;
+  color: var(--jy-text-secondary);
+  word-break: break-word;
+}
+
+.jy-dossier-item-desc.is-muted {
+  color: var(--jy-text-muted);
+  font-style: italic;
+}
+
+.jy-dossier-promote-btn {
+  padding: 0.12rem 0.34rem;
+  font-size: 0.68rem;
+  opacity: 0.78;
+}
+
+.jy-dossier-promote-btn:hover:not(:disabled) {
+  opacity: 1;
+}

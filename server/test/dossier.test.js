@@ -28,7 +28,8 @@ import {
   computeDerivedStats,
   useDossierItem,
   applyDossierChanges,
-  getXianxiaRealmInfo
+  getXianxiaRealmInfo,
+  inferFallbackItemCategory
 } from '../utils/dossierEngine.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -828,6 +829,24 @@ test('修仙境界派生：精确对齐炼气/筑基/结丹/元婴各小境阈�
     assert.equal(info.nextMin, nextMin, `neili=${neili}`);
     assert.equal(info.lifespanCap, lifespanCap, `neili=${neili}`);
   }
+});
+
+test('物品缺省分类兜底推断：储物袋/灵纸归奇物、残图/竹片归典籍、符丹归消耗', () => {
+  assert.equal(inferFallbackItemCategory('黑风岭羊皮残图'), 'manual');
+  assert.equal(inferFallbackItemCategory('粗浅控火竹片'), 'manual');
+  assert.equal(inferFallbackItemCategory('无印记灰皮储物袋'), 'curio');
+  assert.equal(inferFallbackItemCategory('赤纹黄灵纸'), 'curio');
+  assert.equal(inferFallbackItemCategory('青霜巡坊临时信符'), 'curio');
+  assert.equal(inferFallbackItemCategory('精制火弹符'), 'consumable');
+
+  const dynBag = sanitizeDynamicEntry('item', { name: '无印记灰皮储物袋', summary: '可纳三尺见方杂物的旧储物袋' }, 15, { storyId: 'fanren_xiuxian', genre: 'xianxia' });
+  assert.equal(dynBag.category, 'curio');
+  assert.equal(dynBag.useMode, 'curio');
+  assert.equal(dynBag.summary, '可纳三尺见方杂物的旧储物袋');
+
+  const dynMap = sanitizeDynamicEntry('item', { name: '黑风岭羊皮残图', summary: '绘有外围灵草矿脉的残破地图' }, 15, { storyId: 'fanren_xiuxian', genre: 'xianxia' });
+  assert.equal(dynMap.category, 'manual');
+  assert.equal(dynMap.useMode, 'study');
 });
 
 

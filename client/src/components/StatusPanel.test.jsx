@@ -823,7 +823,7 @@ describe('StatusPanel & NPC Inner OS', () => {
     expect(screen.getByText('法力+20')).toBeDefined();
     expect(screen.getByText('丹毒-15')).toBeDefined();
     expect(screen.getByText('神识+5')).toBeDefined();
-    expect(screen.getByText('下次斗法+1')).toBeDefined();
+    expect(screen.getAllByText('下次斗法+1').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('研读解锁功法')).toBeDefined();
 
     // 【使用】and 【收录入志】buttons work for xianxia artifacts, pills & talismans
@@ -976,5 +976,42 @@ describe('StatusPanel & NPC Inner OS', () => {
       />
     );
     expect(container.querySelectorAll('.jy-realm-badge').length).toBe(0);
+  });
+
+  it('renders item summary/effect descriptions directly on cards and enriches legacy compendium items', () => {
+    const { container } = render(
+      <StatusPanel
+        enableDossier={true}
+        storyKey="fanren_xiuxian"
+        onPromoteCodex={() => {}}
+        playerDossier={{
+          martialArts: [],
+          neigong: { activeId: null, learned: [] },
+          equipment: { weapon: null, armor: null, accessory: null },
+          bag: {
+            gears: [],
+            items: [
+              // 老存档图录物品：无 summary，但 id 命中修仙图录
+              { id: 'curio_wuming_chuwudai', name: '无名储物袋（带印记）', category: 'curio', qty: 1 },
+              // AI 动态物品：带 summary
+              { id: 'dyn_item_huodan', name: '精制火弹符', category: 'consumable', qty: 1, summary: '催动后化作火弹攻敌，对炼气期目标有效' },
+              // 既无 effects 也无 summary 的旧动态物品
+              { id: 'dyn_item_blank', name: '无名灵符', category: 'consumable', qty: 1 }
+            ]
+          },
+          sectProfile: { sectId: 'none', sectName: '散修', rank: 'none', contribution: 0, status: 'free' }
+        }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: '储物袋' }));
+    const descs = Array.from(container.querySelectorAll('.jy-dossier-item-desc')).map((el) => el.textContent);
+    expect(descs.some((t) => t.includes('印记'))).toBe(true);
+    expect(descs.some((t) => t.includes('催动后化作火弹攻敌'))).toBe(true);
+    expect(descs.some((t) => t.includes('未录详述'))).toBe(true);
+
+    const promoteBtn = screen.getByRole('button', { name: '将「精制火弹符」收录入志' });
+    expect(promoteBtn.textContent).toBe('入志');
+    expect(promoteBtn.getAttribute('title')).toContain('永久记入本剧本图鉴');
   });
 });
