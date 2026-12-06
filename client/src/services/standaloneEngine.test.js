@@ -1027,4 +1027,161 @@ describe('standaloneEngine', () => {
     expect(sectClock.segments).toBe(6);
     expect(sectClock.progress).toBe(1);
   });
+
+  it('supports fanren_xiuxian offline init, action, pill/talisman usage, and promoteOfflineCodexEntry', async () => {
+    const store = {};
+    vi.stubGlobal('localStorage', {
+      getItem: (k) => (k in store ? store[k] : null),
+      setItem: (k, v) => { store[k] = String(v); },
+      removeItem: (k) => { delete store[k]; },
+      clear: () => { Object.keys(store).forEach(k => delete store[k]); }
+    });
+
+    // 1. Offline init
+    const story = getStoryDetail('fanren_xiuxian');
+    expect(story.id).toBe('fanren_xiuxian');
+    expect(story.genre).toBe('xianxia');
+
+    const init = initGameState(story);
+    expect(init.gameState.storyId).toBe('fanren_xiuxian');
+    expect(init.gameState.genre).toBe('xianxia');
+    expect(Object.keys(init.gameState.playerAttributes).length).toBe(9);
+    expect(Object.keys(init.gameState.npcs).length).toBe(14);
+    expect(init.choices.length).toBe(3);
+    expect(init.gameState.worldClocks.length).toBe(2);
+    expect(init.gameState.worldClocks.some(c => c.id === 'clock_blood_mist')).toBe(true);
+    expect(init.gameState.worldClocks.some(c => c.id === 'clock_demon_invasion')).toBe(true);
+    expect(init.gameState.playerDossier).toBeDefined();
+
+    // 2. Offline promoteOfflineCodexEntry: isolates xianxia vs wuxia blacklist & supports 4 xianxia gear tiers
+    const wuxiaBlocked = promoteOfflineCodexEntry('jiuyin_mortal', 'items', {
+      name: '下品灵石',
+      summary: '蕴含灵气，可助筑基。'
+    });
+    expect(wuxiaBlocked.ok).toBe(false);
+
+    const xianxiaBlocked = promoteOfflineCodexEntry('fanren_xiuxian', 'items', {
+      name: '系统面板抽奖券',
+      summary: '恭喜宿主签到'
+    });
+    expect(xianxiaBlocked.ok).toBe(false);
+
+    const npcPromo = promoteOfflineCodexEntry('fanren_xiuxian', 'npcs', {
+      id: 'codex_zhao_san',
+      name: '赵三',
+      tier: '筑基期',
+      sectId: 'qingshuanggu',
+      bio: '青霜谷外门筑基执事，携灵石与青竹飞剑行于坊市。'
+    });
+    expect(npcPromo.ok).toBe(true);
+    expect(npcPromo.entry.tier).toBe('adept');
+
+    const gearPromo = promoteOfflineCodexEntry('fanren_xiuxian', 'equipment', {
+      id: 'codex_qingfeng_fubao',
+      name: '青元飞剑符宝',
+      slot: 'weapon',
+      tier: '伪法宝',
+      stats: { atk: 20, rollMod: 2 },
+      summary: '筑基修士炼制，需灵石催动。'
+    });
+    expect(gearPromo.ok).toBe(true);
+    expect(gearPromo.entry.tier).toBe('符宝');
+
+    const pillPromo = promoteOfflineCodexEntry('fanren_xiuxian', 'items', {
+      id: 'codex_zhuji_lingye',
+      name: '筑基灵液',
+      category: '丹药',
+      effects: { attrDelta: { neili: 12 } },
+      summary: '辅助炼气修士冲击筑基的灵药。'
+    });
+    expect(pillPromo.ok).toBe(true);
+    expect(pillPromo.entry.category).toBe('consumable');
+
+    // 3. Offline executeAction: injects fanren prompt, keeps xianxia gear/pills, blocks system/greasy terms
+    vi.spyOn(Math, 'random').mockReturnValue(0.7);
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              storyText: '青松小院内灵石微亮，你御使青锋飞剑吐纳灵气，丹田渐厚，离筑基又近一寸。',
+              attributeChanges: { player: { neili: 5 } },
+              dossierChanges: {
+                addNeigong: [
+                  { id: 'ng_sys_bad', name: '系统面板神功', sect: '散修', summary: '恭喜宿主签到' }
+                ],
+                addGears: [
+                  {
+                    id: 'dyn_eq_qingfeng',
+                    name: '青锋飞剑',
+                    slot: 'weapon',
+                    tier: '上品法器',
+                    stats: { weaponType: '飞剑', atk: 12, rollMod: 1, traits: ['聚灵'] },
+                    summary: '吐纳灵气的青竹飞剑'
+                  }
+                ],
+                addItems: [
+                  { id: 'pill_huanglong', name: '黄龙丹', qty: 1 },
+                  { id: 'tal_huodan', name: '火弹符', qty: 1 },
+                  { id: 'dyn_item_bad_sys', name: '恭喜宿主大礼包', category: 'consumable', summary: '签到奖励' }
+                ]
+              },
+              newNpc: {
+                id: 'dyn_xiu_li',
+                name: '李二狗',
+                description: '坊市炼丹散修。',
+                disposition: 'neutral',
+                tier: '筑基后期',
+                sectId: 'baiyaotang',
+                status: { 好感度: 55 }
+              },
+              nextSuggestedChoices: ['服下黄龙丹打坐', '激发火弹符试招', '逛青松早市']
+            })
+          }
+        }]
+      })
+    });
+
+    const actionRes = await executeAction({
+      playerInput: '在青松小院内打坐吐纳，擦拭青竹飞剑',
+      gameState: init.gameState,
+      story,
+      config: { apiKey: 'test-key', baseUrl: 'https://api.example.com/v1' }
+    });
+
+    expect(actionRes.isFallback).toBe(false);
+    const directorPrompt = JSON.parse(fetchMock.mock.calls[0][1].body).messages[0].content;
+    expect(directorPrompt).toContain('问道凡尘·百宝图录与境界约束');
+    expect(directorPrompt).toContain('单宗门锁');
+    expect(directorPrompt).toContain('下品法器/上品法器/符宝/法宝');
+    expect(directorPrompt).not.toContain('当前机缘关联参考典籍');
+
+    expect(actionRes.storyText).toContain('灵石');
+    expect(actionRes.storyText).toContain('飞剑');
+    expect(actionRes.storyText).toContain('筑基');
+
+    const bagGears = actionRes.gameState.playerDossier.bag.gears;
+    const bagItems = actionRes.gameState.playerDossier.bag.items;
+    expect(bagGears.some(g => g.name === '青锋飞剑' && g.tier === '上品法器')).toBe(true);
+    expect(bagItems.some(i => i.id === 'pill_huanglong' && i.name === '黄龙丹')).toBe(true);
+    expect(bagItems.some(i => i.id === 'tal_huodan' && i.name === '火弹符')).toBe(true);
+    expect(actionRes.gameState.playerDossier.neigong.learned.some(n => n.name.includes('系统面板'))).toBe(false);
+    expect(bagItems.some(i => i.name.includes('恭喜宿主'))).toBe(false);
+    expect(actionRes.gameState.npcs.dyn_xiu_li.tier).toBe('adept');
+
+    // 4. Offline pill & talisman usage
+    const neiliBefore = actionRes.gameState.playerAttributes.neili;
+    const pillUse = useOfflineDossierItem(actionRes.gameState, 'pill_huanglong');
+    expect(pillUse.ok).toBe(true);
+    expect(pillUse.gameState.playerAttributes.neili).toBe(neiliBefore + 8);
+    expect(pillUse.gameState.playerAttributes.injury).toBe(4);
+    expect(pillUse.itemEvent).toContain('黄龙丹');
+    expect(pillUse.itemEvent).toContain('法力+8');
+
+    const talUse = useOfflineDossierItem(pillUse.gameState, 'tal_huodan');
+    expect(talUse.ok).toBe(true);
+    expect(talUse.gameState.activeBuffs.some(b => b.sourceItemId === 'tal_huodan' && b.rollMod === 1)).toBe(true);
+    expect(talUse.gameState.pendingItemEvents.length).toBe(2);
+  });
 });

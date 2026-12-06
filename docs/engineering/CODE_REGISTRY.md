@@ -12,12 +12,14 @@
 | `server/utils/gameState.js` | 服务端状态对齐、动态属性上限计算、Tracker 输出消毒、动态 NPC 扩展字段消毒与传功阶位锁校验 | `isDossierEnabledStory`、`reconcileGameStateWithStory`、`getEffectiveAttrMax`、`applyAttributeMaxChanges`、`isValidTrackedString`、`sanitizeNpcExtensions`、`sanitizeTrackerState`、`VALID_DISPOSITIONS`、`VALID_NPC_TIERS`、`resolveFallbackDisposition` |
 | `server/utils/chaosEngine.js` | 高动荡沙盒核心纯函数（三档 DC、三姿态、`derivedStats`/`activeBuffs` 修正封顶、三层境界神谕、练功双轨与暗流时钟） | `DISPOSITION_LABELS`、`STANCE_CONFIG`、`DC_TIER_CONFIG`、`FATE_TIER_META`、`classifyAction`、`resolveFateRoll`、`evaluateChaosOracle`、`advanceWorldClocks`、`buildDirectorChaosPromptBlock`、`enforceFateOutcomeGuard` |
 | `server/utils/jiuyinCompendium.js` | 《九阴》双端同构典籍库（武学/内功/四档数值化装备/四模式物品种子、上下文提示块与动态预算表） | `MARTIAL_SEED`、`NEIGONG_SEED`、`GEAR_SEED`、`ITEM_SEED`、`normalizeCompendiumName`、`findCompendiumEntry`、`createCompendiumLookup`、`buildCompendiumContextBlock` |
+| `server/utils/fanrenCompendium.js` | 《问道凡尘》双端同构修仙百宝词典（18 功法术法 + 24 装备 + 16 符箓 + 16 丹药 + 14 阵盘灵材、5 势力单宗门锁与 4 步防膨胀 Prompt） | `FANREN_REALMS`、`FANREN_SECTS`、`FANREN_ARTS`、`FANREN_EQUIPMENT`、`FANREN_TALISMANS`、`FANREN_PILLS`、`FANREN_ARRAYS_AND_MATERIALS`、`FANREN_COMPENDIUM_COUNTS`、`buildFanrenCompendiumPrompt`、`lookupFanrenEntry` |
 | `server/utils/dossierEngine.js` | 双端同构武学与行囊账本引擎（门派档案与叛师惩罚、四档品阶 Clamp、衍生属性聚合、确定性物品结算、`dyn_eq_`/`dyn_item_` 消毒与 L0/L1 清洗） | `createEmptyPlayerDossier`、`sanitizePlayerDossier`、`applySectAction`、`sanitizeNarrativeText`、`applyDossierChanges`、`computeDerivedStats`、`useDossierItem`、`sanitizeDynamicEntry`、`switchActiveNeigong`、`equipDossierGear`、`unequipDossierSlot`、`calcEquippedGearFloor`、`computeSyncedGearAttr` |
 | `server/utils/codexOverlay.js` | 外置只增 Overlay 扩展池持久化（黑名单过滤、原子写入、与基础典籍浅合并，不改写原始剧本 JSON） | `VALID_CODEX_BUCKETS`、`getCodexOverlayPath`、`readCodexOverlay`、`promoteCodexEntry`、`deleteCodexEntry`、`mergeOverlayWithCompendium` |
 | `server/utils/storyParser.js` | 剧本加载与解析校验 | `loadStoryFile` 等剧本解析方法 |
 | `server/utils/ttsProxy.js` | 本地/远程 TTS 服务多协议代理与连通性探测（OpenAI 兼容 / GPT-SoVITS v2 / Fish-Speech、超时与断流中止） | `VALID_TTS_PROVIDERS`、`normalizeTtsBaseUrl`、`buildTtsUpstreamSpec`、`probeTtsStatus`、`synthesizeTtsSpeech` |
 | `server/stories/jiuyin_sandbox.json` | 《九阴残卷》开放沙盒剧本定义（启用 `enableDossier`、10 项量化成长、16 条触发器含 `grantDossier`、L0/L1 文案铁律） | `enableDossier`、`globalAttributes`、`triggers`、`startNode` |
 | `server/stories/jiuyin_mortal.json` | 《问剑九阴：江湖草莽》独立草莽开局剧本（白板起家、五阶境界、门派生态、20 条四轨触发器与九阴暗线） | `enableDossier`、`globalAttributes`、`triggers`、`startNode` |
+| `server/stories/fanren_xiuxian.json` | 《问道凡尘：青松坊市》凡人流修仙开放沙盒剧本（`genre: "xianxia"`、3 选 1 中上灵根慢热开局、9 属性含寿元/丹毒、14 NPC、20 触发器与慢热时钟） | `genre`、`enableDossier`、`globalAttributes`、`npcs`、`worldClocks`、`triggers`、`startNode` |
 
 ---
 
@@ -29,6 +31,7 @@
 | `client/src/utils/gameState.js` | 前端状态对齐、动态属性上限、Tracker 与动态 NPC 扩展字段消毒工具 | `isDossierEnabledStory`、`reconcileGameStateWithStory`、`getEffectiveAttrMax`、`applyAttributeMaxChanges`、`sanitizeNpcExtensions`、`sanitizeTrackerState` |
 | `client/src/utils/chaosEngine.js` | 服务端 `chaosEngine.js` 的浏览器零依赖同构镜像 | 与 `server/utils/chaosEngine.js` 完全一致（SHA256 同构校验） |
 | `client/src/utils/jiuyinCompendium.js` | 服务端 `jiuyinCompendium.js` 的浏览器零依赖同构镜像 | 与 `server/utils/jiuyinCompendium.js` 完全一致（SHA256 同构校验） |
+| `client/src/utils/fanrenCompendium.js` | 服务端 `fanrenCompendium.js` 的浏览器零依赖同构镜像 | 与 `server/utils/fanrenCompendium.js` 完全一致（SHA256 同构校验） |
 | `client/src/utils/dossierEngine.js` | 服务端 `dossierEngine.js` 的浏览器零依赖同构镜像 | 与 `server/utils/dossierEngine.js` 完全一致（SHA256 同构校验） |
 | `client/src/utils/storage.js` | 浏览器本地配置（API/Tracker/ComfyUI/TTS/主题/字体字号）读写与自动纠偏 | `getStoredLLMConfig`、`saveLLMConfig`、`fetchAndSyncConfig`、`TTS_PROVIDER_DEFAULTS`、`DEFAULT_TTS_CONFIG`、`normalizeTtsConfig` |
 | `client/src/utils/ttsSegmenter.js` | 叙事文本 Markdown 剥离与旁白（`narrator`）/对白（`dialogue`）双声线语音切片器 | `cleanNarrativeForTts`、`segmentNarrativeToVoiceChunks` |

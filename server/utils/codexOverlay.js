@@ -2,20 +2,23 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { L0_L1_BLACKLIST_RE, XIANXIA_BLACKLIST_RE } from './dossierEngine.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_SAVES_DIR = path.resolve(__dirname, '../saves');
 
 export const VALID_CODEX_BUCKETS = new Set(['npcs', 'equipment', 'items']);
 
-const L0_L1_BLACKLIST_RE = /灵气|灵力|灵脉|灵石|筑基|炼气|金丹|元婴|化神|渡劫|飞升|法宝|飞剑|雷劫|洞天福地|灵根|叮|宿主|系统面板|任务已发放|奖励已到账|恭喜宿主|签到|抽卡|氪金|属性点|经验值|魂穿|金币|银币|元宝|钻石|点券|魔力|法力值|血瓶|哥布林|史莱姆|超古代|远古文明|失落科技|先祖遗迹|青铜守卫|古代傀儡|瞳孔骤缩|倒吸一口凉气|桀桀|血雾弥漫|脑浆迸裂|嘴角勾起一抹弧度|恐怖如斯|气息暴涨|节节攀升|传世|走火入魔|石桥镇|六合行会|天工匠门|芦洲|漕帮|发条木甲|山魈|胶妖|箱魅/;
-
 const VALID_NPC_TIERS = new Set(['mortal', 'novice', 'adept', 'master', 'grandmaster']);
 const NPC_TIER_ALIASES = { grassroots: 'mortal', elite: 'adept' };
 const VALID_EQUIP_SLOTS = new Set(['weapon', 'armor', 'accessory']);
 const VALID_EQUIP_TIERS = new Set(['凡品', '良品', '百炼', '奇珍']);
+const XIANXIA_EQUIP_TIERS = new Set(['下品法器', '上品法器', '符宝', '法宝']);
+const XIANXIA_EQUIP_TIER_ALIAS = { 中品法器: '下品法器', 顶阶法器: '上品法器', 伪法宝: '符宝', 本命法宝: '法宝', 上古奇宝: '法宝' };
 const VALID_ITEM_CATEGORIES = new Set(['consumable', 'manual', 'curio']);
+const XIANXIA_ITEM_CATEGORY_ALIAS = { pill: 'consumable', elixir: 'consumable', talisman: 'consumable', jade_slip: 'manual', formation: 'curio', material: 'curio', 丹药: 'consumable', 符箓: 'consumable', 玉简: 'manual', 功法: 'manual', 术法: 'manual', 秘籍: 'manual', 阵盘: 'curio', 灵材: 'curio', 灵草: 'curio', 妖丹: 'curio', 灵矿: 'curio', 奇物: 'curio' };
 const VALID_ITEM_USE_MODES = new Set(['instant', 'combat_buff', 'study', 'curio']);
+const VALID_BUFF_ACTIONS = new Set(['conflict', 'stealth', 'craft', 'explore', 'social', 'all']);
 
 function sanitizeStoryId(storyId) {
   const cleaned = String(storyId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -33,11 +36,11 @@ function createEmptyOverlay(storyId) {
   return { storyId: raw, updatedAt: null, npcs: [], equipment: [], items: [] };
 }
 
-function containsBlacklistedText(value) {
-  if (typeof value === 'string') return L0_L1_BLACKLIST_RE.test(value);
-  if (Array.isArray(value)) return value.some((item) => containsBlacklistedText(item));
+function containsBlacklistedText(value, blacklistRe = L0_L1_BLACKLIST_RE) {
+  if (typeof value === 'string') return blacklistRe.test(value);
+  if (Array.isArray(value)) return value.some((item) => containsBlacklistedText(item, blacklistRe));
   if (value && typeof value === 'object') {
-    return Object.values(value).some((v) => containsBlacklistedText(v));
+    return Object.values(value).some((v) => containsBlacklistedText(v, blacklistRe));
   }
   return false;
 }
@@ -106,11 +109,15 @@ function sanitizeEffectsObject(rawEffects) {
     }
   }
   let nextRollBuff = null;
-  if (rawEffects.nextRollBuff && typeof rawEffects.nextRollBuff === 'object' && !Array.isArray(rawEffects.nextRollBuff)) {
-    const rollMod = Number(rawEffects.nextRollBuff.rollMod);
-    const tag = typeof rawEffects.nextRollBuff.tag === 'string' ? rawEffects.nextRollBuff.tag.trim() : '';
+  const rawBuff = (rawEffects.nextRollBuff && typeof rawEffects.nextRollBuff === 'object' && !Array.isArray(rawEffects.nextRollBuff))
+    ? rawEffects.nextRollBuff
+    : (rawEffects.combatBuff && typeof rawEffects.combatBuff === 'object' && !Array.isArray(rawEffects.combatBuff) ? rawEffects.combatBuff : null);
+  if (rawBuff) {
+    const rollMod = Number(rawBuff.rollMod);
+    const tag = typeof rawBuff.tag === 'string' ? rawBuff.tag.trim() : '';
+    const actionClass = typeof rawBuff.actionClass === 'string' && VALID_BUFF_ACTIONS.has(rawBuff.actionClass) ? rawBuff.actionClass : '';
     if (Number.isFinite(rollMod)) {
-      nextRollBuff = { rollMod, ...(tag ? { tag } : {}) };
+      nextRollBuff = { rollMod, ...(tag ? { tag } : {}), ...(actionClass ? { actionClass } : {}) };
     }
   }
   const unlockArtId = typeof rawEffects.unlockArtId === 'string' && rawEffects.unlockArtId.trim()
@@ -119,12 +126,25 @@ function sanitizeEffectsObject(rawEffects) {
   return { attrDelta, nextRollBuff, unlockArtId };
 }
 
-function sanitizeOverlayEntry(bucket, rawEntry, id) {
+function resolveCodexNpcTier(rawTier, isXianxia = false) {
+  const cleaned = typeof rawTier === 'string' ? rawTier.trim() : '';
+  const lower = cleaned.toLowerCase();
+  const mapped = NPC_TIER_ALIASES[lower] || lower;
+  if (VALID_NPC_TIERS.has(mapped)) return mapped;
+  if (isXianxia && cleaned) {
+    if (/元婴|化神|炼虚|合体|大乘|渡劫/.test(cleaned)) return 'grandmaster';
+    if (/结丹|金丹|假丹/.test(cleaned)) return 'master';
+    if (/筑基/.test(cleaned)) return 'adept';
+    if (/炼气/.test(cleaned)) return 'novice';
+    if (/凡人|俗世|杂役/.test(cleaned)) return 'mortal';
+  }
+  return 'mortal';
+}
+
+function sanitizeOverlayEntry(bucket, rawEntry, id, { isXianxia = false } = {}) {
   const name = rawEntry.name.trim().slice(0, 40);
   if (bucket === 'npcs') {
-    const rawTier = typeof rawEntry.tier === 'string' ? rawEntry.tier.trim().toLowerCase() : '';
-    const mappedTier = NPC_TIER_ALIASES[rawTier] || rawTier;
-    const tier = VALID_NPC_TIERS.has(mappedTier) ? mappedTier : 'mortal';
+    const tier = resolveCodexNpcTier(rawEntry.tier, isXianxia);
     const rawSect = typeof rawEntry.sectId === 'string' ? rawEntry.sectId.trim() : '';
     const sectId = rawSect && !['null', 'undefined', 'n/a', '无'].includes(rawSect.toLowerCase())
       ? rawSect.slice(0, 40)
@@ -149,7 +169,14 @@ function sanitizeOverlayEntry(bucket, rawEntry, id) {
 
   if (bucket === 'equipment') {
     const slot = VALID_EQUIP_SLOTS.has(rawEntry.slot) ? rawEntry.slot : 'weapon';
-    const tier = VALID_EQUIP_TIERS.has(rawEntry.tier) ? rawEntry.tier : '凡品';
+    const rawTier = typeof rawEntry.tier === 'string' ? rawEntry.tier.trim() : '';
+    let tier = '凡品';
+    if (isXianxia) {
+      const aliased = XIANXIA_EQUIP_TIER_ALIAS[rawTier] || rawTier;
+      tier = (XIANXIA_EQUIP_TIERS.has(aliased) || VALID_EQUIP_TIERS.has(aliased)) ? aliased : '下品法器';
+    } else {
+      tier = VALID_EQUIP_TIERS.has(rawTier) ? rawTier : '凡品';
+    }
     return {
       id,
       name,
@@ -161,15 +188,19 @@ function sanitizeOverlayEntry(bucket, rawEntry, id) {
   }
 
   // items
-  const category = VALID_ITEM_CATEGORIES.has(rawEntry.category) ? rawEntry.category : 'consumable';
-  const useMode = VALID_ITEM_USE_MODES.has(rawEntry.useMode) ? rawEntry.useMode : 'instant';
+  const rawCat = typeof rawEntry.category === 'string' ? rawEntry.category.trim() : '';
+  const mappedCat = isXianxia ? (XIANXIA_ITEM_CATEGORY_ALIAS[rawCat] || rawCat) : rawCat;
+  const category = VALID_ITEM_CATEGORIES.has(mappedCat) ? mappedCat : 'consumable';
+  const effects = sanitizeEffectsObject(rawEntry.effects);
+  const fallbackUseMode = category === 'manual' ? 'study' : (category === 'curio' ? 'curio' : (effects.nextRollBuff ? 'combat_buff' : 'instant'));
+  const useMode = VALID_ITEM_USE_MODES.has(rawEntry.useMode) ? rawEntry.useMode : fallbackUseMode;
   return {
     id,
     name,
     category,
     useMode,
     req: sanitizeReqObject(rawEntry.req),
-    effects: sanitizeEffectsObject(rawEntry.effects),
+    effects,
     narrativeCue: typeof rawEntry.narrativeCue === 'string' ? rawEntry.narrativeCue.trim() : '',
     summary: typeof rawEntry.summary === 'string' ? rawEntry.summary.trim() : ''
   };
@@ -224,12 +255,14 @@ export function promoteCodexEntry(storyId, bucket, rawEntry, savesDir = DEFAULT_
   if (typeof rawEntry.name !== 'string' || !rawEntry.name.trim()) {
     return { ok: false, error: '条目名称不能为空' };
   }
-  if (containsBlacklistedText(rawEntry)) {
-    return { ok: false, error: '条目包含明代写实武侠禁用词，已被拦截' };
+  const isXianxia = storyId.trim() === 'fanren_xiuxian' || rawEntry.genre === 'xianxia';
+  const blacklistRe = isXianxia ? XIANXIA_BLACKLIST_RE : L0_L1_BLACKLIST_RE;
+  if (containsBlacklistedText(rawEntry, blacklistRe)) {
+    return { ok: false, error: isXianxia ? '条目包含修仙禁用词（系统/出戏词），已被拦截' : '条目包含明代写实武侠禁用词，已被拦截' };
   }
 
   const normalizedId = normalizeCodexId(rawEntry.id, bucket, rawEntry.name.trim());
-  const entry = sanitizeOverlayEntry(bucket, rawEntry, normalizedId);
+  const entry = sanitizeOverlayEntry(bucket, rawEntry, normalizedId, { isXianxia });
   const overlay = readCodexOverlay(storyId, savesDir);
   const list = overlay[bucket].filter((item) => item && item.id !== normalizedId);
   list.push(entry);

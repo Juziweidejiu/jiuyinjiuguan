@@ -284,4 +284,64 @@ describe('WorldSituationPanel', () => {
     expect(screen.getByText('凡夫')).toBeDefined();
     expect(screen.getByText('初窥')).toBeDefined();
   });
+
+  it('renders xianxia chaos labels, Daoist roster, sect labels, and realm tier badges without affecting wuxia', () => {
+    const onPromoteCodex = vi.fn();
+    const xianxiaNpcs = {
+      npc_tian: { name: '田老四', tier: 'mortal', sectId: 'none', disposition: 'neutral' },
+      npc_chen: { name: '陈青石', tier: 'novice', sectId: 'sanxiumeng', disposition: 'friendly' },
+      dyn_zhao: { name: '赵严', isDynamic: true, tier: 'adept', sectId: 'qingshuanggu', disposition: 'wary' },
+      npc_yan: { name: '严烈', tier: 'master', sectId: 'chiyanmen', disposition: 'neutral' },
+      npc_cangming: { name: '沧溟大管事', tier: 'grandmaster', sectId: 'cangming', disposition: 'friendly' }
+    };
+
+    const { container, rerender } = render(
+      <WorldSituationPanel
+        story={{ id: 'fanren_xiuxian', genre: 'xianxia' }}
+        chaosLevel={55}
+        npcs={xianxiaNpcs}
+        activeNpcs={['npc_tian', 'npc_chen', 'dyn_zhao', 'npc_yan', 'npc_cangming']}
+        onPromoteCodex={onPromoteCodex}
+      />
+    );
+
+    expect(screen.getByText('沧溟暗流')).toBeDefined();
+    expect(container.querySelector('.jy-chaos-badge').textContent).toContain('暗潮涌动 · 沧溟动荡 55');
+    expect(screen.getByText('道友名录')).toBeDefined();
+    expect(screen.getByText('凡人')).toBeDefined();
+    expect(screen.getByText('炼气')).toBeDefined();
+    expect(screen.getByText('筑基')).toBeDefined();
+    expect(screen.getByText('结丹')).toBeDefined();
+    expect(screen.getByText('元婴')).toBeDefined();
+    expect(screen.getByText('散修盟')).toBeDefined();
+    expect(screen.getByText('青霜谷')).toBeDefined();
+    expect(screen.getByText('赤焰门')).toBeDefined();
+    expect(screen.getByText('沧溟拍卖行')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: '将「赵严」收录入志' }));
+    expect(onPromoteCodex).toHaveBeenCalledWith('npcs', expect.objectContaining({ id: 'dyn_zhao', name: '赵严' }));
+
+    // Also recognizes gameState.storyId and empty NPC xianxia copy
+    rerender(
+      <WorldSituationPanel
+        gameState={{ storyId: 'fanren_xiuxian' }}
+        npcs={{}}
+      />
+    );
+    expect(screen.getByText('此地尚无结交之道友')).toBeDefined();
+    expect(screen.getByText('沧溟暗流')).toBeDefined();
+
+    // Wuxia mode preserves original labels
+    rerender(
+      <WorldSituationPanel
+        storyKey="jiuyin_mortal"
+        chaosLevel={20}
+        npcs={{ w1: { name: '无名散人', tier: 'adept' } }}
+      />
+    );
+    expect(screen.getByText('江湖暗流')).toBeDefined();
+    expect(container.querySelector('.jy-chaos-badge').textContent).toContain('风平浪静 · 动荡度 20');
+    expect(screen.getByText('江湖名录')).toBeDefined();
+    expect(screen.getByText('好手')).toBeDefined();
+  });
 });

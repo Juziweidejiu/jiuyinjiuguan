@@ -21,9 +21,20 @@ const formatSigned = (num) => {
 const getAttrTone = (key = '', name = '') => {
   const token = `${key} ${name}`.toLowerCase();
   if (/hp|qi|blood|injury|health|气血|生命|伤势/.test(token)) return 'crimson';
-  if (/neili|mana|inner|内力|真气|修为/.test(token)) return 'jade';
-  if (/comp|martial|exp|karma|武学|心得|悟|侠义|善恶/.test(token)) return 'indigo';
+  if (/neili|mana|inner|内力|真气|修为|法力/.test(token)) return 'jade';
+  if (/comp|martial|exp|karma|武学|心得|悟|侠义|善恶|神识/.test(token)) return 'indigo';
   return 'gold';
+};
+
+const resolveIsXianxia = ({ isXianxia, story, gameState, storyKey } = {}) => {
+  if (typeof isXianxia === 'boolean') return isXianxia;
+  return Boolean(
+    story?.genre === 'xianxia'
+    || story?.id === 'fanren_xiuxian'
+    || gameState?.storyId === 'fanren_xiuxian'
+    || gameState?.genre === 'xianxia'
+    || storyKey === 'fanren_xiuxian'
+  );
 };
 
 export function StatusPanel({
@@ -51,9 +62,13 @@ export function StatusPanel({
   onQuickInsert,
   onUseItem,
   onPromoteCodex,
-  promotedCodexIds
+  promotedCodexIds,
+  story = null,
+  gameState = null,
+  isXianxia: isXianxiaProp
 }) {
   const [activeTab, setActiveTab] = useState('stats');
+  const isXianxia = resolveIsXianxia({ isXianxia: isXianxiaProp, story, gameState, storyKey });
 
   useEffect(() => {
     setActiveTab('stats');
@@ -77,12 +92,25 @@ export function StatusPanel({
     : emptyDossier;
 
   const sectProfile = safeDossier.sectProfile || emptyDossier.sectProfile;
-  const sectName = sectProfile.sectName || '江湖散人';
-  const sectRankLabel = SECT_RANK_LABELS[sectProfile.rank] || (sectProfile.rank ? sectProfile.rank : '散人');
+  const rawSectName = typeof sectProfile.sectName === 'string' ? sectProfile.sectName.trim() : '';
+  const sectName = isXianxia
+    ? ((!rawSectName || rawSectName === '江湖散人' || rawSectName === '散修' || sectProfile.sectId === 'none')
+        ? '散修'
+        : (rawSectName.startsWith('宗门') ? rawSectName : `宗门·${rawSectName}`))
+    : (rawSectName || '江湖散人');
+  const sectRankLabel = (isXianxia && (!sectProfile.rank || sectProfile.rank === 'none'))
+    ? '散修'
+    : (SECT_RANK_LABELS[sectProfile.rank] || (sectProfile.rank ? sectProfile.rank : '散人'));
   const isSectTraitor = sectProfile.status === 'traitor';
   const isSectActive = sectProfile.status === 'active';
   const sectContribution = Number.isFinite(Number(sectProfile.contribution)) ? Number(sectProfile.contribution) : 0;
   const derivedStats = computeDerivedStats(safeDossier);
+
+  const tabs = [
+    { key: 'stats', label: '行迹' },
+    { key: 'martial', label: isXianxia ? '功法' : '武学' },
+    { key: 'gear', label: isXianxia ? '储物袋' : '行囊' }
+  ];
 
   return (
     <div className="status-panel hud-panel">
@@ -90,11 +118,7 @@ export function StatusPanel({
         <>
           {enableDossier && (
             <div className="jy-dossier-tabs" role="tablist" aria-label="卷宗页签">
-              {[
-                { key: 'stats', label: '行迹' },
-                { key: 'martial', label: '武学' },
-                { key: 'gear', label: '行囊' }
-              ].map((tab) => {
+              {tabs.map((tab) => {
                 const isActive = currentTab === tab.key;
                 return (
                   <button
@@ -156,9 +180,11 @@ export function StatusPanel({
                   <div className="jy-dossier-row">
                     <div className="jy-dossier-badges">
                       <span className="jy-dossier-name">{sectName}</span>
-                      <span className="jy-dossier-tag">{sectRankLabel}</span>
+                      {(!isXianxia || sectRankLabel !== sectName) && (
+                        <span className="jy-dossier-tag">{sectRankLabel}</span>
+                      )}
                       {isSectTraitor && (
-                        <span className="jy-dossier-tag jy-sect-traitor">叛师</span>
+                        <span className="jy-dossier-tag jy-sect-traitor">{isXianxia ? '叛宗' : '叛师'}</span>
                       )}
                     </div>
                     {isSectActive && (
@@ -166,8 +192,8 @@ export function StatusPanel({
                     )}
                   </div>
                   <div className="jy-dossier-subrow">
-                    <span className="jy-dossier-tag">劲力 {derivedStats.totalAtk}</span>
-                    <span className="jy-dossier-tag">护身 {derivedStats.totalDef}</span>
+                    <span className="jy-dossier-tag">{isXianxia ? '攻伐' : '劲力'} {derivedStats.totalAtk}</span>
+                    <span className="jy-dossier-tag">{isXianxia ? '护体' : '护身'} {derivedStats.totalDef}</span>
                     <span className="jy-dossier-tag">修正 {formatSigned(derivedStats.combatRollMod)}</span>
                   </div>
                 </div>
@@ -179,7 +205,7 @@ export function StatusPanel({
           <div className="status-section jy-attrs-section">
             <div className="jy-section-heading">
               <span className="jy-heading-bar" aria-hidden="true" />
-              <h3 className="jy-heading-text">根骨与修为</h3>
+              <h3 className="jy-heading-text">{isXianxia ? '灵根与修为' : '根骨与修为'}</h3>
             </div>
             <div className="attributes-list">
               {globalAttributes.length === 0 ? (
@@ -255,6 +281,10 @@ export function StatusPanel({
               onUseItem={onUseItem}
               onPromoteCodex={onPromoteCodex}
               promotedCodexIds={promotedCodexIds}
+              story={story}
+              gameState={gameState}
+              storyKey={storyKey}
+              isXianxia={isXianxia}
             />
           )}
         </>
@@ -270,6 +300,9 @@ export function StatusPanel({
           drawingStatus={drawingStatus}
           onPromoteCodex={onPromoteCodex}
           promotedCodexIds={promotedCodexIds}
+          story={story}
+          gameState={gameState}
+          isXianxia={isXianxia}
         />
       )}
     </div>

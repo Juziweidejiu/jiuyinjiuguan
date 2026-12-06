@@ -22,12 +22,21 @@ import {
   sanitizeNarrativeText,
   computeDerivedStats,
   useDossierItem as resolveDossierItemUse,
-  normalizeName
+  normalizeName,
+  hasBlacklistedTerm
 } from '../utils/dossierEngine';
 import {
   createCompendiumLookup,
   buildCompendiumContextBlock
 } from '../utils/jiuyinCompendium';
+import {
+  buildFanrenCompendiumPrompt,
+  FANREN_ARTS,
+  FANREN_EQUIPMENT,
+  FANREN_TALISMANS,
+  FANREN_PILLS,
+  FANREN_ARRAYS_AND_MATERIALS
+} from '../utils/fanrenCompendium';
 
 const CUSTOM_STORIES_STORAGE_KEY = 'ltrpg_custom_stories';
 
@@ -73,9 +82,31 @@ const VALID_OVERLAY_NPC_TIERS = new Set(['mortal', 'novice', 'adept', 'master', 
 const OVERLAY_NPC_TIER_ALIASES = { grassroots: 'mortal', elite: 'adept' };
 const VALID_OVERLAY_EQUIP_SLOTS = new Set(['weapon', 'armor', 'accessory']);
 const VALID_OVERLAY_EQUIP_TIERS = new Set(['凡品', '良品', '百炼', '奇珍']);
+const XIANXIA_OVERLAY_EQUIP_TIERS = new Set(['下品法器', '上品法器', '符宝', '法宝']);
+const XIANXIA_OVERLAY_EQUIP_TIER_ALIAS = { 中品法器: '下品法器', 顶阶法器: '上品法器', 伪法宝: '符宝', 本命法宝: '法宝', 上古奇宝: '法宝' };
 const VALID_OVERLAY_ITEM_CATEGORIES = new Set(['consumable', 'manual', 'curio']);
+const XIANXIA_OVERLAY_ITEM_CATEGORY_ALIAS = {
+  pill: 'consumable',
+  elixir: 'consumable',
+  talisman: 'consumable',
+  jade_slip: 'manual',
+  formation: 'curio',
+  material: 'curio',
+  丹药: 'consumable',
+  符箓: 'consumable',
+  玉简: 'manual',
+  功法: 'manual',
+  术法: 'manual',
+  秘籍: 'manual',
+  阵盘: 'curio',
+  灵材: 'curio',
+  灵草: 'curio',
+  妖丹: 'curio',
+  灵矿: 'curio',
+  奇物: 'curio'
+};
 const VALID_OVERLAY_ITEM_USE_MODES = new Set(['instant', 'combat_buff', 'study', 'curio']);
-const OVERLAY_L0_L1_BLACKLIST_RE = /灵气|灵力|灵脉|灵石|筑基|炼气|金丹|元婴|化神|渡劫|飞升|法宝|飞剑|雷劫|洞天福地|灵根|叮|宿主|系统面板|任务已发放|奖励已到账|恭喜宿主|签到|抽卡|氪金|属性点|经验值|魂穿|金币|银币|元宝|钻石|点券|魔力|法力值|血瓶|哥布林|史莱姆|超古代|远古文明|失落科技|先祖遗迹|青铜守卫|古代傀儡|瞳孔骤缩|倒吸一口凉气|桀桀|血雾弥漫|脑浆迸裂|嘴角勾起一抹弧度|恐怖如斯|气息暴涨|节节攀升|传世|走火入魔|石桥镇|六合行会|天工匠门|芦洲|漕帮|发条木甲|山魈|胶妖|箱魅/;
+const VALID_OVERLAY_BUFF_ACTIONS = new Set(['conflict', 'stealth', 'craft', 'explore', 'social', 'all']);
 
 const sanitizeOverlayStoryId = (storyId) => {
   const cleaned = String(storyId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -112,11 +143,11 @@ const normalizeOfflineCodexId = (rawId, bucket, name) => {
   return `codex_${hashOverlayString(`${bucket}:${name}`)}`;
 };
 
-const containsOverlayBlacklistedText = (value) => {
-  if (typeof value === 'string') return OVERLAY_L0_L1_BLACKLIST_RE.test(value);
-  if (Array.isArray(value)) return value.some((item) => containsOverlayBlacklistedText(item));
+const containsOverlayBlacklistedText = (value, options = {}) => {
+  if (typeof value === 'string') return hasBlacklistedTerm(value, options);
+  if (Array.isArray(value)) return value.some((item) => containsOverlayBlacklistedText(item, options));
   if (value && typeof value === 'object') {
-    return Object.values(value).some((v) => containsOverlayBlacklistedText(v));
+    return Object.values(value).some((v) => containsOverlayBlacklistedText(v, options));
   }
   return false;
 };
@@ -169,11 +200,17 @@ const sanitizeOverlayEffects = (rawEffects) => {
     }
   }
   let nextRollBuff = null;
-  if (rawEffects.nextRollBuff && typeof rawEffects.nextRollBuff === 'object' && !Array.isArray(rawEffects.nextRollBuff)) {
-    const rollMod = Number(rawEffects.nextRollBuff.rollMod);
-    const tag = typeof rawEffects.nextRollBuff.tag === 'string' ? rawEffects.nextRollBuff.tag.trim() : '';
+  const rawBuff = (rawEffects.nextRollBuff && typeof rawEffects.nextRollBuff === 'object' && !Array.isArray(rawEffects.nextRollBuff))
+    ? rawEffects.nextRollBuff
+    : (rawEffects.combatBuff && typeof rawEffects.combatBuff === 'object' && !Array.isArray(rawEffects.combatBuff) ? rawEffects.combatBuff : null);
+  if (rawBuff) {
+    const rollMod = Number(rawBuff.rollMod);
+    const tag = typeof rawBuff.tag === 'string' ? rawBuff.tag.trim() : '';
+    const actionClass = typeof rawBuff.actionClass === 'string' && VALID_OVERLAY_BUFF_ACTIONS.has(rawBuff.actionClass)
+      ? rawBuff.actionClass
+      : '';
     if (Number.isFinite(rollMod)) {
-      nextRollBuff = { rollMod, ...(tag ? { tag } : {}) };
+      nextRollBuff = { rollMod, ...(tag ? { tag } : {}), ...(actionClass ? { actionClass } : {}) };
     }
   }
   const unlockArtId = typeof rawEffects.unlockArtId === 'string' && rawEffects.unlockArtId.trim()
@@ -182,12 +219,25 @@ const sanitizeOverlayEffects = (rawEffects) => {
   return { attrDelta, nextRollBuff, unlockArtId };
 };
 
-const sanitizeOfflineOverlayEntry = (bucket, rawEntry, id) => {
+const resolveOverlayNpcTier = (rawTier, isXianxia = false) => {
+  const cleaned = typeof rawTier === 'string' ? rawTier.trim() : '';
+  const lower = cleaned.toLowerCase();
+  const mapped = OVERLAY_NPC_TIER_ALIASES[lower] || lower;
+  if (VALID_OVERLAY_NPC_TIERS.has(mapped)) return mapped;
+  if (isXianxia && cleaned) {
+    if (/元婴|化神|炼虚|合体|大乘|渡劫/.test(cleaned)) return 'grandmaster';
+    if (/结丹|金丹|假丹/.test(cleaned)) return 'master';
+    if (/筑基/.test(cleaned)) return 'adept';
+    if (/炼气/.test(cleaned)) return 'novice';
+    if (/凡人|俗世|杂役/.test(cleaned)) return 'mortal';
+  }
+  return 'mortal';
+};
+
+const sanitizeOfflineOverlayEntry = (bucket, rawEntry, id, { isXianxia = false } = {}) => {
   const name = rawEntry.name.trim().slice(0, 40);
   if (bucket === 'npcs') {
-    const rawTier = typeof rawEntry.tier === 'string' ? rawEntry.tier.trim().toLowerCase() : '';
-    const mappedTier = OVERLAY_NPC_TIER_ALIASES[rawTier] || rawTier;
-    const tier = VALID_OVERLAY_NPC_TIERS.has(mappedTier) ? mappedTier : 'mortal';
+    const tier = resolveOverlayNpcTier(rawEntry.tier, isXianxia);
     const rawSect = typeof rawEntry.sectId === 'string' ? rawEntry.sectId.trim() : '';
     const sectId = rawSect && !['null', 'undefined', 'n/a', '无'].includes(rawSect.toLowerCase())
       ? rawSect.slice(0, 40)
@@ -211,7 +261,14 @@ const sanitizeOfflineOverlayEntry = (bucket, rawEntry, id) => {
   }
   if (bucket === 'equipment') {
     const slot = VALID_OVERLAY_EQUIP_SLOTS.has(rawEntry.slot) ? rawEntry.slot : 'weapon';
-    const tier = VALID_OVERLAY_EQUIP_TIERS.has(rawEntry.tier) ? rawEntry.tier : '凡品';
+    const rawTier = typeof rawEntry.tier === 'string' ? rawEntry.tier.trim() : '';
+    let tier = '凡品';
+    if (isXianxia) {
+      const aliased = XIANXIA_OVERLAY_EQUIP_TIER_ALIAS[rawTier] || rawTier;
+      tier = (XIANXIA_OVERLAY_EQUIP_TIERS.has(aliased) || VALID_OVERLAY_EQUIP_TIERS.has(aliased)) ? aliased : '下品法器';
+    } else {
+      tier = VALID_OVERLAY_EQUIP_TIERS.has(rawTier) ? rawTier : '凡品';
+    }
     return {
       id,
       name,
@@ -221,15 +278,19 @@ const sanitizeOfflineOverlayEntry = (bucket, rawEntry, id) => {
       summary: typeof rawEntry.summary === 'string' ? rawEntry.summary.trim() : ''
     };
   }
-  const category = VALID_OVERLAY_ITEM_CATEGORIES.has(rawEntry.category) ? rawEntry.category : 'consumable';
-  const useMode = VALID_OVERLAY_ITEM_USE_MODES.has(rawEntry.useMode) ? rawEntry.useMode : 'instant';
+  const rawCat = typeof rawEntry.category === 'string' ? rawEntry.category.trim() : '';
+  const mappedCat = isXianxia ? (XIANXIA_OVERLAY_ITEM_CATEGORY_ALIAS[rawCat] || rawCat) : rawCat;
+  const category = VALID_OVERLAY_ITEM_CATEGORIES.has(mappedCat) ? mappedCat : 'consumable';
+  const effects = sanitizeOverlayEffects(rawEntry.effects);
+  const fallbackUseMode = category === 'manual' ? 'study' : (category === 'curio' ? 'curio' : (effects.nextRollBuff ? 'combat_buff' : 'instant'));
+  const useMode = VALID_OVERLAY_ITEM_USE_MODES.has(rawEntry.useMode) ? rawEntry.useMode : fallbackUseMode;
   return {
     id,
     name,
     category,
     useMode,
     req: sanitizeOverlayReq(rawEntry.req),
-    effects: sanitizeOverlayEffects(rawEntry.effects),
+    effects,
     narrativeCue: typeof rawEntry.narrativeCue === 'string' ? rawEntry.narrativeCue.trim() : '',
     summary: typeof rawEntry.summary === 'string' ? rawEntry.summary.trim() : ''
   };
@@ -285,12 +346,18 @@ export const promoteOfflineCodexEntry = (storyId, bucket, rawEntry) => {
   if (typeof rawEntry.name !== 'string' || !rawEntry.name.trim()) {
     return { ok: false, error: '条目名称不能为空' };
   }
-  if (containsOverlayBlacklistedText(rawEntry)) {
-    return { ok: false, error: '条目包含明代写实武侠禁用词，已被拦截' };
+  const isXianxia = storyId.trim() === 'fanren_xiuxian' || rawEntry.genre === 'xianxia';
+  if (containsOverlayBlacklistedText(rawEntry, { storyId: storyId.trim(), genre: rawEntry.genre })) {
+    return {
+      ok: false,
+      error: isXianxia
+        ? '条目包含修仙禁忌出戏词（系统/网游/西幻/油腻套话等），已被拦截'
+        : '条目包含明代写实武侠禁用词，已被拦截'
+    };
   }
 
   const normalizedId = normalizeOfflineCodexId(rawEntry.id, bucket, rawEntry.name.trim());
-  const entry = sanitizeOfflineOverlayEntry(bucket, rawEntry, normalizedId);
+  const entry = sanitizeOfflineOverlayEntry(bucket, rawEntry, normalizedId, { isXianxia });
   const overlay = getOfflineCodexOverlay(storyId);
   const list = overlay[bucket].filter((item) => item && item.id !== normalizedId);
   list.push(entry);
@@ -315,8 +382,7 @@ export const deleteOfflineCodexEntry = (storyId, bucket, entryId) => {
   return { ok: true, overlay };
 };
 
-const createOfflineCompendiumLookup = (storyId) => {
-  const base = createCompendiumLookup();
+const createOfflineCompendiumLookup = (storyId, story = null) => {
   const overlay = storyId ? getOfflineCodexOverlay(storyId) : null;
   const findOverlay = (list, idOrName) => {
     if (!Array.isArray(list) || typeof idOrName !== 'string' || !idOrName.trim()) return null;
@@ -324,6 +390,16 @@ const createOfflineCompendiumLookup = (storyId) => {
     const norm = normalizeName(raw);
     return list.find((e) => e && (e.id === raw || e.name === raw || (norm && normalizeName(e.name) === norm))) || null;
   };
+  if (storyId === 'fanren_xiuxian' || story?.genre === 'xianxia') {
+    const baseItems = [...FANREN_TALISMANS, ...FANREN_PILLS, ...FANREN_ARRAYS_AND_MATERIALS];
+    return {
+      findMartial: () => null,
+      findNeigong: (idOrName) => findOverlay(FANREN_ARTS, idOrName),
+      findGear: (idOrName) => findOverlay(FANREN_EQUIPMENT, idOrName) || findOverlay(overlay?.equipment, idOrName),
+      findItem: (idOrName) => findOverlay(baseItems, idOrName) || findOverlay(overlay?.items, idOrName)
+    };
+  }
+  const base = createCompendiumLookup();
   return {
     findMartial: base.findMartial,
     findNeigong: base.findNeigong,
@@ -336,8 +412,9 @@ export const useOfflineDossierItem = (gameState, itemId) => {
   if (!gameState || typeof gameState !== 'object' || !gameState.playerDossier) {
     return { ok: false, reason: '当前剧本未开启武学行囊档案' };
   }
-  const lookup = createOfflineCompendiumLookup(gameState.storyId);
-  const res = resolveDossierItemUse(gameState.playerDossier, itemId, gameState, lookup);
+  const dossierOptions = { storyId: gameState.storyId, genre: gameState.genre };
+  const lookup = createOfflineCompendiumLookup(gameState.storyId, { genre: gameState.genre });
+  const res = resolveDossierItemUse(gameState.playerDossier, itemId, gameState, lookup, dossierOptions);
   if (!res.ok) {
     return { ok: false, reason: res.reason || '物品使用失败' };
   }
@@ -365,6 +442,7 @@ export const useOfflineDossierItem = (gameState, itemId) => {
     ...gameState,
     playerDossier: res.nextDossier,
     playerAttributes: res.nextAttributes,
+    ...(res.nextAttributeMax ? { playerAttributeMax: res.nextAttributeMax } : {}),
     activeBuffs: nextActiveBuffs,
     pendingItemEvents: nextPendingItemEvents
   };
@@ -405,7 +483,14 @@ export const initGameState = (story) => {
       longTermGoal: '',
       disposition: resolveFallbackDisposition({ disposition: npc.disposition, status }),
       stanceIntent: npc.stanceIntent || '',
-      status
+      status,
+      ...(story.genre === 'xianxia' ? {
+        ...(npc.tier !== undefined ? { tier: npc.tier } : {}),
+        ...(npc.sectId !== undefined ? { sectId: npc.sectId } : {}),
+        ...(npc.quirk !== undefined ? { quirk: npc.quirk } : {}),
+        ...(Array.isArray(npc.teachableArts) ? { teachableArts: [...npc.teachableArts] } : {}),
+        ...(Array.isArray(npc.lootTags) ? { lootTags: [...npc.lootTags] } : {})
+      } : {})
     };
   });
 
@@ -449,6 +534,7 @@ export const initGameState = (story) => {
 
   const gameState = {
     storyId: story.id,
+    ...(story.genre ? { genre: story.genre } : {}),
     playerAttributes: playerAttrs,
     playerAttributeMax: playerAttrMax,
     npcs,
@@ -465,7 +551,9 @@ export const initGameState = (story) => {
     chaosLevel: 20,
     chaosCooldown: 0,
     pendingHooks: [],
-    worldClocks: [],
+    worldClocks: Array.isArray(story.worldClocks)
+      ? story.worldClocks.map((c) => (c && typeof c === 'object' ? { ...c } : null)).filter(Boolean)
+      : [],
     activeBuffs: [],
     pendingItemEvents: [],
     currentChoices: choices
@@ -752,6 +840,7 @@ export const fetchLLMDirector = async ({
     : buildDirectorChaosPromptBlock({ gameState });
 
   const dossierEnabled = isDossierEnabledStory(story, gameState);
+  const isXianxia = story?.genre === 'xianxia' || story?.id === 'fanren_xiuxian' || gameState?.storyId === 'fanren_xiuxian' || gameState?.genre === 'xianxia';
   const derivedStats = dossierEnabled ? computeDerivedStats(gameState.playerDossier) : null;
   const sectProfile = dossierEnabled ? gameState.playerDossier?.sectProfile : null;
   const pendingItemEvents = Array.isArray(gameState.pendingItemEvents)
@@ -761,26 +850,37 @@ export const fetchLLMDirector = async ({
     ? `\n\n【本幕前序物品使用即时事件（须在本次正文自然呼应并消化）】：\n${pendingItemEvents.map(e => `- ${typeof e === 'string' ? e : (e.summary || e.text || JSON.stringify(e))}`).join('\n')}`
     : '';
   const dossierDerivedContext = dossierEnabled
-    ? `\n主角门派身份：${sectProfile?.sectName || '江湖散人'}（阶位:${sectProfile?.rank || 'none'} | 贡献:${sectProfile?.contribution ?? 0} | 状态:${sectProfile?.status || 'free'}）\n装备衍生战力：攻击+${derivedStats.totalAtk} | 防御+${derivedStats.totalDef} | 气血上限+${derivedStats.maxHpBonus} | 交手骰修正${derivedStats.combatRollMod >= 0 ? `+${derivedStats.combatRollMod}` : derivedStats.combatRollMod} | 潜踪骰修正${derivedStats.stealthRollMod >= 0 ? `+${derivedStats.stealthRollMod}` : derivedStats.stealthRollMod}`
+    ? `\n主角${isXianxia ? '宗门' : '门派'}身份：${sectProfile?.sectName || (isXianxia ? '无宗散修' : '江湖散人')}（阶位:${sectProfile?.rank || 'none'} | 贡献:${sectProfile?.contribution ?? 0} | 状态:${sectProfile?.status || 'free'}）\n${isXianxia ? '法器' : '装备'}衍生战力：攻击+${derivedStats.totalAtk} | 防御+${derivedStats.totalDef} | 气血上限+${derivedStats.maxHpBonus} | 交手骰修正${derivedStats.combatRollMod >= 0 ? `+${derivedStats.combatRollMod}` : derivedStats.combatRollMod} | 潜踪骰修正${derivedStats.stealthRollMod >= 0 ? `+${derivedStats.stealthRollMod}` : derivedStats.stealthRollMod}`
     : '';
   const compendiumBlock = dossierEnabled
-    ? buildCompendiumContextBlock({
-      gameState,
-      playerInput,
-      matchedTriggers,
-      storyId: story?.id,
-      story
-    })
+    ? (isXianxia
+      ? buildFanrenCompendiumPrompt({ gameState, playerInput, matchedTriggers })
+      : buildCompendiumContextBlock({
+        gameState,
+        playerInput,
+        matchedTriggers,
+        storyId: story?.id,
+        story
+      }))
     : '';
   const dossierPromptRules = dossierEnabled
-    ? `\n\n【武学行囊与叙事隔离铁律】：
+    ? (isXianxia
+      ? `\n\n【修仙行囊与叙事隔离铁律】：
+1. 斗法拆招须在返回 JSON 的隐藏推演槽 "combatEval" 中暗自推演起手、御器、护罩与相生相克（绝不写入正文与历史）。
+2. 文案红线：放行古典修仙词（灵气、灵石、筑基、结丹、符宝、阵盘、寿元、心魔等），严禁系统面板/签到/抽卡/网文油腻词与顾/陆/裴/墨/楚/季/洛/慕容/南宫/沈姓氏，亦严禁“实招、虚招、架招、怒招、(第X层)”等机械术语。
+3. 主角功法、法器、丹药与符箓变更须通过 "dossierChanges" 增量字段返回（无变化可省略或传 {}），优先选用百宝图录 ID；宗门变动通过 sectChange 落账，严守单宗门锁、大境界瓶颈与夺宝残存印记（未经抹印佩戴/销赃将招同门追索）规则。
+4. 【四档法器/丹符/动态 NPC 生成规则预算表】：
+   - 法器边界（下品法器/上品法器/符宝/法宝，按法力<80限上品法器/<200限符宝）：下品法器(兵atk2~6,甲def1~4/hp+0~10,饰单项≤5)；上品法器(兵atk7~14/roll+0~1,甲def5~10/hp+10~25,饰单项≤12)；符宝(兵atk15~26/roll+1~2,甲def11~18/hp+25~50,饰单项≤25)；法宝(兵atk27~42/roll+2,甲def19~28/hp+50~90,饰单项≤45)。动态 ID 用 dyn_eq_。
+   - 丹药符箓奇物规范：须含 category(consumable|manual|curio)、useMode(instant|combat_buff|study|curio)、effects({attrDelta,nextRollBuff,unlockArtId})、narrativeCue，动态 ID 用 dyn_item_。
+   - 动态 NPC：newNpc 须带 id(dyn_开头)、tier(mortal|novice|adept|master|grandmaster，坊市起步期上限 adept)、sectId、quirk(≤60字)、teachableArts(mortal/novice限1，adept限2)、lootTags(≤3)。`
+      : `\n\n【武学行囊与叙事隔离铁律】：
 1. 交手拆招须在返回 JSON 的隐藏推演槽 "combatEval" 中暗自推演起手、变招、架挡与刚柔劲路克制（绝不写入正文与历史）。
 2. "storyText" 正文与 NPC 对白严禁出现“实招、虚招、架招、怒招、阳刚属性、阴柔属性、太极相性”及“(第X层)”等机制标签与括号层数后缀，必须写出具体武学名称与传统动作白描。
 3. 主角武学、内功、佩带器具与行囊物品变更须通过 "dossierChanges" 增量字段返回（无变化可省略或传 {}），优先选用参考典籍 ID；若名录外自创须守明代写实武侠且填齐招式结构。
 4. 【四档品阶装备/物品/动态 NPC 生成规则预算表】：
    - 装备边界（凡品/良品/百炼/奇珍，按内力<20限良品/<80限百炼）：凡品(兵atk2~6,甲def1~4/hp+0~10,饰单项≤5)；良品(兵atk7~14/roll+0~1,甲def5~10/hp+10~25,饰单项≤12)；百炼(兵atk15~26/roll+1~2,甲def11~18/hp+25~50,饰单项≤25)；奇珍(兵atk27~42/roll+2,甲def19~28/hp+50~90,饰单项≤45)。武器带 weaponType 与 traits(易损/利刃/破甲/轻灵/断金/淬毒/隐匿/固本)，动态 ID 用 dyn_eq_。
    - 物品规范：须含 category(consumable|manual|curio)、useMode(instant|combat_buff|study|curio)、effects({attrDelta,nextRollBuff,unlockArtId})、narrativeCue，动态 ID 用 dyn_item_。
-   - 动态 NPC：newNpc 须带 id(dyn_开头)、tier(mortal|novice|adept|master|grandmaster，新手村上限 adept)、sectId、quirk(≤60字)、teachableArts(mortal/novice限1，adept限2)、lootTags(≤3)。`
+   - 动态 NPC：newNpc 须带 id(dyn_开头)、tier(mortal|novice|adept|master|grandmaster，新手村上限 adept)、sectId、quirk(≤60字)、teachableArts(mortal/novice限1，adept限2)、lootTags(≤3)。`)
     : '';
   const dossierSchemaBlock = dossierEnabled
     ? `
@@ -1037,7 +1137,8 @@ export const executeAction = async ({
     fateResult,
     oracleResult,
     clockResult: preClockResult,
-    gameState: currentGameState
+    gameState: currentGameState,
+    story
   });
 
   let parsed = null;
@@ -1143,6 +1244,10 @@ export const executeAction = async ({
 
     let dossierGuardNotes = [];
     const extraClockUpdates = [];
+    const dossierOptions = {
+      storyId: story?.id || currentGameState.storyId,
+      genre: story?.genre || currentGameState.genre
+    };
     if (dossierEnabled) {
       const dossierResult = applyDossierChanges({
         gameState: currentGameState,
@@ -1151,7 +1256,8 @@ export const executeAction = async ({
         triggerGrants,
         fateResult,
         story,
-        compendiumLookup: createOfflineCompendiumLookup(story?.id || currentGameState.storyId)
+        compendiumLookup: createOfflineCompendiumLookup(story?.id || currentGameState.storyId, story),
+        options: dossierOptions
       });
       currentGameState.playerDossier = dossierResult.nextDossier;
       const hasGearAttr = Array.isArray(story?.globalAttributes) && story.globalAttributes.some(a => a?.key === 'gear');
@@ -1196,7 +1302,8 @@ export const executeAction = async ({
       const npcExt = sanitizeNpcExtensions(guardedDirector.newNpc, currentGameState.npcs[id], {
         id,
         currentLocation: currentGameState.currentLocation || '',
-        isNewNpc: !currentGameState.npcs[id]
+        isNewNpc: !currentGameState.npcs[id],
+        ...dossierOptions
       });
       currentGameState.npcs[id] = {
         name,
@@ -1214,7 +1321,7 @@ export const executeAction = async ({
     }
 
     const cleanStoryText = dossierEnabled
-      ? (sanitizeNarrativeText(guardedDirector.storyText) || guardedDirector.storyText)
+      ? (sanitizeNarrativeText(guardedDirector.storyText, dossierOptions) || guardedDirector.storyText)
       : guardedDirector.storyText;
 
     const finalStoryText = nearDeathTriggered
@@ -1241,11 +1348,11 @@ export const executeAction = async ({
     const choices = rawChoices
       .map((c) => {
         if (typeof c === 'string') {
-          const text = (dossierEnabled ? sanitizeNarrativeText(c) : c).trim();
+          const text = (dossierEnabled ? sanitizeNarrativeText(c, dossierOptions) : c).trim();
           return text ? { text } : null;
         }
         if (c && typeof c === 'object' && typeof c.text === 'string') {
-          const text = (dossierEnabled ? sanitizeNarrativeText(c.text) : c.text).trim();
+          const text = (dossierEnabled ? sanitizeNarrativeText(c.text, dossierOptions) : c.text).trim();
           return text ? { ...c, text } : null;
         }
         return null;

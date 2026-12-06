@@ -21,6 +21,8 @@ _暂无进行中 P0 / P1 任务。_
 
 ## 已完成里程碑（近期摘要）
 
+- [x] **FEAT-005**：《问道凡尘：青松坊市》v2 凡人流修仙沙盒剧本（`fanren_xiuxian.json` 9 属性/14 NPC/20 触发器/慢热开局 + 双端 88 项百宝词典 `fanrenCompendium.js` + 武侠/修仙黑名单按题材隔离 + 三阶修仙神谕池 + 4 档法器钳制与 Codex 隔离 + 修仙语境 UI），经独立红队 QA 验收 **PASS**（服务端 107/107、前端 74/74、4 对同构 SHA256 一致、武侠零回归）。
+
 - [x] **FEAT-004**：《问剑九阴：江湖草莽》独立剧本（`jiuyin_mortal.json`）与双端同构全机制重构（三档 DC/搏命/12&2 极值/3 层神谕池 + 门派锁/四档品阶数值化/动态生成四步 Clamp/`useDossierItem` + 外置只增 Codex Overlay 扩展池），经独立红队 QA 复测销单 **PASS**。
   - [x] **FIX-006**：补齐 `server/index.js` `/api/game/action` 对动态 `newNpc` 接入 `sanitizeNpcExtensions` 与新手村/传功锁校验，附服务端回归测试。
   - [x] **FIX-007**：双端 `normalizeCodexId`（`server/utils/codexOverlay.js` & `client/src/services/standaloneEngine.js`）保留中文字符并兜底短哈希，消除 `dyn_eq_<中文>`/`dyn_item_<中文>` 坍缩覆盖与状态丢失，附双端回归测试。

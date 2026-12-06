@@ -385,3 +385,159 @@ test('server & client sanitizeNpcExtensions enforce invalid tier fallback and mo
   assert.deepEqual(sOut.teachableArts, ['绝世神功']);
   assert.deepEqual(sOut.lootTags, ['银票', '药膏', '干粮']);
 });
+
+test('codexOverlay isolates blacklist for fanren_xiuxian, supports xianxia 4 gear tiers and item categories, while wuxia keeps blocking xianxia terms', (t) => {
+  const tmpDir = makeTempDir();
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  // 1. 武侠剧本继续严拦修仙词
+  assert.equal(
+    promoteCodexEntry('jiuyin_sandbox', 'equipment', {
+      name: '青竹飞剑',
+      slot: 'weapon',
+      tier: '下品法器',
+      summary: '蕴含灵气的低阶法宝'
+    }, tmpDir).ok,
+    false
+  );
+
+  // 2. fanren_xiuxian 放行古典修仙词，但仍拦系统/出戏/油腻词
+  assert.equal(
+    promoteCodexEntry('fanren_xiuxian', 'items', {
+      name: '系统签到礼包',
+      summary: '恭喜宿主领取经验值'
+    }, tmpDir).ok,
+    false
+  );
+
+  // 3. 收录修仙 4 档法器/符宝/法宝
+  for (const [id, name, tier] of [
+    ['eq_qingzhu', '青竹飞剑', '下品法器'],
+    ['eq_zimu', '子母追魂刃', '上品法器'],
+    ['eq_chixiao', '符宝·赤霄剑影', '符宝'],
+    ['eq_qinglian', '青莲本命剑阵', '法宝']
+  ]) {
+    const res = promoteCodexEntry('fanren_xiuxian', 'equipment', {
+      id,
+      name,
+      slot: 'weapon',
+      tier,
+      stats: { weaponType: '飞剑', atk: 12, rollMod: 1 },
+      summary: '引灵力催动的古修器物'
+    }, tmpDir);
+    assert.equal(res.ok, true, `应允许收录修仙装备 ${name}`);
+    assert.equal(res.entry.tier, tier);
+  }
+
+  // 4. 收录修仙丹药 / 符箓 / 玉简 / 阵盘与修仙 NPC
+  const pillRes = promoteCodexEntry('fanren_xiuxian', 'items', {
+    name: '黄龙丹',
+    category: '丹药',
+    effects: { attrDelta: { neili: 20, injury: 4 } },
+    summary: '炼气期日常吐纳灵丹'
+  }, tmpDir);
+  assert.equal(pillRes.ok, true);
+  assert.equal(pillRes.entry.category, 'consumable');
+  assert.equal(pillRes.entry.useMode, 'instant');
+
+  const talismanRes = promoteCodexEntry('fanren_xiuxian', 'items', {
+    name: '火弹符',
+    category: '符箓',
+    effects: { combatBuff: { rollMod: 1, tag: '火弹符', actionClass: 'conflict' } },
+    summary: '瞬发赤红火球的初阶攻击符箓'
+  }, tmpDir);
+  assert.equal(talismanRes.ok, true);
+  assert.equal(talismanRes.entry.category, 'consumable');
+  assert.equal(talismanRes.entry.useMode, 'combat_buff');
+  assert.equal(talismanRes.entry.effects.nextRollBuff.actionClass, 'conflict');
+
+  const slipRes = promoteCodexEntry('fanren_xiuxian', 'items', {
+    name: '古修残缺玉简',
+    category: '玉简',
+    effects: { unlockArtId: 'ng_guixi' }
+  }, tmpDir);
+  assert.equal(slipRes.ok, true);
+  assert.equal(slipRes.entry.category, 'manual');
+  assert.equal(slipRes.entry.useMode, 'study');
+
+  const arrayRes = promoteCodexEntry('fanren_xiuxian', 'items', {
+    name: '小聚灵阵盘',
+    category: '阵盘',
+    summary: '耗下品灵石引动天地灵气'
+  }, tmpDir);
+  assert.equal(arrayRes.ok, true);
+  assert.equal(arrayRes.entry.category, 'curio');
+  assert.equal(arrayRes.entry.useMode, 'curio');
+
+  const npcRes = promoteCodexEntry('fanren_xiuxian', 'npcs', {
+    name: '赵严',
+    sectId: 'qingshuang',
+    tier: '筑基后期',
+    quirk: '极重门规，对勤勉弟子暗中照拂',
+    teachableArts: ['厚土灵盾术', '青元剑芒'],
+    lootTags: ['青竹飞剑', '筑基丹线索'],
+    bio: '青霜谷外门执事，守山门检验灵根与灵石账册。'
+  }, tmpDir);
+  assert.equal(npcRes.ok, true);
+  assert.equal(npcRes.entry.tier, 'adept');
+});
+
+test('gameState (server & client) enforces 青松坊市 starter realm lock and reconciles genre: xianxia', () => {
+  const ctxMarket = { id: 'dyn_market_elder', currentLocation: '青松坊市·百宝阁', isNewNpc: true, genre: 'xianxia', storyId: 'fanren_xiuxian' };
+  const sMarket = serverSanitizeNpcExtensions({ tier: '元婴', teachableArts: ['A', 'B', 'C'] }, {}, ctxMarket);
+  const cMarket = clientSanitizeNpcExtensions({ tier: '元婴', teachableArts: ['A', 'B', 'C'] }, {}, ctxMarket);
+  assert.deepEqual(sMarket, cMarket);
+  assert.equal(sMarket.tier, 'adept');
+  assert.deepEqual(sMarket.teachableArts, ['A', 'B']);
+
+  const ctxOutside = { id: 'dyn_sea_elder', currentLocation: '沧溟拍卖行', isNewNpc: true, genre: 'xianxia', storyId: 'fanren_xiuxian' };
+  const sOutside = serverSanitizeNpcExtensions({ tier: '元婴', teachableArts: ['A', 'B', 'C'] }, {}, ctxOutside);
+  const cOutside = clientSanitizeNpcExtensions({ tier: '元婴', teachableArts: ['A', 'B', 'C'] }, {}, ctxOutside);
+  assert.deepEqual(sOutside, cOutside);
+  assert.equal(sOutside.tier, 'grandmaster');
+  assert.equal(sOutside.teachableArts.length, 3);
+
+  const trackedResS = serverSanitizeTracker(
+    { currentLocation: '青松坊市早市', npcs: { dyn_rogue: { tier: 'grandmaster', teachableArts: ['法1', '法2', '法3'] } } },
+    { storyId: 'fanren_xiuxian', genre: 'xianxia', currentLocation: '青松坊市', npcs: {} }
+  );
+  const trackedResC = clientSanitizeTracker(
+    { currentLocation: '青松坊市早市', npcs: { dyn_rogue: { tier: 'grandmaster', teachableArts: ['法1', '法2', '法3'] } } },
+    { storyId: 'fanren_xiuxian', genre: 'xianxia', currentLocation: '青松坊市', npcs: {} }
+  );
+  assert.equal(trackedResS.npcs.dyn_rogue.tier, 'adept');
+  assert.equal(trackedResC.npcs.dyn_rogue.tier, 'adept');
+
+  const xianxiaStory = {
+    id: 'fanren_xiuxian',
+    genre: 'xianxia',
+    enableDossier: true,
+    globalAttributes: [
+      { key: 'hp', name: '气血', default: 100, min: 0, max: 100 },
+      { key: 'neili', name: '法力', default: 15, min: 0, max: 120, hardMax: 600 },
+      { key: 'lifespan', name: '寿元', default: 110, min: 0, max: 110, hardMax: 800 }
+    ],
+    npcTemplates: [
+      { id: 'npc_chen', name: '陈青石', description: '青松小院邻居散修', tier: 'novice', sectId: 'none', disposition: 'friendly' }
+    ]
+  };
+  const save = {
+    storyId: 'fanren_xiuxian',
+    playerAttributes: { hp: 90, neili: 20 },
+    playerDossier: {
+      equipment: { weapon: { id: 'eq_qingzhu', name: '青竹飞剑', slot: 'weapon', tier: '下品法器', gearBonus: 12, stats: { weaponType: '飞剑', atk: 4, rollMod: 1, traits: ['聚灵'] } }, armor: null, accessory: null },
+      bag: { gears: [], items: [{ id: 'it_fu', name: '火弹符', category: '符箓', qty: 3 }] }
+    }
+  };
+  const sRec = serverReconcile(structuredClone(save), xianxiaStory);
+  const cRec = clientReconcile(structuredClone(save), xianxiaStory);
+  for (const st of [sRec, cRec]) {
+    assert.equal(st.genre, 'xianxia');
+    assert.equal(st.playerAttributes.lifespan, 110);
+    assert.equal(st.npcs.npc_chen.tier, 'novice');
+    assert.equal(st.npcs.npc_chen.disposition, 'friendly');
+    assert.equal(st.playerDossier.equipment.weapon.stats.weaponType, '飞剑');
+    assert.deepEqual(st.playerDossier.equipment.weapon.stats.traits, ['聚灵']);
+    assert.equal(st.playerDossier.bag.items[0].category, 'consumable');
+  }
+});

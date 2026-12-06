@@ -1018,3 +1018,245 @@ test('POST /api/game/action preserves dynamic newNpc extensions and enforces sta
     globalThis.fetch = originalFetch;
   }
 });
+
+test('fanren_xiuxian E2E: /api/game/init, /api/game/action, /api/game/use-item, and /api/codex/fanren_xiuxian', async () => {
+  const savesDir = path.join(__dirname, '../saves');
+  const savePath = path.join(savesDir, 'fanren_xiuxian.json');
+  const overlayPath = path.join(savesDir, 'codex_overlay_fanren_xiuxian.json');
+  const prevSave = fs.existsSync(savePath) ? fs.readFileSync(savePath, 'utf-8') : null;
+  const prevOverlay = fs.existsSync(overlayPath) ? fs.readFileSync(overlayPath, 'utf-8') : null;
+  const originalFetch = globalThis.fetch;
+  const origRandom = Math.random;
+
+  try {
+    if (fs.existsSync(savePath)) fs.unlinkSync(savePath);
+    if (fs.existsSync(overlayPath)) fs.unlinkSync(overlayPath);
+    Math.random = () => 0.7;
+
+    // 1. /api/game/init: 9 attributes, 14 NPCs, 3 initial choices, 2 slow-burn clocks
+    const initRes = await originalFetch(`${baseUrl}/api/game/init`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storyId: 'fanren_xiuxian' })
+    });
+    assert.strictEqual(initRes.status, 200);
+    const initData = await initRes.json();
+    assert.strictEqual(initData.gameState.storyId, 'fanren_xiuxian');
+    assert.strictEqual(initData.gameState.genre, 'xianxia');
+    assert.strictEqual(Object.keys(initData.gameState.playerAttributes).length, 9);
+    assert.strictEqual(Object.keys(initData.gameState.npcs).length, 14);
+    assert.strictEqual(initData.choices.length, 3);
+    assert.strictEqual(initData.gameState.currentChoices.length, 3);
+    assert.strictEqual(initData.gameState.worldClocks.length, 2);
+    assert.ok(initData.gameState.worldClocks.some((c) => c.id === 'clock_blood_mist'));
+    assert.ok(initData.gameState.worldClocks.some((c) => c.id === 'clock_demon_invasion'));
+    assert.ok(initData.gameState.playerDossier);
+
+    // 2. /api/game/action: injects fanren compendium prompt, allows classical xianxia terms, blocks system/greasy terms
+    let capturedDirectorPrompt = '';
+    globalThis.fetch = async (url, options) => {
+      if (typeof url === 'string' && url.includes('/chat/completions')) {
+        const body = JSON.parse(options.body);
+        capturedDirectorPrompt = body.messages?.[0]?.content || '';
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [{
+              message: {
+                content: JSON.stringify({
+                  storyText: '青松坊市晨雾未散，你以灵石温养青竹飞剑，丹田法力渐趋圆融，距离筑基又近半步。',
+                  imagePrompt: 'ancient Chinese cultivator courtyard at dawn',
+                  attributeChanges: { player: { neili: 5 } },
+                  dossierChanges: {
+                    addNeigong: [
+                      { id: 'ng_sys_bad', name: '恭喜宿主签到神功', sect: '散修', summary: '系统面板奖励' }
+                    ],
+                    addGears: [
+                      {
+                        id: 'dyn_eq_qingfeng',
+                        name: '青锋飞剑',
+                        slot: 'weapon',
+                        tier: '上品法器',
+                        stats: { weaponType: '飞剑', atk: 12, rollMod: 1, traits: ['聚灵'] },
+                        summary: '吐纳灵气的青竹飞剑法器'
+                      }
+                    ],
+                    addItems: [
+                      {
+                        id: 'pill_huanglong',
+                        name: '黄龙丹',
+                        qty: 1
+                      },
+                      {
+                        id: 'dyn_item_bad_sys',
+                        name: '系统面板灵石礼袋',
+                        category: 'consumable',
+                        summary: '恭喜宿主签到'
+                      }
+                    ]
+                  },
+                  newNpc: {
+                    id: 'dyn_xiu_zhao',
+                    name: '赵铁柱',
+                    description: '坊市游方散修，身背旧剑匣。',
+                    disposition: 'neutral',
+                    tier: '筑基中期',
+                    sectId: 'sanxiumeng',
+                    status: { 好感度: 52 }
+                  },
+                  nextSuggestedChoices: ['盘膝吞服黄龙丹', '擦拭青锋飞剑', '去早市打听灵草']
+                })
+              }
+            }]
+          })
+        };
+      }
+      return originalFetch(url, options);
+    };
+
+    const actionRes = await originalFetch(`${baseUrl}/api/game/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerInput: '在青瓦小院内静坐吐纳，擦拭飞剑并打探灵石行市',
+        gameState: initData.gameState,
+        apiKey: 'test-mock-key',
+        baseUrl: 'https://mock.llm.local/v1',
+        modelName: 'gpt-4o-mini'
+      })
+    });
+    assert.strictEqual(actionRes.status, 200);
+    const actionData = await actionRes.json();
+
+    assert.ok(capturedDirectorPrompt.includes('问道凡尘·百宝图录与境界约束'));
+    assert.ok(capturedDirectorPrompt.includes('单宗门锁'));
+    assert.ok(capturedDirectorPrompt.includes('下品法器/上品法器/符宝/法宝'));
+    assert.strictEqual(capturedDirectorPrompt.includes('当前机缘关联参考典籍'), false);
+
+    assert.ok(actionData.storyText.includes('灵石'));
+    assert.ok(actionData.storyText.includes('飞剑'));
+    assert.ok(actionData.storyText.includes('筑基'));
+
+    const bagGears = actionData.gameState.playerDossier.bag.gears;
+    const bagItems = actionData.gameState.playerDossier.bag.items;
+    const learnedNg = actionData.gameState.playerDossier.neigong.learned;
+
+    assert.ok(bagGears.some((g) => g.name === '青锋飞剑' && g.tier === '上品法器'));
+    assert.ok(bagItems.some((i) => i.id === 'pill_huanglong' && i.name === '黄龙丹'));
+    // System/greasy terms must still be blocked/sanitized
+    assert.strictEqual(learnedNg.some((n) => n.name.includes('签到') || n.name.includes('宿主')), false);
+    assert.strictEqual(bagItems.some((i) => i.name.includes('系统面板')), false);
+    // Xianxia dynamic NPC tier parsed correctly
+    assert.strictEqual(actionData.gameState.npcs.dyn_xiu_zhao.tier, 'adept');
+
+    // 3. /api/game/use-item: use xianxia pill & talisman from compendium
+    actionData.gameState.playerDossier.bag.items.push({
+      id: 'tal_huodan',
+      name: '火弹符',
+      category: 'consumable',
+      useMode: 'combat_buff',
+      qty: 1,
+      effects: { nextRollBuff: { rollMod: 1, tag: '火弹符攻伐' } },
+      narrativeCue: '指诀轻点激发朱砂符纹，火球呼啸破空。'
+    });
+    const saveRes = await originalFetch(`${baseUrl}/api/game/save`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        storyId: 'fanren_xiuxian',
+        savePayload: { storyId: 'fanren_xiuxian', gameState: actionData.gameState, savedAt: new Date().toISOString() }
+      })
+    });
+    assert.strictEqual(saveRes.status, 200);
+
+    const neiliBefore = actionData.gameState.playerAttributes.neili;
+    const usePillRes = await originalFetch(`${baseUrl}/api/game/use-item`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storyId: 'fanren_xiuxian', itemId: 'pill_huanglong' })
+    });
+    assert.strictEqual(usePillRes.status, 200);
+    const usePillData = await usePillRes.json();
+    assert.strictEqual(usePillData.ok, true);
+    assert.strictEqual(usePillData.gameState.playerAttributes.neili, neiliBefore + 8);
+    assert.strictEqual(usePillData.gameState.playerAttributes.injury, 4);
+    assert.ok(usePillData.itemEvent.includes('黄龙丹'));
+    assert.ok(usePillData.itemEvent.includes('法力+8'));
+
+    const useTalRes = await originalFetch(`${baseUrl}/api/game/use-item`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storyId: 'fanren_xiuxian', itemId: 'tal_huodan' })
+    });
+    assert.strictEqual(useTalRes.status, 200);
+    const useTalData = await useTalRes.json();
+    assert.strictEqual(useTalData.ok, true);
+    assert.ok(useTalData.gameState.activeBuffs.some((b) => b.sourceItemId === 'tal_huodan' && b.rollMod === 1));
+
+    // 4. /api/codex/fanren_xiuxian: promotes xianxia terms (灵石/飞剑/筑基) and rejects system/greasy terms
+    const badCodexRes = await originalFetch(`${baseUrl}/api/codex/promote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        storyId: 'fanren_xiuxian',
+        bucket: 'items',
+        entry: { name: '系统面板抽奖券', summary: '恭喜宿主签到' }
+      })
+    });
+    assert.strictEqual(badCodexRes.status, 400);
+
+    const goodNpcCodex = await originalFetch(`${baseUrl}/api/codex/promote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        storyId: 'fanren_xiuxian',
+        bucket: 'npcs',
+        entry: {
+          id: 'codex_wang_san',
+          name: '王三',
+          tier: '筑基期',
+          sectId: 'qingshuanggu',
+          bio: '筑基初期游剑修士，常以灵石擦拭青竹飞剑。'
+        }
+      })
+    });
+    assert.strictEqual(goodNpcCodex.status, 200);
+    const goodNpcData = await goodNpcCodex.json();
+    assert.strictEqual(goodNpcData.entry.tier, 'adept');
+
+    const goodGearCodex = await originalFetch(`${baseUrl}/api/codex/promote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        storyId: 'fanren_xiuxian',
+        bucket: 'equipment',
+        entry: {
+          id: 'codex_feijian_fubao',
+          name: '青元飞剑符宝',
+          slot: 'weapon',
+          tier: '符宝',
+          stats: { atk: 20, rollMod: 2 },
+          summary: '蕴含筑基剑修一击之威，需耗灵石温养。'
+        }
+      })
+    });
+    assert.strictEqual(goodGearCodex.status, 200);
+    const goodGearData = await goodGearCodex.json();
+    assert.strictEqual(goodGearData.entry.tier, '符宝');
+
+    const getCodexRes = await originalFetch(`${baseUrl}/api/codex/fanren_xiuxian`);
+    assert.strictEqual(getCodexRes.status, 200);
+    const codexData = await getCodexRes.json();
+    assert.strictEqual(codexData.ok, true);
+    assert.strictEqual(codexData.overlay.npcs.length, 1);
+    assert.strictEqual(codexData.overlay.equipment.length, 1);
+  } finally {
+    Math.random = origRandom;
+    globalThis.fetch = originalFetch;
+    if (prevSave !== null) fs.writeFileSync(savePath, prevSave, 'utf-8');
+    else if (fs.existsSync(savePath)) fs.unlinkSync(savePath);
+    if (prevOverlay !== null) fs.writeFileSync(overlayPath, prevOverlay, 'utf-8');
+    else if (fs.existsSync(overlayPath)) fs.unlinkSync(overlayPath);
+  }
+});

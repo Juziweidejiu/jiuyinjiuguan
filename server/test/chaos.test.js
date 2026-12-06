@@ -22,6 +22,7 @@ const CHAOS_ENGINE_PATH = path.join(__dirname, '../utils/chaosEngine.js');
 const CLIENT_CHAOS_ENGINE_PATH = path.join(__dirname, '../../client/src/utils/chaosEngine.js');
 
 const L0_L1_BLACKLIST_RE = /灵气|灵力|灵脉|灵石|筑基|炼气|金丹|元婴|化神|渡劫|飞升|法宝|飞剑|雷劫|洞天福地|灵根|叮|宿主|系统面板|任务已发放|奖励已到账|恭喜宿主|签到|抽卡|氪金|属性点|经验值|魂穿|金币|银币|元宝|钻石|点券|魔力|法力值|血瓶|哥布林|史莱姆|超古代|远古文明|失落科技|先祖遗迹|青铜守卫|古代傀儡|瞳孔骤缩|倒吸一口凉气|桀桀|血雾弥漫|脑浆迸裂|嘴角勾起一抹弧度|恐怖如斯|气息暴涨|节节攀升|传世|走火入魔|石桥镇|六合行会|天工匠门|芦洲|漕帮|发条木甲|山魈|胶妖|箱魅/;
+const XIANXIA_BLACKLIST_RE = /系统|叮|宿主|任务已发放|奖励已到账|恭喜宿主|签到|抽卡|氪金|属性点|经验值|魂穿|金币|银币|元宝|钻石|点券|魔力|法力值|血瓶|哥布林|史莱姆|超古代|远古文明|失落科技|先祖遗迹|青铜守卫|古代傀儡|瞳孔骤缩|倒吸一口凉气|桀桀|血雾弥漫|脑浆迸裂|嘴角勾起一抹弧度|恐怖如斯|气息暴涨|节节攀升|石桥镇|六合行会|天工匠门|芦洲|漕帮|发条木甲|山魈|胶妖|箱魅/;
 
 const makeSeqRng = (values) => {
   let idx = 0;
@@ -469,7 +470,7 @@ test('enforceFateOutcomeGuard 剥离下签非法收益、补扣代价与非致�
 
 test('L0/L1 禁用词红线及双端 chaosEngine.js 逐字节 SHA256 一致', () => {
   const sourceText = fs.readFileSync(CHAOS_ENGINE_PATH, 'utf8');
-  assert.equal(L0_L1_BLACKLIST_RE.test(sourceText), false, 'chaosEngine.js 不得包含任何 L0/L1 禁用词');
+  assert.equal(XIANXIA_BLACKLIST_RE.test(sourceText), false, 'chaosEngine.js 不得包含任何系统/油腻禁用词');
 
   const serverHash = crypto.createHash('sha256').update(fs.readFileSync(CHAOS_ENGINE_PATH)).digest('hex');
   const clientHash = crypto.createHash('sha256').update(fs.readFileSync(CLIENT_CHAOS_ENGINE_PATH)).digest('hex');
@@ -498,6 +499,92 @@ test('L0/L1 禁用词红线及双端 chaosEngine.js 逐字节 SHA256 一致', ()
       const oracle = evaluateChaosOracle({ gameState: gs, storyId: 'jiuyin_mortal', fateResult: fate, rng: makeSeqRng([0.01, (i + 0.2) / cfg.count, 0.5, 0.5]) });
       const block = buildDirectorChaosPromptBlock({ fateResult: fate, oracleResult: oracle, gameState: gs });
       assert.equal(L0_L1_BLACKLIST_RE.test(block), false, `jiuyin_mortal neili=${cfg.neili} 第 ${i} 号神谕不得含禁用词`);
+    }
+  }
+});
+
+test('修仙题材（fanren_xiuxian / genre: xianxia）动词分类、三阶神谕池路由与炼气慢热降频', () => {
+  const gsQi = baseJiuyinState({
+    storyId: 'fanren_xiuxian',
+    genre: 'xianxia',
+    currentLocation: '青松坊市·长租小院',
+    turnCount: 3,
+    playerAttributes: { hp: 100, injury: 0, neili: 15, comprehension: 25, silver: 15, gear: 10, reputation: 0, karma: 0 }
+  });
+
+  // 修仙动词分类与难度档位
+  const meditate = classifyAction('引气吐纳打坐', gsQi);
+  assert.equal(meditate.actionClass, 'craft');
+  assert.equal(meditate.isTraining, true);
+  assert.equal(resolveFateRoll({ playerInput: '引气吐纳打坐', gameState: gsQi, rng: makeSeqRng([0.5, 0.5]) }).dcTier, 'routine');
+
+  const arrayMeditate = classifyAction('催动聚灵阵盘打坐', gsQi);
+  assert.equal(arrayMeditate.actionClass, 'craft');
+  assert.equal(arrayMeditate.isTraining, true);
+
+  for (const routineCraft of ['院中开炉炼丹', '绘制初阶符箓画符', '去药园采药']) {
+    const c = classifyAction(routineCraft, gsQi);
+    assert.equal(c.actionClass, 'craft');
+    assert.equal(c.isTraining, false);
+    assert.equal(resolveFateRoll({ playerInput: routineCraft, gameState: gsQi, rng: makeSeqRng([0.5, 0.5]) }).dcTier, 'routine');
+  }
+
+  for (const riskyCraft of ['布置颠倒五行阵盘布阵', '服筑基丹冲关筑基', '闭关尝试结丹', '神识抹印开启无名储物袋']) {
+    const c = classifyAction(riskyCraft, gsQi);
+    assert.equal(c.actionClass, 'craft');
+    assert.equal(resolveFateRoll({ playerInput: riskyCraft, gameState: gsQi, rng: makeSeqRng([0.5, 0.5]) }).dcTier, 'risky');
+  }
+
+  assert.equal(classifyAction('御剑迎敌破禁', gsQi).actionClass, 'conflict');
+  assert.equal(classifyAction('祭出青竹飞剑斗法', gsQi).actionClass, 'conflict');
+  assert.equal(classifyAction('催动火弹符击退妖兽', gsQi).actionClass, 'conflict');
+  assert.equal(classifyAction('放出神识探查古修洞府', gsQi).actionClass, 'explore');
+  assert.equal(classifyAction('施展龟息术敛息避祸', gsQi).actionClass, 'stealth');
+  assert.equal(resolveFateRoll({ playerInput: '去坊市摆摊售卖符箓', gameState: gsQi, rng: makeSeqRng([0.5, 0.5]) }).dcTier, 'routine');
+  assert.equal(resolveFateRoll({ playerInput: '硬撼元婴修士', gameState: gsQi, rng: makeSeqRng([0.5, 0.5]) }).dcTier, 'deadly');
+
+  // 炼气前 10 回合慢热降频：chaosLevel=20, partial_success 时 0.20 在武侠(<0.24)触发，但在炼气前10回合(<0.14)不意外触发
+  const slowBurnMiss = evaluateChaosOracle({
+    gameState: baseJiuyinState({ storyId: 'fanren_xiuxian', turnCount: 2, chaosLevel: 20, chaosCooldown: 0, playerAttributes: { neili: 20 } }),
+    storyId: 'fanren_xiuxian',
+    fateResult: { requiresRoll: true, tier: 'partial_success', stance: 'reckless' },
+    stance: 'reckless',
+    rng: makeSeqRng([0.20])
+  });
+  assert.equal(slowBurnMiss.triggeredOracle, null);
+  assert.equal(slowBurnMiss.nextChaosLevel, 24); // raw +8 慢热减半 +4
+
+  // 三阶神谕池路由及零出戏词校验
+  const tierConfigs = [
+    { neili: 20, expectedTier: 'qi_refining', count: 5, story: { id: 'fanren_xiuxian', genre: 'xianxia' } },
+    { neili: 120, expectedTier: 'foundation', count: 5, story: { id: 'custom_cultivation', genre: 'xianxia' } },
+    { neili: 240, expectedTier: 'core_formation', count: 4, story: { id: 'fanren_xiuxian', genre: 'xianxia' } }
+  ];
+  for (const cfg of tierConfigs) {
+    for (let i = 0; i < cfg.count; i += 1) {
+      const gs = baseJiuyinState({
+        storyId: cfg.story.id,
+        genre: cfg.story.genre,
+        turnCount: 15,
+        chaosLevel: 90,
+        chaosCooldown: 0,
+        playerAttributes: { hp: 100, injury: 0, neili: cfg.neili, comprehension: 30, gear: 30, reputation: 10, karma: 0 }
+      });
+      const fate = resolveFateRoll({ playerInput: '御剑斗法', gameState: gs, story: cfg.story, rng: makeSeqRng([0.5, 0.5]) });
+      const oracle = evaluateChaosOracle({
+        gameState: gs,
+        storyId: cfg.story.id,
+        story: cfg.story,
+        fateResult: fate,
+        rng: makeSeqRng([0.01, (i + 0.2) / cfg.count, 0.5, 0.5])
+      });
+      assert.equal(oracle.oracleTier, cfg.expectedTier);
+      assert.ok(oracle.triggeredOracle?.id?.startsWith('oracle_fanren_'));
+      const block = buildDirectorChaosPromptBlock({ fateResult: fate, oracleResult: oracle, gameState: gs, story: cfg.story });
+      assert.equal(XIANXIA_BLACKLIST_RE.test(block), false, `fanren_xiuxian neili=${cfg.neili} 第 ${i} 号神谕不得含系统/油腻禁用词`);
+      if (fate.tier === 'great_success') {
+        assert.ok(block.includes('古典凡人修仙克制白描'));
+      }
     }
   }
 });

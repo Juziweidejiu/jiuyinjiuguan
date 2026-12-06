@@ -264,4 +264,109 @@ test('jiuyin_mortal story meets FEAT-004 schema, L0/L1, 20-trigger and offline p
   assert.deepStrictEqual(offlineMortal.startNode, mortal.startNode);
 });
 
+test('fanren_xiuxian story meets FEAT-005 schema, 9-attr, 14-NPC, 20-trigger, worldClocks and offline parity contract', async () => {
+  const fanrenPath = path.join(__dirname, '../stories/fanren_xiuxian.json');
+  const fanren = JSON.parse(fs.readFileSync(fanrenPath, 'utf-8'));
+
+  assert.strictEqual(fanren.id, 'fanren_xiuxian');
+  assert.strictEqual(fanren.title, '问道凡尘：青松坊市');
+  assert.strictEqual(fanren.genre, 'xianxia');
+  assert.strictEqual(fanren.enableDossier, true);
+  assert.strictEqual(fanren.author, 'L-TRPG Studio');
+
+  assert.strictEqual(fanren.globalAttributes.length, 9);
+  const attrMap = Object.fromEntries(fanren.globalAttributes.map((a) => [a.key, a]));
+  assert.strictEqual(attrMap.hp.default, 100);
+  assert.strictEqual(attrMap.hp.max, 100);
+  assert.strictEqual(attrMap.injury.default, 0);
+  assert.strictEqual(attrMap.injury.max, 90);
+  assert.strictEqual(attrMap.neili.default, 10);
+  assert.strictEqual(attrMap.neili.max, 300);
+  assert.strictEqual(attrMap.comprehension.default, 15);
+  assert.strictEqual(attrMap.comprehension.max, 100);
+  assert.strictEqual(attrMap.silver.default, 15);
+  assert.strictEqual(attrMap.silver.max, 99999);
+  assert.strictEqual(attrMap.lifespan.default, 94);
+  assert.strictEqual(attrMap.lifespan.max, 110);
+  assert.strictEqual(attrMap.reputation.default, 5);
+  assert.strictEqual(attrMap.reputation.max, 500);
+  assert.strictEqual(attrMap.karma.default, 0);
+  assert.strictEqual(attrMap.karma.max, 100);
+  assert.strictEqual(attrMap.notoriety.default, 0);
+  assert.strictEqual(attrMap.notoriety.max, 100);
+
+  assert.strictEqual(fanren.npcTemplates.length, 14);
+  const BANNED_SURNAME_RE = /^(顾|陆|裴|墨|楚|季|洛|慕容|南宫|沈)/;
+  for (const npc of fanren.npcTemplates) {
+    assert.ok(npc.id && npc.name, 'NPC 须有 id 与 name');
+    assert.strictEqual(BANNED_SURNAME_RE.test(npc.name), false, `NPC 命中禁用姓氏: ${npc.name}`);
+    assert.ok(npc.tier, `${npc.name} 缺少 tier`);
+    assert.ok(npc.sectId, `${npc.name} 缺少 sectId`);
+    assert.ok(npc.quirk, `${npc.name} 缺少 quirk`);
+    assert.ok(Array.isArray(npc.teachableArts), `${npc.name} 缺少 teachableArts`);
+    assert.ok(Array.isArray(npc.lootTags), `${npc.name} 缺少 lootTags`);
+    assert.ok(npc.disposition, `${npc.name} 缺少 disposition`);
+    assert.ok(npc.status && typeof npc.status === 'object', `${npc.name} 缺少 status`);
+    assert.ok(npc.attributes && typeof npc.attributes === 'object', `${npc.name} 缺少 attributes`);
+  }
+
+  assert.strictEqual(fanren.startNode.currentLocation, '青松坊市·长租小院');
+  assert.strictEqual(fanren.startNode.choices.length, 3);
+  assert.ok(fanren.startNode.choices[0].text.includes('木火双灵根'));
+  assert.ok(fanren.startNode.choices[1].text.includes('金水双灵根'));
+  assert.ok(fanren.startNode.choices[2].text.includes('金土水三灵根'));
+
+  assert.strictEqual(fanren.worldClocks.length, 2);
+  assert.strictEqual(fanren.worldClocks[0].segments, 8);
+  assert.strictEqual(fanren.worldClocks[1].segments, 10);
+
+  assert.strictEqual(fanren.triggers.length, 20);
+  const triggerIds = new Set(fanren.triggers.map((t) => t.id));
+  assert.strictEqual(triggerIds.size, 20, '20 条触发器 ID 不可重复');
+
+  const XIANXIA_BLACKLIST_RE = /叮|宿主|系统面板|任务已发放|奖励已到账|恭喜宿主|签到|抽卡|氪金|属性点|经验值|魂穿|金币|银币|点券|法力值|血瓶|哥布林|史莱姆|超古代|远古文明|失落科技|先祖遗迹|青铜守卫|古代傀儡|瞳孔骤缩|倒吸一口凉气|桀桀|血雾弥漫|脑浆迸裂|嘴角勾起一抹弧度|恐怖如斯|气息暴涨|节节攀升|走火入魔|[（(]\s*第?\s*\d+\s*[层重阶]\s*[)）]/;
+  const textsToCheck = [
+    fanren.title,
+    fanren.description,
+    fanren.startNode.text,
+    fanren.startNode.questStatus,
+    ...fanren.startNode.choices.map((c) => c.text),
+    ...fanren.triggers.flatMap((t) => [t.name || '', t.prompt || '']),
+    ...fanren.npcTemplates.flatMap((n) => [n.name, n.description, n.quirk]),
+  ];
+  for (const text of textsToCheck) {
+    assert.strictEqual(XIANXIA_BLACKLIST_RE.test(text), false, `fanren_xiuxian 命中禁用词: ${text.slice(0, 80)}`);
+  }
+
+  // 验证 evaluateActiveTriggers 对代表性触发器求值
+  const { evaluateActiveTriggers } = await import('../index.js');
+  const testState = {
+    currentLocation: '青松坊市·长租小院',
+    currentTime: '元年 立春',
+    playerAttributes: { neili: 10, comprehension: 22, silver: 60, injury: 30, notoriety: 55 },
+    triggeredEvents: [],
+  };
+  const { matchedTriggers } = evaluateActiveTriggers(testState, fanren, '木火双灵根药庐学徒闭关打坐并去早市地摊拍卖清毒抹印');
+  const matchedIds = matchedTriggers.map((t) => t.id);
+  assert.ok(matchedIds.includes('T01_herb_apprentice'));
+  assert.ok(matchedIds.includes('T04_courtyard_meditation'));
+  assert.ok(matchedIds.includes('T07_morning_market_find'));
+  assert.ok(matchedIds.includes('T09_triennial_mini_auction'));
+  assert.ok(matchedIds.includes('T10_detox_meditation'));
+  assert.ok(matchedIds.includes('T17_imprint_erasure_fence'));
+
+  // 验证离线端 defaultStories.js 与服务端一致
+  const { DEFAULT_STORIES } = await import('../../client/src/data/defaultStories.js');
+  const offlineFanren = DEFAULT_STORIES.find((s) => s.id === 'fanren_xiuxian');
+  assert.ok(offlineFanren, 'defaultStories.js 缺少 fanren_xiuxian');
+  assert.strictEqual(offlineFanren.title, fanren.title);
+  assert.strictEqual(offlineFanren.genre, 'xianxia');
+  assert.strictEqual(offlineFanren.globalAttributes.length, 9);
+  assert.strictEqual(offlineFanren.npcTemplates.length, 14);
+  assert.strictEqual(offlineFanren.triggers.length, 20);
+  assert.deepStrictEqual(offlineFanren.startNode, fanren.startNode);
+  assert.deepStrictEqual(offlineFanren.worldClocks, fanren.worldClocks);
+});
+
+
 

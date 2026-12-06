@@ -28,6 +28,35 @@ const NPC_TIER_LABELS = {
   grandmaster: '宗师'
 };
 
+const XIANXIA_NPC_TIER_LABELS = {
+  mortal: '凡人',
+  novice: '炼气',
+  adept: '筑基',
+  master: '结丹',
+  grandmaster: '元婴'
+};
+
+const XIANXIA_SECT_LABELS = {
+  qingshuanggu: '青霜谷',
+  chiyanmen: '赤焰门',
+  baiyaotang: '百药堂',
+  xuanyinzong: '玄阴宗',
+  sanxiumeng: '散修盟',
+  baibaoge: '百宝阁',
+  cangming: '沧溟拍卖行'
+};
+
+const resolveIsXianxia = ({ isXianxia, story, gameState, storyKey } = {}) => {
+  if (typeof isXianxia === 'boolean') return isXianxia;
+  return Boolean(
+    story?.genre === 'xianxia'
+    || story?.id === 'fanren_xiuxian'
+    || gameState?.storyId === 'fanren_xiuxian'
+    || gameState?.genre === 'xianxia'
+    || storyKey === 'fanren_xiuxian'
+  );
+};
+
 const isIdPromoted = (id, promotedCodexIds) => {
   if (!id || !promotedCodexIds) return false;
   const normalizedCodexId = id.startsWith('codex_') ? id : `codex_${id}`;
@@ -70,9 +99,14 @@ export function WorldSituationPanel({
   storyKey = '',
   drawingStatus = null,
   onPromoteCodex,
-  promotedCodexIds
+  promotedCodexIds,
+  story = null,
+  gameState = null,
+  isXianxia: isXianxiaProp
 }) {
   const [overrideExpandedMap, setOverrideExpandedMap] = useState({});
+  const isXianxia = resolveIsXianxia({ isXianxia: isXianxiaProp, story, gameState, storyKey });
+  const tierLabelMap = isXianxia ? XIANXIA_NPC_TIER_LABELS : NPC_TIER_LABELS;
 
   useEffect(() => {
     setOverrideExpandedMap({});
@@ -125,9 +159,9 @@ export function WorldSituationPanel({
       {/* World Turbulence & Clocks Section */}
       <div className={`status-section jy-chaos-panel${isCompactCalm ? ' jy-chaos-compact' : ''}`}>
         <div className="jy-chaos-header">
-          <span className="jy-chaos-title">江湖暗流</span>
+          <span className="jy-chaos-title">{isXianxia ? '沧溟暗流' : '江湖暗流'}</span>
           <span className="jy-chaos-badge" data-level={chaosMeta.key}>
-            {chaosMeta.label} · 动荡度 {safeChaos}
+            {chaosMeta.label} · {isXianxia ? '沧溟动荡' : '动荡度'} {safeChaos}
           </span>
         </div>
         {visibleClocks.length > 0 && (
@@ -174,11 +208,13 @@ export function WorldSituationPanel({
       <div className="status-section">
         <div className="jy-section-heading">
           <span className="jy-heading-bar jy-heading-bar-gold" aria-hidden="true" />
-          <h3 className="jy-heading-text">江湖名录</h3>
+          <h3 className="jy-heading-text">{isXianxia ? '道友名录' : '江湖名录'}</h3>
         </div>
         <div className="npc-list">
           {sortedNpcs.length === 0 ? (
-            <p className="hud-label" style={{ fontStyle: 'italic' }}>此地尚无留名之人</p>
+            <p className="hud-label" style={{ fontStyle: 'italic' }}>
+              {isXianxia ? '此地尚无结交之道友' : '此地尚无留名之人'}
+            </p>
           ) : (
             sortedNpcs.map(([npcId, npc]) => {
               const safeNpc = npc && typeof npc === 'object' ? npc : {};
@@ -192,9 +228,10 @@ export function WorldSituationPanel({
               const dispositionLabel = safeNpc.disposition
                 ? DISPOSITION_LABELS[safeNpc.disposition]
                 : '';
-              const tierLabel = safeNpc.tier ? (NPC_TIER_LABELS[safeNpc.tier] || safeNpc.tier) : '';
-              const sectLabel = (typeof safeNpc.sectId === 'string' && safeNpc.sectId.trim() && safeNpc.sectId.trim() !== 'none')
-                ? (safeNpc.sectName || safeNpc.sectId.trim())
+              const tierLabel = safeNpc.tier ? (tierLabelMap[safeNpc.tier] || safeNpc.tier) : '';
+              const rawSectId = typeof safeNpc.sectId === 'string' ? safeNpc.sectId.trim() : '';
+              const sectLabel = (rawSectId && rawSectId !== 'none')
+                ? (safeNpc.sectName || (isXianxia ? (XIANXIA_SECT_LABELS[rawSectId] || rawSectId) : rawSectId))
                 : '';
               const quirkText = typeof safeNpc.quirk === 'string' ? safeNpc.quirk.trim() : '';
               const canPromote = isDynamicNpc && typeof onPromoteCodex === 'function';

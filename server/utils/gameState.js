@@ -4,11 +4,16 @@ export const VALID_DISPOSITIONS = new Set(['friendly', 'neutral', 'wary', 'hosti
 export const VALID_NPC_TIERS = new Set(['mortal', 'novice', 'adept', 'master', 'grandmaster']);
 const NPC_TIER_ORDER = ['mortal', 'novice', 'adept', 'master', 'grandmaster'];
 const NPC_TIER_ALIASES = { grassroots: 'mortal', elite: 'adept' };
-const STARTER_VILLAGE_RE = /(暮色之村|破庙|村口)/;
+const STARTER_VILLAGE_RE = /(暮色之村|破庙|村口|青松坊市|青松小院)/;
 const TEACH_CAP_BY_TIER = { mortal: 1, novice: 1, adept: 2 };
 
 export const isDossierEnabledStory = (story, state) => Boolean(
-  story?.enableDossier === true || story?.id === 'jiuyin_sandbox' || state?.storyId === 'jiuyin_sandbox' || state?.playerDossier
+  story?.enableDossier === true
+  || story?.id === 'jiuyin_sandbox'
+  || state?.storyId === 'jiuyin_sandbox'
+  || story?.id === 'fanren_xiuxian'
+  || state?.storyId === 'fanren_xiuxian'
+  || state?.playerDossier
 );
 
 export function resolveFallbackDisposition(prevNpc) {
@@ -134,6 +139,14 @@ export function reconcileGameStateWithStory(currentGameState, story) {
           }
         });
       }
+      if (story.genre === 'xianxia') {
+        if (existing.tier === undefined && template.tier !== undefined) existing.tier = template.tier;
+        if (existing.sectId === undefined && template.sectId !== undefined) existing.sectId = template.sectId;
+        if (existing.quirk === undefined && template.quirk !== undefined) existing.quirk = template.quirk;
+        if (existing.teachableArts === undefined && Array.isArray(template.teachableArts)) existing.teachableArts = [...template.teachableArts];
+        if (existing.lootTags === undefined && Array.isArray(template.lootTags)) existing.lootTags = [...template.lootTags];
+        if (existing.disposition === undefined && VALID_DISPOSITIONS.has(template.disposition)) existing.disposition = template.disposition;
+      }
     } else {
       // Newly added NPC
       const status = {};
@@ -145,7 +158,15 @@ export function reconcileGameStateWithStory(currentGameState, story) {
       currentGameState.npcs[id] = {
         name: template.name || id,
         description: template.description || '',
-        status
+        status,
+        ...(story.genre === 'xianxia' ? {
+          ...(template.tier !== undefined ? { tier: template.tier } : {}),
+          ...(template.sectId !== undefined ? { sectId: template.sectId } : {}),
+          ...(template.quirk !== undefined ? { quirk: template.quirk } : {}),
+          ...(Array.isArray(template.teachableArts) ? { teachableArts: [...template.teachableArts] } : {}),
+          ...(Array.isArray(template.lootTags) ? { lootTags: [...template.lootTags] } : {}),
+          ...(VALID_DISPOSITIONS.has(template.disposition) ? { disposition: template.disposition } : {})
+        } : {})
       };
     }
   });
@@ -200,11 +221,20 @@ export function reconcileGameStateWithStory(currentGameState, story) {
   }
 
   // 4. Reconcile legacy saves for turbulence fields & NPC disposition defaults
+  if (story.genre) {
+    currentGameState.genre = story.genre;
+  }
+  if (story.id && !currentGameState.storyId) {
+    currentGameState.storyId = story.id;
+  }
   reconcileTurbulenceAndDispositions(currentGameState);
 
-  // 5. Reconcile playerDossier for dossier-enabled / jiuyin_sandbox stories (or legacy saves carrying playerDossier)
+  // 5. Reconcile playerDossier for dossier-enabled / jiuyin_sandbox / fanren_xiuxian stories (or legacy saves carrying playerDossier)
   if (isDossierEnabledStory(story, currentGameState)) {
-    currentGameState.playerDossier = sanitizePlayerDossier(currentGameState.playerDossier);
+    currentGameState.playerDossier = sanitizePlayerDossier(currentGameState.playerDossier, {
+      storyId: story?.id || currentGameState.storyId,
+      genre: story?.genre || currentGameState.genre
+    });
   }
 
   return currentGameState;
@@ -289,21 +319,31 @@ function cleanNpcStringArray(rawList, fallbackList = [], maxLen = Infinity) {
   return out;
 }
 
-function normalizeNpcTier(rawTier, fallbackTier = 'mortal') {
+function normalizeNpcTier(rawTier, fallbackTier = 'mortal', isXianxia = false) {
   const resolveOne = (t) => {
     if (typeof t !== 'string') return null;
-    const lower = t.trim().toLowerCase();
+    const trimmed = t.trim();
+    const lower = trimmed.toLowerCase();
     const mapped = NPC_TIER_ALIASES[lower] || lower;
-    return VALID_NPC_TIERS.has(mapped) ? mapped : null;
+    if (VALID_NPC_TIERS.has(mapped)) return mapped;
+    if (isXianxia && trimmed) {
+      if (/元婴|化神|炼虚|合体|大乘|渡劫/.test(trimmed)) return 'grandmaster';
+      if (/结丹|金丹|假丹/.test(trimmed)) return 'master';
+      if (/筑基/.test(trimmed)) return 'adept';
+      if (/炼气/.test(trimmed)) return 'novice';
+      if (/凡人|俗世|杂役/.test(trimmed)) return 'mortal';
+    }
+    return null;
   };
   return resolveOne(rawTier) || resolveOne(fallbackTier) || 'mortal';
 }
 
-export function sanitizeNpcExtensions(rawNpc = {}, prevNpc = {}, { id = '', currentLocation = '', isNewNpc = false } = {}) {
+export function sanitizeNpcExtensions(rawNpc = {}, prevNpc = {}, { id = '', currentLocation = '', isNewNpc = false, genre = '', storyId = '' } = {}) {
   const safeRaw = rawNpc && typeof rawNpc === 'object' && !Array.isArray(rawNpc) ? rawNpc : {};
   const safePrev = prevNpc && typeof prevNpc === 'object' && !Array.isArray(prevNpc) ? prevNpc : {};
+  const isXianxia = genre === 'xianxia' || storyId === 'fanren_xiuxian';
 
-  let tier = normalizeNpcTier(safeRaw.tier, safePrev.tier || 'mortal');
+  let tier = normalizeNpcTier(safeRaw.tier, safePrev.tier || 'mortal', isXianxia);
   const locText = `${currentLocation || ''} ${safeRaw.location || safePrev.location || ''}`;
   if (isNewNpc && typeof id === 'string' && id.startsWith('dyn_') && STARTER_VILLAGE_RE.test(locText)) {
     if (NPC_TIER_ORDER.indexOf(tier) > NPC_TIER_ORDER.indexOf('adept')) {
@@ -335,12 +375,13 @@ export function sanitizeTrackerState(rawTracked, currentGameState) {
   const prevState = currentGameState || {};
   const prevNpcs = prevState.npcs || {};
   const fallbackLoc = prevState.currentLocation || '未知地点';
+  const trackerCtx = { genre: prevState.genre || '', storyId: prevState.storyId || '' };
 
   // If rawTracked is completely invalid or non-object, preserve 100% of previous state
   if (!rawTracked || typeof rawTracked !== 'object' || Array.isArray(rawTracked)) {
     const fallbackNpcs = {};
     Object.entries(prevNpcs).forEach(([id, npc]) => {
-      const ext = sanitizeNpcExtensions(npc, npc, { id, currentLocation: fallbackLoc, isNewNpc: false });
+      const ext = sanitizeNpcExtensions(npc, npc, { id, currentLocation: fallbackLoc, isNewNpc: false, ...trackerCtx });
       fallbackNpcs[id] = {
         location: npc.location || fallbackLoc,
         innerThought: npc.innerThought || '',
@@ -410,7 +451,7 @@ export function sanitizeTrackerState(rawTracked, currentGameState) {
     const trackedNpc = rawNpcs[id];
 
     if (trackedNpc && typeof trackedNpc === 'object' && !Array.isArray(trackedNpc)) {
-      const ext = sanitizeNpcExtensions(trackedNpc, prevNpc, { id, currentLocation, isNewNpc: !hasPrev });
+      const ext = sanitizeNpcExtensions(trackedNpc, prevNpc, { id, currentLocation, isNewNpc: !hasPrev, ...trackerCtx });
       sanitizedNpcs[id] = {
         location: isValidTrackedString(trackedNpc.location)
           ? trackedNpc.location.trim()
@@ -434,7 +475,7 @@ export function sanitizeTrackerState(rawTracked, currentGameState) {
       };
     } else {
       // Fall back 100% to previous NPC state
-      const ext = sanitizeNpcExtensions(prevNpc, prevNpc, { id, currentLocation, isNewNpc: false });
+      const ext = sanitizeNpcExtensions(prevNpc, prevNpc, { id, currentLocation, isNewNpc: false, ...trackerCtx });
       sanitizedNpcs[id] = {
         location: prevNpc.location || currentLocation || '未知地点',
         innerThought: prevNpc.innerThought || '',
@@ -464,7 +505,7 @@ export function sanitizeTrackerState(rawTracked, currentGameState) {
       const newId = rawNewNpc.id.trim();
       const hasPrev = Object.prototype.hasOwnProperty.call(prevNpcs, newId);
       const prevNpc = prevNpcs[newId] || {};
-      const ext = sanitizeNpcExtensions(rawNewNpc, prevNpc, { id: newId, currentLocation, isNewNpc: !hasPrev });
+      const ext = sanitizeNpcExtensions(rawNewNpc, prevNpc, { id: newId, currentLocation, isNewNpc: !hasPrev, ...trackerCtx });
       const cleanNewNpc = {
         id: newId,
         name: isValidTrackedString(rawNewNpc.name) ? rawNewNpc.name.trim() : (prevNpc.name || newId),

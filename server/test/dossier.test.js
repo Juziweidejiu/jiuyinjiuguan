@@ -10,6 +10,9 @@ import {
   MECHANIC_LEAK_RE,
   GEAR_TIER_BOUNDS,
   VALID_GEAR_TRAITS,
+  L0_L1_BLACKLIST_RE,
+  XIANXIA_BLACKLIST_RE,
+  hasBlacklistedTerm,
   formatLayerLabel,
   stripLayerSuffix,
   createEmptyPlayerDossier,
@@ -626,5 +629,137 @@ test('装备数值聚合 computeDerivedStats 与物品确定性结算 useDossier
   const curioRes = useDossierItem(manualOk.nextDossier, 'item_token', gs, mockCompendium);
   assert.equal(curioRes.ok, true);
   assert.equal(curioRes.nextDossier.bag.items.find((i) => i.id === 'item_token').qty, 1);
+});
+
+test('修仙题材黑名单隔离、4档法器品阶钳制与 useDossierItem 丹药符箓寿元丹毒结算', () => {
+  // 1. 黑名单按题材隔离：默认/武侠拦修仙词，修仙放行古典修仙词但仍拦系统与油腻词
+  assert.equal(hasBlacklistedTerm('灵气充盈欲筑基'), true);
+  assert.equal(hasBlacklistedTerm('金丹元婴法宝飞剑', { storyId: 'jiuyin_sandbox' }), true);
+  assert.equal(hasBlacklistedTerm('灵气充盈欲筑基', { storyId: 'fanren_xiuxian' }), false);
+  assert.equal(hasBlacklistedTerm('金丹元婴法宝飞剑洞天福地灵根', { genre: 'xianxia' }), false);
+  assert.equal(hasBlacklistedTerm('恭喜宿主激活系统面板签到抽卡', { storyId: 'fanren_xiuxian' }), true);
+  assert.equal(hasBlacklistedTerm('他瞳孔骤缩倒吸一口凉气', { genre: 'xianxia' }), true);
+  assert.equal(L0_L1_BLACKLIST_RE.test('灵石'), true);
+  assert.equal(XIANXIA_BLACKLIST_RE.test('灵石'), false);
+
+  // 2. 修仙 4 档装备品阶映射到相同攻防/rollMod 上限，并按修仙法力分层钳制
+  assert.deepEqual(GEAR_TIER_BOUNDS.下品法器, GEAR_TIER_BOUNDS.凡品);
+  assert.deepEqual(GEAR_TIER_BOUNDS.上品法器, GEAR_TIER_BOUNDS.良品);
+  assert.deepEqual(GEAR_TIER_BOUNDS.符宝, GEAR_TIER_BOUNDS.百炼);
+  assert.deepEqual(GEAR_TIER_BOUNDS.法宝, GEAR_TIER_BOUNDS.奇珍);
+
+  const qiArtifact = sanitizeDynamicEntry('gear', {
+    name: '青竹飞剑',
+    slot: 'weapon',
+    tier: '法宝',
+    stats: { weaponType: '飞剑', atk: 99, rollMod: 5, traits: ['轻灵', '聚灵', '仙器'] }
+  }, 20, { storyId: 'fanren_xiuxian' });
+  assert.equal(qiArtifact.name, '青竹飞剑');
+  assert.equal(qiArtifact.tier, '上品法器');
+  assert.equal(qiArtifact.stats.weaponType, '飞剑');
+  assert.equal(qiArtifact.stats.atk, 14);
+  assert.equal(qiArtifact.stats.rollMod, 1);
+  assert.deepEqual(qiArtifact.stats.traits, ['轻灵', '聚灵']);
+
+  const foundArtifact = sanitizeDynamicEntry('gear', {
+    name: '符宝·赤霄剑影',
+    slot: 'weapon',
+    tier: '法宝',
+    stats: { weaponType: '符宝', atk: 99, rollMod: 5 }
+  }, 100, { genre: 'xianxia' });
+  assert.equal(foundArtifact.tier, '符宝');
+  assert.equal(foundArtifact.stats.atk, 26);
+  assert.equal(foundArtifact.stats.rollMod, 2);
+
+  const coreArtifact = sanitizeDynamicEntry('gear', {
+    name: '青莲本命剑阵',
+    slot: 'weapon',
+    tier: '法宝',
+    stats: { weaponType: '剑阵', atk: 99, rollMod: 5 }
+  }, 220, { storyId: 'fanren_xiuxian' });
+  assert.equal(coreArtifact.tier, '法宝');
+  assert.equal(coreArtifact.stats.atk, 42);
+  assert.equal(coreArtifact.stats.rollMod, 2);
+
+  const sysArtifact = sanitizeDynamicEntry('gear', {
+    name: '系统奖励飞剑',
+    slot: 'weapon',
+    tier: '下品法器'
+  }, 10, { storyId: 'fanren_xiuxian' });
+  assert.equal(sysArtifact.name, '无名古朴法器');
+
+  // 3. useDossierItem 兼容修仙丹药/符箓：寿元(lifespan)、丹毒(injury)、法力(neili)、临阵 combatBuff
+  const xianxiaDossier = createEmptyPlayerDossier();
+  xianxiaDossier.bag.items.push(
+    {
+      id: 'item_huanglong', name: '黄龙丹', category: 'consumable', qty: 1, useMode: 'instant',
+      effects: { attrDelta: { neili: 15, injury: 4 } },
+      narrativeCue: '药力化入丹田，略留微末丹毒。'
+    },
+    {
+      id: 'item_qingling', name: '清灵洗髓丹', category: 'consumable', qty: 1, useMode: 'instant',
+      effects: { attrDelta: { injury: -20 } }
+    },
+    {
+      id: 'item_guiyuan', name: '龟元延寿丹', category: 'consumable', qty: 1, useMode: 'instant',
+      effects: { attrDelta: { lifespan: 20 } }
+    },
+    {
+      id: 'item_huodan', name: '火弹符', category: '符箓', qty: 2, useMode: 'combat_buff',
+      effects: { combatBuff: { rollMod: 1, tag: '火弹符', actionClass: 'conflict' } }
+    }
+  );
+  const xianxiaState = {
+    storyId: 'fanren_xiuxian',
+    genre: 'xianxia',
+    playerAttributes: { hp: 100, injury: 10, neili: 20, comprehension: 20, lifespan: 110 },
+    playerAttributeMax: { hp: 100, injury: 100, neili: 120, lifespan: 110 }
+  };
+
+  const huanglongRes = useDossierItem(xianxiaDossier, 'item_huanglong', xianxiaState);
+  assert.equal(huanglongRes.ok, true);
+  assert.equal(huanglongRes.nextAttributes.neili, 35);
+  assert.equal(huanglongRes.nextAttributes.injury, 14);
+  assert.ok(huanglongRes.itemEvent.includes('法力+15'));
+  assert.ok(huanglongRes.itemEvent.includes('丹毒+4'));
+
+  const qinglingRes = useDossierItem(huanglongRes.nextDossier, 'item_qingling', { ...xianxiaState, playerAttributes: huanglongRes.nextAttributes });
+  assert.equal(qinglingRes.ok, true);
+  assert.equal(qinglingRes.nextAttributes.injury, 0);
+
+  const guiyuanRes = useDossierItem(qinglingRes.nextDossier, 'item_guiyuan', { ...xianxiaState, playerAttributes: qinglingRes.nextAttributes });
+  assert.equal(guiyuanRes.ok, true);
+  assert.equal(guiyuanRes.nextAttributes.lifespan, 130);
+  assert.equal(guiyuanRes.nextAttributeMax.lifespan, 130);
+  assert.ok(guiyuanRes.itemEvent.includes('寿元+20'));
+
+  const huodanRes = useDossierItem(guiyuanRes.nextDossier, 'item_huodan', { ...xianxiaState, playerAttributes: guiyuanRes.nextAttributes });
+  assert.equal(huodanRes.ok, true);
+  assert.deepEqual(huodanRes.activeBuffsDelta, {
+    rollMod: 1,
+    tag: '火弹符',
+    sourceItemId: 'item_huodan',
+    sourceItemName: '火弹符',
+    actionClass: 'conflict'
+  });
+
+  // 4. applyDossierChanges 修仙题材放行修仙功法法器并仍拦系统词
+  const xianxiaStory = { id: 'fanren_xiuxian', genre: 'xianxia', globalAttributes: [{ key: 'gear', default: 0, max: 200, hardMax: 2000 }] };
+  const mergeRes = applyDossierChanges({
+    gameState: { storyId: 'fanren_xiuxian', genre: 'xianxia', playerAttributes: { gear: 0, neili: 20 }, playerAttributeMax: { gear: 200 }, playerDossier: createEmptyPlayerDossier() },
+    dossierChanges: {
+      sectChange: { action: 'join', sectId: 'qingshuang', sectName: '青霜谷', rank: '外门弟子' },
+      addNeigong: [{ id: 'ng_changchun', name: '青木长春诀', sect: '青霜谷', summary: '引天地灵气入脉温养丹田。' }],
+      addMartialArts: [{ name: '系统面板剑法', moves: { real: [{ name: '签到斩' }] } }],
+      addGears: [{ name: '青竹飞剑', slot: 'weapon', tier: '下品法器', stats: { weaponType: '飞剑', atk: 5, rollMod: 1 } }]
+    },
+    fateResult: { requiresRoll: true, tier: 'great_success' },
+    story: xianxiaStory
+  });
+  assert.equal(mergeRes.nextDossier.sectProfile.sectName, '青霜谷');
+  assert.equal(mergeRes.nextDossier.neigong.learned.length, 1);
+  assert.equal(mergeRes.nextDossier.martialArts.length, 0);
+  assert.equal(mergeRes.nextDossier.bag.gears[0].name, '青竹飞剑');
+  assert.equal(mergeRes.nextDossier.bag.gears[0].tier, '下品法器');
 });
 

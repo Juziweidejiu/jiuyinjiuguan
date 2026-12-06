@@ -336,5 +336,174 @@ export const DEFAULT_STORIES = [
       }
     ],
     storyNodes: {}
+  },
+  {
+    id: "fanren_xiuxian",
+    title: "问道凡尘：青松坊市",
+    genre: "xianxia",
+    artProfile: "jiuyin_3d",
+    enableDossier: true,
+    author: "L-TRPG Studio",
+    description: "【《问道凡尘：青松坊市》· 凡人流修仙开放沙盒】\n\n【核心基调：中上资质·慢热长生·无外挂无催命】：\n1. 本剧本无随身外挂与奇巧捷径，亦无催命驱逐倒计时。主角已过青松坊市灵根勘验，在坊市外街长租一间预付整年租金的青瓦小院，择定灵根百艺路子后从容打坐、炼丹、画符、接安全委托、逛早市、赴三年小拍卖。\n2. **三大境界与寿元大限**：炼气期（法力修为 0~99，寿元大限 110 年）→ 筑基期（100~299，大限 220 年）→ 结丹期（300+，大限 500 年）。丹毒/道伤（injury）积高会锁死小层突破，须靠清毒调息或清灵洗髓丹化解。\n3. **五大势力与单宗门锁**：青霜谷、赤焰门、百药堂、玄阴宗四宗受单宗门锁约束（一次仅拜一宗，须结丹体面出师或叛宗方可另投）；散修盟/地下鬼市为自由散修网络，不占宗门锁。\n4. **四步防膨胀铁律**：炼气期最高产出 2 档顶阶法器（奇遇上限一次性 3 档符宝），筑基期最高 3 档伪法宝或符宝，结丹期方触及 4 档本命法宝或上古奇宝。\n5. **古典凡人修仙文案红线**：放行古典修仙语汇（灵气、丹田、神识、筑基、结丹、符宝、阵盘、寿元、心魔），严禁网游面板腔、现代穿越词、西幻词、括号层数后缀及油腻套话；人物全用朴实常见大姓，严禁顾、陆、裴、墨、楚、季、洛、慕容、南宫、沈等禁用姓氏。",
+    globalAttributes: [
+      { key: "hp", name: "气血", default: 100, min: 0, max: 100, hardMax: 5000, growthSource: "炼气吐纳 / 破境" },
+      { key: "injury", name: "丹毒/道伤", default: 0, min: 0, max: 90 },
+      { key: "neili", name: "法力修为", default: 10, min: 0, max: 300, hardMax: 5000, growthSource: "打坐吐纳 / 丹药破境" },
+      { key: "comprehension", name: "神识", default: 15, min: 0, max: 100, hardMax: 3000, growthSource: "研读玉简 / 大衍秘法" },
+      { key: "silver", name: "灵石", default: 15, min: 0, max: 99999 },
+      { key: "lifespan", name: "寿元", default: 94, min: 0, max: 110, hardMax: 500, growthSource: "筑基结丹 / 延寿丹" },
+      { key: "reputation", name: "道号声望", default: 5, min: 0, max: 500, hardMax: 10000, growthSource: "坊市委托 / 宗门扬名" },
+      { key: "karma", name: "煞气", default: 0, min: 0, max: 100 },
+      { key: "notoriety", name: "追杀风声", default: 0, min: 0, max: 100 }
+    ],
+    npcTemplates: [
+      { id: "npc_chen_qingshi", name: "陈青石", description: "青松坊市散修老邻，炼气七层，平日爱在小院门前晒药喝粗茶，对坊市灵草行情门儿清。", tier: "novice", sectId: "none", quirk: "爱在小院门前晒药喝粗茶，逢人先聊灵草行情", teachableArts: ["灵植照料", "基础炼丹"], lootTags: ["青叶草与凝露花", "黄龙丹", "辟毒香囊"], disposition: "friendly", status: { 好感度: 65 }, attributes: { relation: { name: "好感度", default: 65, min: 0, max: 100 } } },
+      { id: "npc_sun_laodao", name: "孙老道", description: "散修盟老道士，炼气九层，盘踞早市摊位卖些旧符与灵纸，抠门惜命但口风尚算实在。", tier: "novice", sectId: "sanxiumeng", quirk: "抠门惜命只收下品灵石，爱吹嘘年轻时逛古洞", teachableArts: ["龟息敛气法", "初阶画符"], lootTags: ["神行符", "土遁符", "黄灵纸与妖兽朱砂"], disposition: "neutral", status: { 好感度: 55 }, attributes: { relation: { name: "好感度", default: 55, min: 0, max: 100 } } },
+      { id: "npc_zhou_mingyuan", name: "周明远", description: "百宝阁青松分号掌柜，筑基初期修为，八面玲珑只认成色与灵石，从不多打听货源来历。", tier: "adept", sectId: "baibaoge", quirk: "笑眯眯打算盘，绝不问货物来路，只认成色与灵石", teachableArts: ["法器鉴宝"], lootTags: ["青木小盾", "小聚灵阵盘", "古修残缺玉简"], disposition: "neutral", status: { 好感度: 50 }, attributes: { relation: { name: "好感度", default: 50, min: 0, max: 100 } } },
+      { id: "npc_xu_wanqing", name: "许晚晴", description: "百药堂外门女弟子，炼气六层，常驻坊市药铺采买低阶灵草，常为完不成宗门采药指标发愁。", tier: "novice", sectId: "baiyaotang", quirk: "认真核对药材账本，常因完不成采药指标发愁", teachableArts: ["青木长春诀", "回气散配伍"], lootTags: ["生肌续骨膏", "青叶草与凝露花", "百药堂引荐信"], disposition: "friendly", status: { 好感度: 65 }, attributes: { relation: { name: "好感度", default: 65, min: 0, max: 100 } } },
+      { id: "npc_ma_shanhe", name: "马山河", description: "赤焰门驻坊铁铺锻师，炼气八层，光着膀子抡锤锻打玄铁器胚，最喜结交爽利实干的剑修汉子。", tier: "novice", sectId: "chiyanmen", quirk: "爱喝烈酒打铁，嫌弃文绉绉修士，看重实干", teachableArts: ["基础炼器", "修补法器"], lootTags: ["玄铁重刀", "寒铁精金", "妖兽皮甲"], disposition: "friendly", status: { 好感度: 60 }, attributes: { relation: { name: "好感度", default: 60, min: 0, max: 100 } } },
+      { id: "npc_tian_laosi", name: "田老四", description: "青松茶楼跑堂兼包打听，炼气五层，消息最是灵通，给足灵石便吐实情，极怕沾染血光之灾。", tier: "mortal", sectId: "none", quirk: "消息极灵通，给灵石才吐真话，最怕惹上血光之灾", teachableArts: ["坊市暗语与避坑"], lootTags: ["传音符", "敛息符", "拍卖会风声"], disposition: "neutral", status: { 好感度: 50 }, attributes: { relation: { name: "好感度", default: 50, min: 0, max: 100 } } },
+      { id: "npc_hu_sanniang", name: "胡三娘", description: "地下鬼市销赃暗桩，炼气大圆满，终年灰纱蒙面不示真容，专收来历不明的储物袋与带印残器。", tier: "adept", sectId: "sanxiumeng", quirk: "蒙面示人从不露真名，专收来历不明的储物袋与残器", teachableArts: ["法器抹印技巧"], lootTags: ["灰雾敛息斗篷", "破禁符", "无名储物袋（带印记）"], disposition: "wary", status: { 好感度: 40, 警惕度: 60 }, attributes: { relation: { name: "好感度", default: 40, min: 0, max: 100 } } },
+      { id: "npc_zhao_yan", name: "赵严", description: "青霜谷外事执事，筑基后期修为，奉命驻守青松坊市考核入宗苗子，冷脸重规矩却不亏待勤勉之人。", tier: "adept", sectId: "qingshuanggu", quirk: "极重门规，对偷懒杂役冷脸，对勤勉弟子暗中照拂", teachableArts: ["厚土灵盾术", "青元剑芒"], lootTags: ["青竹飞剑", "青霜外门令牌", "筑基丹线索"], disposition: "neutral", status: { 好感度: 45 }, attributes: { relation: { name: "好感度", default: 45, min: 0, max: 100 } } },
+      { id: "npc_yan_lie", name: "严烈", description: "赤焰门炼器长老，结丹初期，终日守着地火炉台脾气火爆，若献上稀缺灵矿便肯破例指点炼器炉火。", tier: "master", sectId: "chiyanmen", quirk: "脾气暴躁，痴迷炼制顶阶法宝，献上稀缺灵矿便肯破例指点", teachableArts: ["丹火御灵诀", "焚天真炎诀"], lootTags: ["金光砖", "裂山铜印", "符宝·赤霄剑影"], disposition: "wary", status: { 好感度: 40 }, attributes: { relation: { name: "好感度", default: 40, min: 0, max: 100 } } },
+      { id: "npc_song_qingxu", name: "宋清虚", description: "百药堂丹室主事，筑基大圆满，毕生痴迷控火提纯，最痛恨糟蹋灵草与滥服劣丹积毒之辈。", tier: "adept", sectId: "baiyaotang", quirk: "痴迷控火提纯，极痛恨浪费灵草与滥嗑劣质丹药者", teachableArts: ["枯荣生生经", "中阶炼丹"], lootTags: ["清灵洗髓丹", "合气丹", "筑基丹"], disposition: "friendly", status: { 好感度: 60 }, attributes: { relation: { name: "好感度", default: 60, min: 0, max: 100 } } },
+      { id: "npc_han_wujiu", name: "韩无咎", description: "青霜谷执法堂长老，结丹中期修为，面如寒铁、言出法随，凡涉叛宗与残杀同门者无不追查到底。", tier: "master", sectId: "qingshuanggu", quirk: "眼里容不得沙子，凡涉叛宗与残杀同门必追查到底", teachableArts: ["寒霜剑典", "太乙清心咒"], lootTags: ["玄龟重盾", "九宫锁灵大阵盘", "执法令"], disposition: "wary", status: { 好感度: 35, 警惕度: 65 }, attributes: { relation: { name: "好感度", default: 35, min: 0, max: 100 } } },
+      { id: "npc_lu_sha", name: "吕煞", description: "玄阴宗南下密探，筑基后期修为，常扮作落魄散修在茶楼巷尾套近乎，专门诱拉缺灵石的好苗子入魔。", tier: "adept", sectId: "xuanyinzong", quirk: "常扮作落魄散修套近乎，专拉缺资源的好苗子入魔", teachableArts: ["血雾隐身符法门", "煞气炼体"], lootTags: ["子母追魂刃", "燃血丹", "玄阴引路符"], disposition: "wary", status: { 好感度: 40, 警惕度: 60 }, attributes: { relation: { name: "好感度", default: 40, min: 0, max: 100 } } },
+      { id: "npc_wu_changfeng", name: "吴长风", description: "散修盟名宿，结丹初期修为，草莽散修硬冲结丹活下来的狠角色，奉行活得久才是真本事。", tier: "master", sectId: "sanxiumeng", quirk: "散修出身硬冲结丹，奉行活得久才是真本事", teachableArts: ["御风轻身遁", "大衍炼神诀"], lootTags: ["疾风行云靴", "凝神养魂木", "古洞残图"], disposition: "neutral", status: { 好感度: 50 }, attributes: { relation: { name: "好感度", default: 50, min: 0, max: 100 } } },
+      { id: "npc_zheng_xuanji", name: "郑玄机", description: "沧溟拍卖行大管事，结丹后期修为，深不可测，手握高阶以物易物渠道及跨州古宝线索。", tier: "grandmaster", sectId: "cangming", quirk: "坐镇高阶拍卖会以物易物，握有跨州传送与古宝情报", teachableArts: ["周天星斗阵解"], lootTags: ["万年灵乳", "降尘丹", "百宝乾坤戒"], disposition: "neutral", status: { 好感度: 50 }, attributes: { relation: { name: "好感度", default: 50, min: 0, max: 100 } } }
+    ],
+    startNode: {
+      text: "立春晨光穿过青松坊市外街的青瓦檐角，院中石桌上一壶粗茶还冒着微温。你已顺利通过青霜谷外围的灵根勘验，凭家底在坊市安静一隅长租下这间带微弱聚灵阵的小院——整年租金已一次结清，至少一年内不必为房契发愁。贴身储物袋里躺着十五块下品灵石、一本传至炼气十层的入门吐纳玉简，以及三张防身初阶符箓。屋外青松街市早摊渐次热闹起来，隔壁晒药的老邻陈青石刚掀开竹帘，茶楼与悬赏栏方向隐约飘来茶香与议论声。无随身外挂，亦无催命期限，你的长生仙路自这座青瓦小院从容启步。",
+      currentTime: "元年 立春",
+      currentLocation: "青松坊市·长租小院",
+      questStatus: "初入坊市，安顿道途",
+      activeNpcs: [],
+      choices: [
+        { text: "【木火双灵根·药庐学徒】摆正药鼎，研习《青木长春诀》，备妥防身符箓稳健炼丹起步" },
+        { text: "【金水双灵根·游剑门徒】拭亮青竹飞剑与磨剑石，参悟《庚金养剑录》，走坊市护卫务实剑修路" },
+        { text: "【金土水三灵根·画符世家】铺开黄灵纸与朱砂备好符笔，修习《玄水吐纳经》，以符阵生财周旋" }
+      ]
+    },
+    worldClocks: [
+      { id: "clock_blood_mist", title: "血雾禁地开启", category: "opportunity", segments: 8, progress: 0, status: "active", consequence: "血雾禁地外围古禁松动，各大宗门征召炼气十层以上弟子与散修入内采摘百年紫猴花并角逐筑基机缘" },
+      { id: "clock_demon_invasion", title: "北境魔道南侵", category: "threat", segments: 10, progress: 0, status: "active", consequence: "玄阴宗联合北境魔修大举南下，青松坊市戒严涨价，正道各宗下达前线征召令" }
+    ],
+    triggers: [
+      {
+        id: "T01_herb_apprentice", name: "T01_药庐木火开局", once: true,
+        conditions: { location: "青松", contains: ["木火", "药庐学徒", "青木长春诀"] },
+        prompt: "主角选定「木火双灵根·药庐学徒」入驻青松小院，在院中摆好基础药鼎、十五块灵石与三张轻木护盾符。请用朴实古典的凡人修仙笔触描写打坐入静、灵草清香与散修老邻陈青石（npc_chen_qingshi）端着粗茶上门闲聊灵草行情的温馨慢热氛围。提示木火灵根在炼丹与灵植检定+1、丹毒累积减缓。",
+        grantDossier: {
+          addNeigong: [{ id: "art_qingmu_changchun", name: "青木长春诀", sect: "青霜谷", attr: "taiji", layer: 1, summary: "打坐保底进境加一成五，寿元大限增十年；木火灵根修炼可略减丹毒。" }],
+          addItems: [{ id: "tal_qingmu_hudun", name: "轻木护盾符", qty: 3 }, { id: "mat_qingye_ninglu", name: "青叶草与凝露花", qty: 2 }]
+        }
+      },
+      {
+        id: "T02_wandering_sword", name: "T02_游剑金水开局", once: true,
+        conditions: { location: "青松", contains: ["金水", "游剑门徒", "庚金养剑录"] },
+        prompt: "主角选定「金水双灵根·游剑门徒」安顿青松小院，清点磨剑石、青竹飞剑与十五块灵石家底。请写出御剑试锋的克制实感，并可顺势引出坊市铁铺赤焰门锻师马山河（npc_ma_shanhe）提着烈酒打招呼结交。提示金水灵根在御剑攻伐、炼器与水盾检定+1。",
+        grantDossier: {
+          addNeigong: [{ id: "art_gengjin_yangjian", name: "庚金养剑录", sect: "赤焰门", attr: "yang", layer: 1, summary: "法力精纯锐利，御使飞剑与金系法器攻伐检定+1。" }],
+          addGears: [{ id: "eq_qingzhu_feijian", name: "青竹飞剑", slot: "weapon", tier: "1档·下品", gearBonus: 12, autoEquip: true, stats: { atk: 2, rollMod: 1 }, summary: "青竹灵木配寒铁剑脊炼成，耗法力极低，木金灵根御使尤顺手。" }]
+        }
+      },
+      {
+        id: "T03_talisman_heir", name: "T03_符家三灵开局", once: true,
+        conditions: { location: "青松", contains: ["金土水", "画符世家", "玄水吐纳经"] },
+        prompt: "主角选定「金土水三灵根·画符世家」入住青松小院，摊开基础符笔、三套黄灵纸朱砂与十五块灵石。请写出研墨净手、试画灵纹的从容专注，并顺势引出散修盟孙老道（npc_sun_laodao）路过早市吆喝引路。提示三灵根在画符、阵法与神识探查检定+1。",
+        grantDossier: {
+          addNeigong: [{ id: "art_xuanshui_tuna", name: "玄水吐纳经", sect: "散修盟", attr: "yin", layer: 1, summary: "法力回复绵长，催动水盾与画符时法力损耗明显减轻。" }],
+          addItems: [{ id: "mat_huangzhi_zhusha", name: "黄灵纸与妖兽朱砂", qty: 3 }, { id: "tal_jingang", name: "金刚符", qty: 2 }]
+        }
+      },
+      {
+        id: "T04_courtyard_meditation", name: "T04_小院布阵闭关", once: false,
+        conditions: { location: "小院", contains: ["闭关", "打坐", "吐纳", "聚灵阵", "修炼"] },
+        prompt: "主角在长租青瓦小院内关闭门户静心打坐吐纳（若已购置小聚灵阵盘则可耗少许灵石激活阵眼，进境额外提升且全程免受低阶散修打扰）。请写出灵气一丝丝归入丹田的漫长扎实积累感，在 attributeChanges 中稳步微增 neili，避免一步登天。"
+      },
+      {
+        id: "T05_alchemy_talisman_craft", name: "T05_百艺开炉画符", once: false,
+        conditions: { contains: ["炼丹", "开炉", "画符", "制符", "药鼎", "符笔", "黄龙丹", "火弹符", "神行符"] },
+        prompt: "主角携灵草或黄灵纸朱砂在院内开炉炼丹或执笔画符（按寻常难度检定）。中签/上签可成丹获黄龙丹、回气散或成符获火弹符、神行符；大吉可得无丹毒精品；下签则炸炉或废纸损材。注意消耗对应原材料并在行囊增减中诚实体现。"
+      },
+      {
+        id: "T06_safe_bounty_errand", name: "T06_坊市安全委托", once: false,
+        conditions: { contains: ["悬赏", "委托", "跑腿", "护商", "除虫", "抄录", "药园"], attributes: { neili: { "<": 100 } } },
+        prompt: "青松坊市悬赏栏张贴着药园驱虫、短途护商、抄录玉简、代守丹铺等寻常难度安全活计（许晚晴或周明远常有此类差事）。低风险稳步赚取 8~15 下品灵石与少许道号声望，绝不无故强行塞入结丹老怪埋伏。"
+      },
+      {
+        id: "T07_morning_market_find", name: "T07_早市地摊捡漏", once: true,
+        conditions: { contains: ["早市", "地摊", "捡漏", "摊位", "玉简", "淘宝"], attributes: { comprehension: { ">=": 20 } } },
+        prompt: "天色微明时主角逛青松早市地摊（孙老道或散修旧货摊），神识扫过一堆破铜烂铁时忽觉一块斑驳古修残缺玉简灵纹尚存。耗 15~30 灵石拿下后需经神识检定研读，过关可领悟《龟息敛气法》或古传丹方残篇。",
+        grantDossier: { addItems: [{ id: "curio_guxiu_yujian", name: "古修残缺玉简", qty: 1 }] }
+      },
+      {
+        id: "T08_teahouse_rumor", name: "T08_茶楼听风结交", once: false,
+        conditions: { contains: ["茶楼", "喝茶", "听风", "打听", "消息", "田老四"] },
+        prompt: "青松茶楼二楼散修云集，主角花一两块下品灵石请田老四（npc_tian_laosi）或老邻陈青石喝茶，套问近来坊市灵草丹符行情涨跌、三年小拍卖会压轴拍品、或荒野妖兽出没预警，可降低后续外出遇险概率。"
+      },
+      {
+        id: "T09_triennial_mini_auction", name: "T09_青松三年小拍卖", once: false,
+        conditions: { contains: ["拍卖", "竞拍", "竞价", "小拍卖会"], attributes: { silver: { ">=": 50 } } },
+        prompt: "三年一度的青松小拍卖会启幕，周明远与外地商修主持拍席。拍品常见 2 档法器（金光砖、灰雾敛息斗篷）、清灵洗髓丹或百年灵草。请写出现场灵石加价的克制博弈感，并提醒：若高调砸钱露白，散场后易招贪财散修尾随。"
+      },
+      {
+        id: "T10_detox_meditation", name: "T10_清毒调息祛丹毒", once: false,
+        conditions: { contains: ["逼毒", "清毒", "丹毒", "洗髓", "调息", "祛毒"], attributes: { injury: { ">=": 25 } } },
+        prompt: "体内丹毒/道伤沉积偏高，若放任不管将锁死小境界突破且突破检定附加-1。主角闭关运转行气逼毒，或服用百药堂清灵洗髓丹，可清除 15%~20% 丹毒与道伤，令经脉重归澄澈。"
+      },
+      {
+        id: "T11_outer_sect_induction", name: "T11_外门试炼拜宗", once: true,
+        conditions: { contains: ["拜宗", "拜入", "入宗", "外门", "青霜谷", "赤焰门", "百药堂", "玄阴宗"], attributes: { neili: { ">=": 30 } } },
+        prompt: "青霜谷赵严、赤焰门严烈门下、百药堂宋清虚或玄阴宗吕煞各自收拢门人。严格校验单宗门锁：若主角当前尚未拜入四大宗门，过关后可通过 sectChange 正式拜入一宗为外门弟子（散修盟不占单宗门锁），领外门月例与入门器物。"
+      },
+      {
+        id: "T12_blood_mist_expedition", name: "T12_血雾禁地征召", once: true,
+        conditions: { contains: ["血雾禁地", "禁地", "征召", "紫猴花", "秘境"], attributes: { neili: { ">=": 65 } } },
+        prompt: "血雾禁地外围禁制松动，各宗炼气后期弟子与持名额散修纷纷结队或独行入内。禁地内毒瘴暗伏、同阶夺宝凶险万分（险事检定）。成则有机会采获炼制筑基丹核心主药「百年紫猴花」或夺得带印记的无名储物袋。",
+        grantDossier: { addItems: [{ id: "mat_zihouhua", name: "百年紫猴花", qty: 1 }, { id: "curio_wuming_chuwudai", name: "无名储物袋（带印记）", qty: 1 }] }
+      },
+      {
+        id: "T13_foundation_breakthrough", name: "T13_炼气圆满冲筑基", once: true,
+        conditions: { contains: ["筑基", "冲关", "破境", "筑基丹"], attributes: { neili: { ">=": 90 } } },
+        prompt: "主角气海充盈至炼气大圆满，准备化气为液冲击筑基期。无筑基丹强冲为绝险，服筑基丹则降为险事且检定+2；成功则正式跨入筑基初期，通过 attributeMaxChanges 扩展 neili 与 hp 上限，并将 lifespan 寿元上限抬升至 220 年！"
+      },
+      {
+        id: "T14_inner_sect_promotion", name: "T14_晋升内门赐洞府", once: true,
+        conditions: { contains: ["内门", "洞府", "晋升", "功法"], attributes: { neili: { ">=": 100 } } },
+        prompt: "既已成就筑基（或在禁地立下大功），若主角身在四大宗门中，可依宗门规矩晋升内门弟子（sectChange: promote），获赐独立灵脉洞府并择修本宗筑基上品功法（如青霜谷《寒霜剑典》或百药堂《枯荣生生经》）。"
+      },
+      {
+        id: "T15_golden_core_breakthrough", name: "T15_筑基假丹冲结丹", once: true,
+        conditions: { contains: ["结丹", "金丹", "降尘丹", "凝金丹", "假丹"], attributes: { neili: { ">=": 280 } } },
+        prompt: "筑基后期臻至假丹圆满，主角闭生死关冲击结丹大道。此关受煞气 karma 与丹毒 injury 负修正影响；备齐降尘丹、凝金丹与静心清神符可稳住灵台防心魔反噬。功成则晋入结丹初期，寿元大限跃升至 500 年，可温养 4 档本命法宝。"
+      },
+      {
+        id: "T16_honorable_graduation", name: "T16_结丹功成出师", once: true,
+        conditions: { contains: ["出师", "客卿", "自立", "辞宗"], attributes: { neili: { ">=": 300 } } },
+        prompt: "正道宗门修士既已结丹成尊，按门规可体面申请出师转为自由客卿长老（sectChange: graduate）。此举和平解除单宗门锁，既保有旧宗人脉与药铺、炼器便利，又免涨追杀风声。"
+      },
+      {
+        id: "T17_imprint_erasure_fence", name: "T17_法器抹印与销赃", once: false,
+        conditions: { contains: ["抹印", "印记", "销赃", "鬼市", "胡三娘", "储物袋"] },
+        prompt: "主角手中获有带残存神识印记的储物袋或法器。若布设隔绝敛气阵盘并通过神识检定抹除印记方可安全自用；或悄然潜入地下鬼市找蒙面胡三娘（npc_hu_sanniang）折价销赃；若未经抹印直接佩戴招摇过市，数回合后必招原主同门循迹追杀。"
+      },
+      {
+        id: "T18_concealed_bait_ambush", name: "T18_敛息藏拙钓鱼", once: false,
+        conditions: { contains: ["敛息", "藏拙", "龟息", "钓鱼", "劫修", "斗篷"] },
+        prompt: "主角穿戴灰雾敛息斗篷或运转《龟息敛气法》刻意压低显露修为出坊市行走，果然引来误判底细的贪婪劫修半道拦路。识破阵势后可雷霆反杀夺宝（煞气 karma 微增），亦可拍一张神行符飘然远遁避祸。"
+      },
+      {
+        id: "T19_sect_betrayal_purge", name: "T19_叛宗清理门户", once: false,
+        conditions: { contains: ["叛宗", "叛逃", "清理门户", "执法堂"], attributes: { notoriety: { ">=": 50 } } },
+        prompt: "主角未达结丹便强行叛出师门，或残杀同门行迹败露！单宗门锁强行崩断但追杀风声 notoriety 暴涨，立刻引来执法堂锁魂追索，青霜谷韩无咎（npc_han_wujiu）或赤焰门好战长老随时可能在坊市外堵门问罪。"
+      },
+      {
+        id: "T20_demon_invasion_summon", name: "T20_魔道南侵征召令", once: false,
+        conditions: { contains: ["魔道", "南侵", "征召令", "前线", "玄阴宗", "军功"], attributes: { neili: { ">=": 80 } } },
+        prompt: "北境魔道玄阴宗举兵南侵风声压境，青松坊市戒严、丹药符箓齐涨。正道三宗下达前线征召令（赴战赚军功可兑换结丹灵物，抗命视作叛宗）；散修盟亦可在大后方倒卖军需或接护卫急活，风起云涌之际各自寻觅生路。"
+      }
+    ],
+    storyNodes: {}
   }
 ];

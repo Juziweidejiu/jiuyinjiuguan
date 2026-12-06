@@ -6,25 +6,41 @@ export const LAYER_LABELS = ['一重', '二重', '三重', '四重', '五重', '
 export const BRACKET_LAYER_RE = /[（(]\s*第?\s*(?:\d+|[一二三四五六七八九十]+)\s*[层重阶]\s*[)）]/g;
 export const MECHANIC_LEAK_RE = /【\s*(?:实招|虚招|架招|怒招|阳刚|阴柔|太极)(?:[·\-\s]*(?:实招|虚招|架招|怒招|阳刚|阴柔|太极|属性|相性|克制|加成|相生|相克))*\s*】|(?:使出|施展|打出|切换|转为|祭出|催动|变招为)(?:了)?(?:一记|一式|一招)?(?:(?:阳刚|阴柔|太极)[·\-\s]*)?(?:实招|虚招|架招|怒招)|(?:实招|虚招|架招|怒招)|(?:阳刚|阴柔|太极)(?:属性|相性)(?:克制|加成|相生|相克)?|[（(]\s*第?\s*(?:\d+|[一二三四五六七八九十]+)\s*[层重阶]\s*[)）]/g;
 
-const L0_L1_BLACKLIST_RE = /灵气|灵力|灵脉|灵石|筑基|炼气|金丹|元婴|化神|渡劫|飞升|法宝|飞剑|雷劫|洞天福地|灵根|叮|宿主|系统面板|任务已发放|奖励已到账|恭喜宿主|签到|抽卡|氪金|属性点|经验值|魂穿|金币|银币|元宝|钻石|点券|魔力|法力值|血瓶|哥布林|史莱姆|超古代|远古文明|失落科技|先祖遗迹|青铜守卫|古代傀儡|瞳孔骤缩|倒吸一口凉气|桀桀|血雾弥漫|脑浆迸裂|嘴角勾起一抹弧度|恐怖如斯|气息暴涨|节节攀升|传世|走火入魔|石桥镇|六合行会|天工匠门|芦洲|漕帮|发条木甲|山魈|胶妖|箱魅/;
+export const L0_L1_BLACKLIST_RE = /灵气|灵力|灵脉|灵石|筑基|炼气|金丹|元婴|化神|渡劫|飞升|法宝|飞剑|雷劫|洞天福地|灵根|叮|宿主|系统面板|任务已发放|奖励已到账|恭喜宿主|签到|抽卡|氪金|属性点|经验值|魂穿|金币|银币|元宝|钻石|点券|魔力|法力值|血瓶|哥布林|史莱姆|超古代|远古文明|失落科技|先祖遗迹|青铜守卫|古代傀儡|瞳孔骤缩|倒吸一口凉气|桀桀|血雾弥漫|脑浆迸裂|嘴角勾起一抹弧度|恐怖如斯|气息暴涨|节节攀升|传世|走火入魔|石桥镇|六合行会|天工匠门|芦洲|漕帮|发条木甲|山魈|胶妖|箱魅/;
+export const XIANXIA_BLACKLIST_RE = /系统|叮|宿主|任务已发放|奖励已到账|恭喜宿主|签到|抽卡|氪金|属性点|经验值|魂穿|金币|银币|元宝|钻石|点券|魔力|法力值|血瓶|哥布林|史莱姆|超古代|远古文明|失落科技|先祖遗迹|青铜守卫|古代傀儡|瞳孔骤缩|倒吸一口凉气|桀桀|血雾弥漫|脑浆迸裂|嘴角勾起一抹弧度|恐怖如斯|气息暴涨|节节攀升|石桥镇|六合行会|天工匠门|芦洲|漕帮|发条木甲|山魈|胶妖|箱魅/;
 
 const MOVE_SLOTS = ['real', 'feint', 'parry', 'rage'];
 const MOVE_SLOT_CAPS = { real: 4, feint: 2, parry: 2, rage: 2 };
 const VALID_WEAPONS = new Set(['拳脚', '剑法', '刀法', '棍棒', '奇门', '暗器']);
+const XIANXIA_WEAPONS = new Set(['拳脚', '剑法', '刀法', '棍棒', '奇门', '暗器', '飞剑', '法器', '剑阵', '印玺', '法宝', '符箓', '阵盘']);
 const VALID_ATTRS = new Set(['yang', 'yin', 'taiji']);
 const VALID_EQUIP_SLOTS = new Set(['weapon', 'armor', 'accessory']);
 const VALID_ITEM_CATEGORIES = new Set(['consumable', 'manual', 'curio']);
-const VALID_USE_MODES = new Set(['instant', 'combat_buff', 'study', 'curio']);
+const ITEM_CATEGORY_ALIAS = { pill: 'consumable', elixir: 'consumable', talisman: 'consumable', formation: 'curio', material: 'curio', jade_slip: 'manual', 丹药: 'consumable', 符箓: 'consumable', 玉简: 'manual', 功法: 'manual', 秘籍: 'manual', 阵盘: 'curio', 灵材: 'curio', 灵草: 'curio', 奇物: 'curio' };
+const VALID_ITEM_USE_MODES = new Set(['instant', 'combat_buff', 'study', 'curio']);
+const VALID_BUFF_ACTIONS = new Set(['conflict', 'stealth', 'craft', 'explore', 'social', 'all']);
 const VALID_SECT_STATUS = new Set(['free', 'active', 'graduated', 'traitor']);
 export const VALID_GEAR_TRAITS = ['易损', '利刃', '破甲', '轻灵', '断金', '淬毒', '隐匿', '固本'];
 const VALID_GEAR_TRAIT_SET = new Set(VALID_GEAR_TRAITS);
+const XIANXIA_GEAR_TRAIT_SET = new Set([...VALID_GEAR_TRAITS, '聚灵', '辟毒', '敛息', '护体', '镇魂', '御风', '温养', '破盾', '反震', '瞬步', '藏拙', '威能有限']);
+const TIER_1_BOUNDS = { weapon: { atk: [2, 6], rollMod: [0, 0] }, armor: { def: [1, 4], maxHpBonus: [0, 10], stealthMod: [-1, 1] }, accessory: { statMax: 5, notorietyRange: [0, 0], maxCount: 2 } };
+const TIER_2_BOUNDS = { weapon: { atk: [7, 14], rollMod: [0, 1] }, armor: { def: [5, 10], maxHpBonus: [10, 25], stealthMod: [-1, 1] }, accessory: { statMax: 12, notorietyRange: [-5, 5], maxCount: 2 } };
+const TIER_3_BOUNDS = { weapon: { atk: [15, 26], rollMod: [1, 2] }, armor: { def: [11, 18], maxHpBonus: [25, 50], stealthMod: [-1, 2] }, accessory: { statMax: 25, notorietyRange: [-10, 10], maxCount: 2 } };
+const TIER_4_BOUNDS = { weapon: { atk: [27, 42], rollMod: [2, 2] }, armor: { def: [19, 28], maxHpBonus: [50, 90], stealthMod: [0, 2] }, accessory: { statMax: 45, notorietyRange: [-20, 20], maxCount: 2 } };
 export const GEAR_TIER_BOUNDS = {
-  凡品: { weapon: { atk: [2, 6], rollMod: [0, 0] }, armor: { def: [1, 4], maxHpBonus: [0, 10], stealthMod: [-1, 1] }, accessory: { statMax: 5, notorietyRange: [0, 0], maxCount: 2 } },
-  良品: { weapon: { atk: [7, 14], rollMod: [0, 1] }, armor: { def: [5, 10], maxHpBonus: [10, 25], stealthMod: [-1, 1] }, accessory: { statMax: 12, notorietyRange: [-5, 5], maxCount: 2 } },
-  百炼: { weapon: { atk: [15, 26], rollMod: [1, 2] }, armor: { def: [11, 18], maxHpBonus: [25, 50], stealthMod: [-1, 2] }, accessory: { statMax: 25, notorietyRange: [-10, 10], maxCount: 2 } },
-  奇珍: { weapon: { atk: [27, 42], rollMod: [2, 2] }, armor: { def: [19, 28], maxHpBonus: [50, 90], stealthMod: [0, 2] }, accessory: { statMax: 45, notorietyRange: [-20, 20], maxCount: 2 } }
+  凡品: TIER_1_BOUNDS,
+  良品: TIER_2_BOUNDS,
+  百炼: TIER_3_BOUNDS,
+  奇珍: TIER_4_BOUNDS,
+  下品法器: TIER_1_BOUNDS,
+  上品法器: TIER_2_BOUNDS,
+  符宝: TIER_3_BOUNDS,
+  法宝: TIER_4_BOUNDS
 };
 const TIER_ALIAS = { 寻常: '凡品', 精良: '良品', 传世: '奇珍' };
+const XIANXIA_TIER_ALIAS = { 中品法器: '下品法器', 顶阶法器: '上品法器', 伪法宝: '符宝', 本命法宝: '法宝', 上古奇宝: '法宝', 寻常: '凡品', 精良: '良品', 传世: '奇珍' };
+const XIANXIA_TIER_SET = new Set(['下品法器', '上品法器', '符宝', '法宝']);
+const TIER_RANK = { 凡品: 1, 下品法器: 1, 良品: 2, 上品法器: 2, 百炼: 3, 符宝: 3, 奇珍: 4, 法宝: 4 };
 const ACCESSORY_STAT_KEYS = ['neiliBonus', 'compBonus', 'karmaBonus', 'notorietyMod'];
 const MOVE_TYPE_ALIAS = { 实招: '硬招', 虚招: '虚着', 架招: '守势', 怒招: '杀着' };
 const ATTR_FORCE_ALIAS = { 阳刚: '刚猛劲力', 阴柔: '阴柔劲力', 太极: '圆转劲力' };
@@ -50,8 +66,24 @@ export function normalizeName(name) {
   return stripLayerSuffix(name).replace(/[\s·•・\-_'"「」『』“”‘’《》【】()（）]/g, '').trim();
 }
 
-function hasBlacklistedTerm(...texts) {
-  return texts.some((t) => typeof t === 'string' && t.length > 0 && L0_L1_BLACKLIST_RE.test(t));
+export function isXianxiaContext(options = {}) {
+  if (!options || typeof options !== 'object') return false;
+  const storyId = options.storyId || options.story?.id || options.gameState?.storyId;
+  const genre = options.genre || options.story?.genre || options.gameState?.genre;
+  return storyId === 'fanren_xiuxian' || genre === 'xianxia';
+}
+
+export function hasBlacklistedTerm(...args) {
+  let options = {};
+  let texts = args;
+  const last = args[args.length - 1];
+  if (last && typeof last === 'object' && !Array.isArray(last)) {
+    options = last;
+    texts = args.slice(0, -1);
+  }
+  if (texts.length === 1 && Array.isArray(texts[0])) texts = texts[0];
+  const re = isXianxiaContext(options) ? XIANXIA_BLACKLIST_RE : L0_L1_BLACKLIST_RE;
+  return texts.some((t) => typeof t === 'string' && t.length > 0 && re.test(t));
 }
 
 export function createEmptyPlayerDossier() {
@@ -85,15 +117,17 @@ function sanitizeMoves(rawMoves) {
   return result;
 }
 
-function buildMartialEntry(raw, comp = null) {
+function buildMartialEntry(raw, comp = null, options = {}) {
+  const xianxia = isXianxiaContext(options);
+  const weaponSet = xianxia ? XIANXIA_WEAPONS : VALID_WEAPONS;
   const name = stripLayerSuffix(comp?.name || raw?.name);
   const norm = normalizeName(name);
   if (!name || !norm) return null;
   const id = comp?.id || (typeof raw.id === 'string' && raw.id.trim()) || `ma_${norm}`;
   return {
     id, name,
-    sect: stripLayerSuffix(comp?.sect || raw.sect || '') || '江湖',
-    weapon: VALID_WEAPONS.has(comp?.weapon || raw.weapon) ? (comp?.weapon || raw.weapon) : '拳脚',
+    sect: stripLayerSuffix(comp?.sect || raw.sect || '') || (xianxia ? '散修' : '江湖'),
+    weapon: weaponSet.has(comp?.weapon || raw.weapon) ? (comp?.weapon || raw.weapon) : (xianxia ? '法器' : '拳脚'),
     attr: VALID_ATTRS.has(comp?.attr || raw.attr) ? (comp?.attr || raw.attr) : 'taiji',
     layer: clampLayer(raw.layer ?? 1),
     summary: stripLayerSuffix(raw.summary || comp?.summary || ''),
@@ -101,45 +135,50 @@ function buildMartialEntry(raw, comp = null) {
   };
 }
 
-function buildNeigongEntry(raw, comp = null) {
+function buildNeigongEntry(raw, comp = null, options = {}) {
+  const xianxia = isXianxiaContext(options);
   const name = stripLayerSuffix(comp?.name || raw?.name);
   const norm = normalizeName(name);
   if (!name || !norm) return null;
   const id = comp?.id || (typeof raw.id === 'string' && raw.id.trim()) || `ng_${norm}`;
   return {
     id, name,
-    sect: stripLayerSuffix(comp?.sect || raw.sect || '') || '江湖',
+    sect: stripLayerSuffix(comp?.sect || raw.sect || '') || (xianxia ? '散修' : '江湖'),
     attr: VALID_ATTRS.has(comp?.attr || raw.attr) ? (comp?.attr || raw.attr) : 'taiji',
     layer: clampLayer(raw.layer ?? 1),
     summary: stripLayerSuffix(raw.summary || comp?.summary || '')
   };
 }
 
-function sanitizeGearStats(rawStats, rawTop = null) {
+function sanitizeGearStats(rawStats, rawTop = null, options = {}) {
+  const xianxia = isXianxiaContext(options);
+  const weaponSet = xianxia ? XIANXIA_WEAPONS : VALID_WEAPONS;
+  const traitSet = xianxia ? XIANXIA_GEAR_TRAIT_SET : VALID_GEAR_TRAIT_SET;
   const src = rawStats && typeof rawStats === 'object' && !Array.isArray(rawStats) ? rawStats : {};
   const top = rawTop && typeof rawTop === 'object' && !Array.isArray(rawTop) ? rawTop : {};
   if (!((rawStats && typeof rawStats === 'object' && !Array.isArray(rawStats)) || top.weaponType !== undefined || Array.isArray(top.traits))) return null;
   const stats = {};
   const wt = src.weaponType ?? top.weaponType;
-  if (typeof wt === 'string' && VALID_WEAPONS.has(wt)) stats.weaponType = wt;
+  if (typeof wt === 'string' && weaponSet.has(wt)) stats.weaponType = wt;
   for (const k of ['atk', 'rollMod', 'def', 'maxHpBonus', 'stealthMod', ...ACCESSORY_STAT_KEYS]) {
     if (src[k] !== undefined && Number.isFinite(Number(src[k]))) stats[k] = Math.round(Number(src[k]));
   }
   const rawTraits = Array.isArray(src.traits) ? src.traits : (Array.isArray(top.traits) ? top.traits : null);
-  if (rawTraits) stats.traits = [...new Set(rawTraits.filter((t) => typeof t === 'string' && VALID_GEAR_TRAIT_SET.has(t)))];
+  if (rawTraits) stats.traits = [...new Set(rawTraits.filter((t) => typeof t === 'string' && traitSet.has(t)))];
   return stats;
 }
 
-function sanitizeGearEntry(raw, forcedSlot = null) {
+function sanitizeGearEntry(raw, forcedSlot = null, options = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const gName = stripLayerSuffix(raw.name);
   if (!gName) return null;
+  const xianxia = isXianxiaContext(options);
   const slot = forcedSlot && VALID_EQUIP_SLOTS.has(forcedSlot) ? forcedSlot : (VALID_EQUIP_SLOTS.has(raw.slot) ? raw.slot : 'weapon');
   const bonus = Math.round(Number(raw.gearBonus));
-  const stats = sanitizeGearStats(raw.stats, raw);
+  const stats = sanitizeGearStats(raw.stats, raw, options);
   return {
     id: (typeof raw.id === 'string' && raw.id.trim()) ? raw.id.trim() : `eq_${normalizeName(gName)}`,
-    name: gName, slot, tier: stripLayerSuffix(raw.tier || '') || '寻常',
+    name: gName, slot, tier: stripLayerSuffix(raw.tier || '') || (xianxia ? '下品法器' : '寻常'),
     gearBonus: Number.isFinite(bonus) ? Math.max(0, bonus) : 0,
     ...(stats ? { stats } : {}), summary: stripLayerSuffix(raw.summary || '')
   };
@@ -153,15 +192,20 @@ function sanitizeItemEffects(rawEffects) {
     for (const [k, v] of Object.entries(rawEffects.attrDelta)) if (Number.isFinite(Number(v))) ad[k] = Math.round(Number(v));
     out.attrDelta = ad;
   }
-  if (rawEffects.nextRollBuff && typeof rawEffects.nextRollBuff === 'object' && !Array.isArray(rawEffects.nextRollBuff)) {
-    const rm = Number(rawEffects.nextRollBuff.rollMod);
-    out.nextRollBuff = { rollMod: Number.isFinite(rm) ? Math.round(rm) : 0, tag: stripLayerSuffix(String(rawEffects.nextRollBuff.tag || '')) || '助势' };
+  const rawBuff = (rawEffects.nextRollBuff && typeof rawEffects.nextRollBuff === 'object' && !Array.isArray(rawEffects.nextRollBuff))
+    ? rawEffects.nextRollBuff
+    : (rawEffects.combatBuff && typeof rawEffects.combatBuff === 'object' && !Array.isArray(rawEffects.combatBuff) ? rawEffects.combatBuff : null);
+  if (rawBuff) {
+    const rm = Number(rawBuff.rollMod);
+    const ac = typeof rawBuff.actionClass === 'string' && VALID_BUFF_ACTIONS.has(rawBuff.actionClass) ? rawBuff.actionClass : null;
+    out.nextRollBuff = { rollMod: Number.isFinite(rm) ? Math.round(rm) : 0, tag: stripLayerSuffix(String(rawBuff.tag || '')) || '助势', ...(ac ? { actionClass: ac } : {}) };
   }
   if (typeof rawEffects.unlockArtId === 'string' && rawEffects.unlockArtId.trim()) out.unlockArtId = rawEffects.unlockArtId.trim();
   return Object.keys(out).length > 0 ? out : null;
 }
 
-function buildItemEntry(raw, comp = null, maxQty = Infinity) {
+function buildItemEntry(raw, comp = null, maxQty = Infinity, options = {}) {
+  const xianxia = isXianxiaContext(options);
   const name = stripLayerSuffix(comp?.name || raw?.name);
   const norm = normalizeName(name);
   if (!name || !norm) return null;
@@ -169,14 +213,17 @@ function buildItemEntry(raw, comp = null, maxQty = Infinity) {
   const unique = Boolean(raw.unique ?? comp?.unique);
   const rawQty = Math.round(Number(raw.qty));
   const qty = unique ? 1 : clamp(Number.isFinite(rawQty) && rawQty > 0 ? rawQty : 1, 1, maxQty);
+  const rawCat = comp?.category || raw.category;
+  const mappedCat = xianxia ? (ITEM_CATEGORY_ALIAS[rawCat] || rawCat) : rawCat;
+  const category = VALID_ITEM_CATEGORIES.has(mappedCat) ? mappedCat : 'consumable';
   const useModeRaw = comp?.useMode ?? raw.useMode;
   const reqRaw = comp?.req ?? raw.req;
   const effects = sanitizeItemEffects(comp?.effects ?? raw.effects);
   const cue = stripLayerSuffix(String(comp?.narrativeCue || raw.narrativeCue || ''));
   return {
-    id, name, category: VALID_ITEM_CATEGORIES.has(comp?.category || raw.category) ? (comp?.category || raw.category) : 'consumable', qty,
+    id, name, category, qty,
     ...(unique ? { unique: true } : {}),
-    ...(VALID_USE_MODES.has(useModeRaw) ? { useMode: useModeRaw } : {}),
+    ...(VALID_ITEM_USE_MODES.has(useModeRaw) ? { useMode: useModeRaw } : {}),
     ...(reqRaw && typeof reqRaw === 'object' && !Array.isArray(reqRaw) ? { req: cloneJson(reqRaw) } : {}),
     ...(effects ? { effects } : {}),
     ...(cue ? { narrativeCue: cue } : {}),
@@ -185,14 +232,14 @@ function buildItemEntry(raw, comp = null, maxQty = Infinity) {
   };
 }
 
-export function sanitizePlayerDossier(rawDossier) {
+export function sanitizePlayerDossier(rawDossier, options = {}) {
   const empty = createEmptyPlayerDossier();
   if (!rawDossier || typeof rawDossier !== 'object' || Array.isArray(rawDossier)) return empty;
 
   const seenArts = new Set();
   for (const raw of (Array.isArray(rawDossier.martialArts) ? rawDossier.martialArts : [])) {
     if (!raw || typeof raw !== 'object') continue;
-    const entry = buildMartialEntry(raw);
+    const entry = buildMartialEntry(raw, null, options);
     const norm = entry ? normalizeName(entry.name) : '';
     if (!entry || seenArts.has(entry.id) || seenArts.has(norm)) continue;
     seenArts.add(entry.id); seenArts.add(norm);
@@ -202,7 +249,7 @@ export function sanitizePlayerDossier(rawDossier) {
   const seenNg = new Set();
   for (const raw of (Array.isArray(rawDossier.neigong?.learned) ? rawDossier.neigong.learned : [])) {
     if (!raw || typeof raw !== 'object') continue;
-    const entry = buildNeigongEntry(raw);
+    const entry = buildNeigongEntry(raw, null, options);
     const norm = entry ? normalizeName(entry.name) : '';
     if (!entry || seenNg.has(entry.id) || seenNg.has(norm)) continue;
     seenNg.add(entry.id); seenNg.add(norm);
@@ -212,18 +259,18 @@ export function sanitizePlayerDossier(rawDossier) {
   empty.neigong.activeId = (typeof reqActive === 'string' && empty.neigong.learned.some((n) => n.id === reqActive))
     ? reqActive : (empty.neigong.learned[0]?.id || null);
 
-  for (const slot of VALID_EQUIP_SLOTS) empty.equipment[slot] = sanitizeGearEntry(rawDossier.equipment?.[slot], slot);
+  for (const slot of VALID_EQUIP_SLOTS) empty.equipment[slot] = sanitizeGearEntry(rawDossier.equipment?.[slot], slot, options);
 
   const seenGearIds = new Set();
   for (const g of (Array.isArray(rawDossier.bag?.gears) ? rawDossier.bag.gears : [])) {
-    const gear = sanitizeGearEntry(g);
+    const gear = sanitizeGearEntry(g, null, options);
     if (gear && !seenGearIds.has(gear.id)) { seenGearIds.add(gear.id); empty.bag.gears.push(gear); }
   }
 
   const itemIdxByKey = new Map();
   for (const it of (Array.isArray(rawDossier.bag?.items) ? rawDossier.bag.items : [])) {
     if (!it || typeof it !== 'object') continue;
-    const entry = buildItemEntry(it);
+    const entry = buildItemEntry(it, null, Infinity, options);
     if (!entry) continue;
     const norm = normalizeName(entry.name);
     const idx = itemIdxByKey.get(entry.id) ?? itemIdxByKey.get(norm);
@@ -255,8 +302,10 @@ function sanitizeSectProfile(raw) {
   return { sectId, sectName: (sectId === 'none' && !rawName) ? '江湖散人' : (rawName || '江湖散人'), rank: stripLayerSuffix(raw.rank || '') || 'none', contribution: Math.max(0, Math.round(Number(raw.contribution ?? 0) || 0)), status, formerSects };
 }
 
-export function applySectAction(dossier, sectChange, _gameState = {}) {
-  const nextDossier = sanitizePlayerDossier(dossier);
+export function applySectAction(dossier, sectChange, gameState = {}, options = {}) {
+  const effOptions = (options && Object.keys(options).length > 0) ? options : { storyId: gameState?.storyId, genre: gameState?.genre };
+  const xianxia = isXianxiaContext(effOptions);
+  const nextDossier = sanitizePlayerDossier(dossier, effOptions);
   const reject = (msg) => ({ nextDossier, applied: false, guardNotes: msg ? [msg] : [], penalties: null });
   if (!sectChange || typeof sectChange !== 'object' || Array.isArray(sectChange)) return reject('');
   const cur = nextDossier.sectProfile;
@@ -266,7 +315,7 @@ export function applySectAction(dossier, sectChange, _gameState = {}) {
   if (action === 'join') {
     if (inSect) return reject('须先体面出师或叛师，方可另投新门');
     const cleanName = stripLayerSuffix(sectChange.sectName || '');
-    if (!cleanName || hasBlacklistedTerm(cleanName)) return reject('门派名称无效或含禁词');
+    if (!cleanName || hasBlacklistedTerm(cleanName, effOptions)) return reject('门派名称无效或含禁词');
     const sectId = (typeof sectChange.sectId === 'string' && sectChange.sectId.trim()) ? sectChange.sectId.trim() : `sect_${normalizeName(cleanName)}`;
     nextDossier.sectProfile = { ...cur, sectId, sectName: cleanName, rank: stripLayerSuffix(sectChange.rank || '') || '外门弟子', contribution: Math.max(0, Math.round(Number(sectChange.contribution ?? 0) || 0)), status: 'active' };
     return { nextDossier, applied: true, guardNotes: [], penalties: null };
@@ -274,7 +323,7 @@ export function applySectAction(dossier, sectChange, _gameState = {}) {
   if (!inSect && ['promote', 'contribute', 'graduate', 'betray'].includes(action)) return reject('当前未在师门中，无法执行该门派动作');
   if (action === 'promote') {
     const nextRank = stripLayerSuffix(sectChange.rank || '');
-    if (nextRank && !hasBlacklistedTerm(nextRank)) cur.rank = nextRank;
+    if (nextRank && !hasBlacklistedTerm(nextRank, effOptions)) cur.rank = nextRank;
     if (sectChange.contribution !== undefined) cur.contribution = Math.max(0, Math.round(Number(sectChange.contribution) || 0));
     else if (sectChange.contributionDelta !== undefined) cur.contribution = Math.max(0, cur.contribution + Math.round(Number(sectChange.contributionDelta) || 0));
     return { nextDossier, applied: true, guardNotes: [], penalties: null };
@@ -291,13 +340,13 @@ export function applySectAction(dossier, sectChange, _gameState = {}) {
   if (action === 'betray') {
     const oldSectName = cur.sectName || '原师门';
     cur.formerSects.push({ sectId: cur.sectId, sectName: oldSectName, rank: cur.rank, exitType: 'betrayed' });
-    Object.assign(cur, { status: 'traitor', sectId: 'none', sectName: '江湖散人', rank: 'none', contribution: 0 });
+    Object.assign(cur, { status: 'traitor', sectId: 'none', sectName: xianxia ? '无门散修' : '江湖散人', rank: 'none', contribution: 0 });
     return { nextDossier, applied: true, guardNotes: [], penalties: { notorietyDelta: 25, clockSpec: { title: `${oldSectName}清理门户`, category: 'threat', segments: 6, delta: 1, consequence: '原师门执法长老循迹追杀' }, dcTier: 'deadly' } };
   }
   return reject(`未知门派动作：${action}`);
 }
 
-export function sanitizeNarrativeText(storyText) {
+export function sanitizeNarrativeText(storyText, _options = {}) {
   if (typeof storyText !== 'string' || !storyText) return '';
   return storyText
     .replace(/(的|之|一记|一式|一招)(阳刚|阴柔|太极)?【\s*(实招|虚招|架招|怒招)\s*】(?=[，。！？、；：,.!?;:\s]|$)/g,
@@ -355,14 +404,14 @@ function equipFromBag(dossier, { id, name, slot }) {
 }
 
 export function switchActiveNeigong(gameState, neigongId) {
-  const dossier = sanitizePlayerDossier(gameState?.playerDossier);
+  const dossier = sanitizePlayerDossier(gameState?.playerDossier, { storyId: gameState?.storyId, genre: gameState?.genre });
   const found = typeof neigongId === 'string' && dossier.neigong.learned.find((n) => n.id === neigongId);
   if (found) dossier.neigong.activeId = found.id;
   return { ...(gameState || {}), playerDossier: dossier };
 }
 
 export function equipDossierGear(gameState, gearId, story = null) {
-  const dossier = sanitizePlayerDossier(gameState?.playerDossier);
+  const dossier = sanitizePlayerDossier(gameState?.playerDossier, { storyId: story?.id || gameState?.storyId, genre: story?.genre || gameState?.genre });
   const prevEquipment = cloneJson(dossier.equipment);
   if (!equipFromBag(dossier, { id: gearId })) return { ...(gameState || {}), playerDossier: dossier };
   const sync = computeSyncedGearAttr({ ...getGearCaps(gameState, story), prevEquipment, nextEquipment: dossier.equipment });
@@ -374,7 +423,7 @@ export function equipDossierGear(gameState, gearId, story = null) {
 }
 
 export function unequipDossierSlot(gameState, slot, story = null) {
-  const dossier = sanitizePlayerDossier(gameState?.playerDossier);
+  const dossier = sanitizePlayerDossier(gameState?.playerDossier, { storyId: story?.id || gameState?.storyId, genre: story?.genre || gameState?.genre });
   if (!VALID_EQUIP_SLOTS.has(slot) || !dossier.equipment[slot]) return { ...(gameState || {}), playerDossier: dossier };
   const prevEquipment = cloneJson(dossier.equipment);
   const current = dossier.equipment[slot];
@@ -415,49 +464,66 @@ function mergeSlotMoves(targetMoves, incomingMoves, limit = Infinity) {
   return added;
 }
 
-function resolveTierByNeili(rawTier, playerNeili = 0) {
-  const cleaned = TIER_ALIAS[stripLayerSuffix(rawTier || '')] || stripLayerSuffix(rawTier || '');
-  const baseTier = GEAR_TIER_BOUNDS[cleaned] ? cleaned : '凡品';
+function resolveTierByNeili(rawTier, playerNeili = 0, options = {}) {
+  const xianxia = isXianxiaContext(options);
   const neili = Number(playerNeili) || 0;
-  if (neili < 20 && (baseTier === '百炼' || baseTier === '奇珍')) return '良品';
-  if (neili < 80 && baseTier === '奇珍') return '百炼';
-  return baseTier;
+  const raw = stripLayerSuffix(rawTier || '');
+  if (!xianxia) {
+    const cleaned = TIER_ALIAS[raw] || raw;
+    const baseTier = (GEAR_TIER_BOUNDS[cleaned] && !XIANXIA_TIER_SET.has(cleaned)) ? cleaned : '凡品';
+    if (neili < 20 && (baseTier === '百炼' || baseTier === '奇珍')) return '良品';
+    if (neili < 80 && baseTier === '奇珍') return '百炼';
+    return baseTier;
+  }
+  const cleaned = XIANXIA_TIER_ALIAS[raw] || TIER_ALIAS[raw] || raw;
+  const baseTier = GEAR_TIER_BOUNDS[cleaned] ? cleaned : '下品法器';
+  const rawRank = TIER_RANK[baseTier] || 1;
+  let clampedRank = rawRank;
+  if (neili < 80 && clampedRank > 2) clampedRank = 2;
+  else if (neili < 200 && clampedRank > 3) clampedRank = 3;
+  const useXianxiaNames = XIANXIA_TIER_SET.has(baseTier) || !GEAR_TIER_BOUNDS[cleaned];
+  return (useXianxiaNames ? ['下品法器', '上品法器', '符宝', '法宝'] : ['凡品', '良品', '百炼', '奇珍'])[clampedRank - 1];
 }
 
-function resolveBatchDynamic(kind, raw, comp, playerNeili, compendiumLookup, guardNotes) {
+function resolveBatchDynamic(kind, raw, comp, playerNeili, compendiumLookup, guardNotes, options = {}) {
   const cleanName = stripLayerSuffix(raw.name);
   if (comp) {
     return kind === 'gear'
-      ? sanitizeGearEntry({ ...raw, ...comp, id: comp.id, name: comp.name })
-      : buildItemEntry(raw, comp, 5);
+      ? sanitizeGearEntry({ ...raw, ...comp, id: comp.id, name: comp.name }, null, options)
+      : buildItemEntry(raw, comp, 5, options);
   }
-  const dyn = sanitizeDynamicEntry(kind, raw, playerNeili);
+  const dyn = sanitizeDynamicEntry(kind, raw, playerNeili, options);
   if (!dyn) return null;
   if (!compendiumLookup && typeof raw.id === 'string' && raw.id.trim() && !raw.id.startsWith('dyn_')) {
     dyn.id = raw.id.trim();
   }
-  if (hasBlacklistedTerm(cleanName)) guardNotes.push(`动态${kind === 'gear' ? '装备' : '物品'}含禁词已清洗：${cleanName}`);
-  return kind === 'gear' ? sanitizeGearEntry(dyn) : buildItemEntry(dyn, null, 5);
+  if (hasBlacklistedTerm(cleanName, options)) guardNotes.push(`动态${kind === 'gear' ? '装备' : '物品'}含禁词已清洗：${cleanName}`);
+  return kind === 'gear' ? sanitizeGearEntry(dyn, null, options) : buildItemEntry(dyn, null, 5, options);
 }
 
-export function sanitizeDynamicEntry(kind, raw, playerNeili = 0) {
+export function sanitizeDynamicEntry(kind, raw, playerNeili = 0, options = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const xianxia = isXianxiaContext(options);
   const rawName = stripLayerSuffix(raw.name || '');
   if (!rawName || !normalizeName(rawName)) return null;
-  const safeName = hasBlacklistedTerm(rawName) ? (kind === 'gear' ? '无名精铁器' : '江湖药散') : rawName;
-  const cleanText = (v) => { const s = stripLayerSuffix(String(v || '')); return hasBlacklistedTerm(s) ? '' : s; };
+  const safeName = hasBlacklistedTerm(rawName, options)
+    ? (kind === 'gear' ? (xianxia ? '无名古朴法器' : '无名精铁器') : (xianxia ? '散修丹散' : '江湖药散'))
+    : rawName;
+  const cleanText = (v) => { const s = stripLayerSuffix(String(v || '')); return hasBlacklistedTerm(s, options) ? '' : s; };
 
   if (kind === 'gear') {
+    const weaponSet = xianxia ? XIANXIA_WEAPONS : VALID_WEAPONS;
+    const traitSet = xianxia ? XIANXIA_GEAR_TRAIT_SET : VALID_GEAR_TRAIT_SET;
     const slot = VALID_EQUIP_SLOTS.has(raw.slot) ? raw.slot : 'weapon';
-    const tier = resolveTierByNeili(raw.tier, playerNeili);
+    const tier = resolveTierByNeili(raw.tier, playerNeili, options);
     const bounds = GEAR_TIER_BOUNDS[tier];
     const src = (raw.stats && typeof raw.stats === 'object' && !Array.isArray(raw.stats)) ? raw.stats : {};
     const stats = {};
-    const traits = [...new Set((Array.isArray(src.traits) ? src.traits : (Array.isArray(raw.traits) ? raw.traits : [])).filter((t) => typeof t === 'string' && VALID_GEAR_TRAIT_SET.has(t)))];
+    const traits = [...new Set((Array.isArray(src.traits) ? src.traits : (Array.isArray(raw.traits) ? raw.traits : [])).filter((t) => typeof t === 'string' && traitSet.has(t)))];
     if (traits.length > 0) stats.traits = traits;
     if (slot === 'weapon') {
       const wt = src.weaponType ?? raw.weaponType;
-      stats.weaponType = VALID_WEAPONS.has(wt) ? wt : '拳脚';
+      stats.weaponType = weaponSet.has(wt) ? wt : (xianxia ? '法器' : '拳脚');
       stats.atk = clamp(Math.round(Number(src.atk ?? raw.atk ?? bounds.weapon.atk[0]) || bounds.weapon.atk[0]), ...bounds.weapon.atk);
       stats.rollMod = clamp(Math.round(Number(src.rollMod ?? raw.rollMod ?? bounds.weapon.rollMod[0]) || 0), ...bounds.weapon.rollMod);
     } else if (slot === 'armor') {
@@ -482,24 +548,29 @@ export function sanitizeDynamicEntry(kind, raw, playerNeili = 0) {
     return { id, name: safeName, slot, tier, gearBonus: Number.isFinite(bonus) ? Math.max(0, bonus) : (stats.atk || stats.def || 5) * 4, stats, summary: cleanText(raw.summary) };
   }
 
-  const category = VALID_ITEM_CATEGORIES.has(raw.category) ? raw.category : 'consumable';
+  const mappedCat = xianxia ? (ITEM_CATEGORY_ALIAS[raw.category] || raw.category) : raw.category;
+  const category = VALID_ITEM_CATEGORIES.has(mappedCat) ? mappedCat : 'consumable';
   const rawEffects = (raw.effects && typeof raw.effects === 'object' && !Array.isArray(raw.effects)) ? raw.effects : {};
   const effects = {};
   if (rawEffects.attrDelta && typeof rawEffects.attrDelta === 'object' && !Array.isArray(rawEffects.attrDelta)) {
     const ad = {};
-    const caps = { neili: [-18, 18], hp: [-120, 120], injury: [-60, 60], comprehension: [-20, 20] };
+    const caps = { neili: [-18, 18], hp: [-120, 120], injury: [-60, 60], comprehension: [-20, 20], lifespan: [-50, 50] };
     for (const [k, v] of Object.entries(rawEffects.attrDelta)) {
       if (Number.isFinite(Number(v))) ad[k] = clamp(Math.round(Number(v)), ...(caps[k] || [-100, 100]));
     }
     if (Object.keys(ad).length > 0) effects.attrDelta = ad;
   }
-  if (rawEffects.nextRollBuff && typeof rawEffects.nextRollBuff === 'object' && !Array.isArray(rawEffects.nextRollBuff)) {
-    effects.nextRollBuff = { rollMod: clamp(Math.round(Number(rawEffects.nextRollBuff.rollMod) || 0), -2, 2), tag: cleanText(rawEffects.nextRollBuff.tag) || '器物助势' };
+  const rawBuff = (rawEffects.nextRollBuff && typeof rawEffects.nextRollBuff === 'object' && !Array.isArray(rawEffects.nextRollBuff))
+    ? rawEffects.nextRollBuff
+    : (rawEffects.combatBuff && typeof rawEffects.combatBuff === 'object' && !Array.isArray(rawEffects.combatBuff) ? rawEffects.combatBuff : null);
+  if (rawBuff) {
+    const ac = typeof rawBuff.actionClass === 'string' && VALID_BUFF_ACTIONS.has(rawBuff.actionClass) ? rawBuff.actionClass : null;
+    effects.nextRollBuff = { rollMod: clamp(Math.round(Number(rawBuff.rollMod) || 0), -2, 2), tag: cleanText(rawBuff.tag) || '器物助势', ...(ac ? { actionClass: ac } : {}) };
   }
   if (typeof rawEffects.unlockArtId === 'string' && rawEffects.unlockArtId.trim()) effects.unlockArtId = rawEffects.unlockArtId.trim();
   const rawId = typeof raw.id === 'string' ? raw.id.trim() : '';
   const id = rawId.startsWith('dyn_item_') ? rawId : `dyn_item_${normalizeName(safeName) || 'item'}`;
-  const useMode = VALID_USE_MODES.has(raw.useMode) ? raw.useMode : (category === 'manual' ? 'study' : (category === 'curio' ? 'curio' : (effects.nextRollBuff ? 'combat_buff' : 'instant')));
+  const useMode = VALID_ITEM_USE_MODES.has(raw.useMode) ? raw.useMode : (category === 'manual' ? 'study' : (category === 'curio' ? 'curio' : (effects.nextRollBuff ? 'combat_buff' : 'instant')));
   const cue = cleanText(raw.narrativeCue), hint = cleanText(raw.effectHint);
   return {
     id, name: safeName, category,
@@ -533,13 +604,18 @@ export function computeDerivedStats(dossier) {
   return out;
 }
 
-const ATTR_ZH_LABEL = { hp: '气血', injury: '内伤', neili: '内力', comprehension: '悟性', silver: '银两', reputation: '声望', karma: '善恶', notoriety: '恶名' };
+const ATTR_ZH_LABEL = { hp: '气血', injury: '内伤', neili: '内力', comprehension: '悟性', silver: '银两', lifespan: '寿元', reputation: '声望', karma: '善恶', notoriety: '恶名' };
+const XIANXIA_ATTR_ZH_LABEL = { hp: '气血', injury: '丹毒', neili: '法力', comprehension: '神识', silver: '灵石', lifespan: '寿元', reputation: '道号声望', karma: '煞气', notoriety: '追杀风声' };
 
-export function useDossierItem(dossier, itemId, gameState = {}, compendiumLookup = null) {
-  const nextDossier = sanitizePlayerDossier(dossier);
+export function useDossierItem(dossier, itemId, gameState = {}, compendiumLookup = null, options = {}) {
+  const effOptions = (options && Object.keys(options).length > 0) ? options : { storyId: gameState?.storyId, genre: gameState?.genre };
+  const xianxia = isXianxiaContext(effOptions);
+  const attrLabels = xianxia ? XIANXIA_ATTR_ZH_LABEL : ATTR_ZH_LABEL;
+  const nextDossier = sanitizePlayerDossier(dossier, effOptions);
   const nextAttributes = cloneJson(gameState?.playerAttributes || {});
+  const nextAttributeMax = cloneJson(gameState?.playerAttributeMax || {});
   const lookup = compendiumLookup || gameState?.compendiumLookup || null;
-  const fail = (reason) => ({ ok: false, reason, nextDossier, nextAttributes, activeBuffsDelta: null, unlockedArt: null, itemEvent: '', guardNotes: [reason] });
+  const fail = (reason) => ({ ok: false, reason, nextDossier, nextAttributes, nextAttributeMax, activeBuffsDelta: null, unlockedArt: null, itemEvent: '', guardNotes: [reason] });
 
   const idx = nextDossier.bag.items.findIndex((i) => i.id === itemId || normalizeName(i.name) === normalizeName(itemId || ''));
   if (idx === -1 || (nextDossier.bag.items[idx].qty || 0) < 1) return fail('行囊中未找到可用物品');
@@ -548,8 +624,8 @@ export function useDossierItem(dossier, itemId, gameState = {}, compendiumLookup
   const req = item.req && typeof item.req === 'object' ? item.req : {};
   const reqNeili = Number(req.minNeili ?? req.neili ?? 0) || 0;
   const reqComp = Number(req.minComp ?? req.comprehension ?? 0) || 0;
-  if ((Number(nextAttributes.neili ?? 0) || 0) < reqNeili) return fail(`内力不足（需 ${reqNeili}）`);
-  if ((Number(nextAttributes.comprehension ?? 0) || 0) < reqComp) return fail(`悟性不足（需 ${reqComp}）`);
+  if ((Number(nextAttributes.neili ?? 0) || 0) < reqNeili) return fail(`${xianxia ? '法力' : '内力'}不足（需 ${reqNeili}）`);
+  if ((Number(nextAttributes.comprehension ?? 0) || 0) < reqComp) return fail(`${xianxia ? '神识' : '悟性'}不足（需 ${reqComp}）`);
 
   const guardNotes = [];
   const summaryParts = [];
@@ -559,23 +635,33 @@ export function useDossierItem(dossier, itemId, gameState = {}, compendiumLookup
   }
 
   const effects = item.effects && typeof item.effects === 'object' ? item.effects : {};
-  const effectiveHpMax = (Number(gameState?.playerAttributeMax?.hp ?? 100) || 100) + computeDerivedStats(nextDossier).maxHpBonus;
+  const effectiveHpMax = (Number(nextAttributeMax?.hp ?? 100) || 100) + computeDerivedStats(nextDossier).maxHpBonus;
   if (effects.attrDelta && typeof effects.attrDelta === 'object') {
     for (const [k, rawDelta] of Object.entries(effects.attrDelta)) {
       const delta = Math.round(Number(rawDelta) || 0);
       if (!delta) continue;
       const cur = Number(nextAttributes[k] ?? 0) || 0;
-      const capMax = k === 'hp' ? effectiveHpMax : Number(gameState?.playerAttributeMax?.[k]);
-      nextAttributes[k] = Number.isFinite(capMax) ? clamp(cur + delta, 0, capMax) : Math.max(0, cur + delta);
-      summaryParts.push(`${ATTR_ZH_LABEL[k] || k}${delta > 0 ? `+${delta}` : delta}`);
+      const capMax = k === 'hp' ? effectiveHpMax : Number(nextAttributeMax?.[k]);
+      if (k === 'lifespan' && delta > 0) {
+        const nextVal = Math.max(0, cur + delta);
+        nextAttributes[k] = nextVal;
+        if (Number.isFinite(capMax) && nextVal > capMax) nextAttributeMax[k] = nextVal;
+      } else {
+        nextAttributes[k] = Number.isFinite(capMax) ? clamp(cur + delta, 0, capMax) : Math.max(0, cur + delta);
+      }
+      summaryParts.push(`${attrLabels[k] || k}${delta > 0 ? `+${delta}` : delta}`);
     }
   }
 
   let activeBuffsDelta = null;
-  if (effects.nextRollBuff && typeof effects.nextRollBuff === 'object') {
-    const rollMod = clamp(Math.round(Number(effects.nextRollBuff.rollMod) || 0), -2, 3);
-    const tag = stripLayerSuffix(effects.nextRollBuff.tag || '') || item.name;
-    activeBuffsDelta = { rollMod, tag, sourceItemId: item.id, sourceItemName: item.name };
+  const buffSpec = (effects.nextRollBuff && typeof effects.nextRollBuff === 'object')
+    ? effects.nextRollBuff
+    : (effects.combatBuff && typeof effects.combatBuff === 'object' ? effects.combatBuff : null);
+  if (buffSpec) {
+    const rollMod = clamp(Math.round(Number(buffSpec.rollMod) || 0), -2, 3);
+    const tag = stripLayerSuffix(buffSpec.tag || '') || item.name;
+    const ac = typeof buffSpec.actionClass === 'string' && VALID_BUFF_ACTIONS.has(buffSpec.actionClass) ? buffSpec.actionClass : null;
+    activeBuffsDelta = { rollMod, tag, sourceItemId: item.id, sourceItemName: item.name, ...(ac ? { actionClass: ac } : {}) };
     summaryParts.push(`下次检定${rollMod >= 0 ? `+${rollMod}` : rollMod}`);
   }
 
@@ -584,14 +670,14 @@ export function useDossierItem(dossier, itemId, gameState = {}, compendiumLookup
     const compM = lookupCompendium(lookup, 'martial', effects.unlockArtId);
     const compN = compM ? null : lookupCompendium(lookup, 'neigong', effects.unlockArtId);
     if (compM) {
-      const entry = buildMartialEntry({ ...compM, layer: 1 }, compM);
+      const entry = buildMartialEntry({ ...compM, layer: 1 }, compM, effOptions);
       if (entry && !nextDossier.martialArts.some((a) => a.id === entry.id || normalizeName(a.name) === normalizeName(entry.name))) {
         nextDossier.martialArts.push(entry);
         unlockedArt = { kind: 'martial', entry };
         summaryParts.push(`领悟「${entry.name}」`);
       } else if (entry) guardNotes.push(`已习得「${entry.name}」`);
     } else if (compN) {
-      const entry = buildNeigongEntry({ ...compN, layer: 1 }, compN);
+      const entry = buildNeigongEntry({ ...compN, layer: 1 }, compN, effOptions);
       if (entry && !nextDossier.neigong.learned.some((n) => n.id === entry.id || normalizeName(n.name) === normalizeName(entry.name))) {
         nextDossier.neigong.learned.push(entry);
         if (!nextDossier.neigong.activeId) nextDossier.neigong.activeId = entry.id;
@@ -599,17 +685,18 @@ export function useDossierItem(dossier, itemId, gameState = {}, compendiumLookup
         summaryParts.push(`领悟「${entry.name}」`);
       } else if (entry) guardNotes.push(`已习得「${entry.name}」`);
     } else {
-      guardNotes.push(`未在典籍库找到武学「${effects.unlockArtId}」`);
+      guardNotes.push(`未在典籍库找到${xianxia ? '功法' : '武学'}「${effects.unlockArtId}」`);
     }
   }
 
   const head = summaryParts.length > 0 ? `使用「${item.name}」（${summaryParts.join('，')}）` : `使用「${item.name}」`;
   const itemEvent = item.narrativeCue ? `${head}：${item.narrativeCue}` : head;
-  return { ok: true, reason: '', nextDossier, nextAttributes, activeBuffsDelta, unlockedArt, itemEvent, guardNotes };
+  return { ok: true, reason: '', nextDossier, nextAttributes, nextAttributeMax, activeBuffsDelta, unlockedArt, itemEvent, guardNotes };
 }
 
-export function applyDossierChanges({ gameState, dossierChanges, triggerGrants = [], fateResult = null, story = null, compendiumLookup = null }) {
-  const prevDossier = sanitizePlayerDossier(gameState?.playerDossier);
+export function applyDossierChanges({ gameState, dossierChanges, triggerGrants = [], fateResult = null, story = null, compendiumLookup = null, options = null }) {
+  const effOptions = options || { storyId: story?.id || gameState?.storyId, genre: story?.genre || gameState?.genre };
+  const prevDossier = sanitizePlayerDossier(gameState?.playerDossier, effOptions);
   let nextDossier = cloneJson(prevDossier);
   const prevEquipment = cloneJson(prevDossier.equipment);
   const guardNotes = [];
@@ -626,7 +713,7 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
   for (const batch of batches) {
     if (!batch || typeof batch !== 'object') continue;
     if (batch.sectChange && typeof batch.sectChange === 'object') {
-      const sectRes = applySectAction(nextDossier, batch.sectChange, gameState);
+      const sectRes = applySectAction(nextDossier, batch.sectChange, gameState, effOptions);
       nextDossier = sectRes.nextDossier;
       if (sectRes.guardNotes?.length) guardNotes.push(...sectRes.guardNotes);
       if (sectRes.penalties) sectPenalties = sectRes.penalties;
@@ -644,9 +731,9 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
         const cleanName = stripLayerSuffix(rawArt.name);
         const texts = [cleanName, rawArt.summary, rawArt.sect];
         MOVE_SLOTS.forEach((s) => (Array.isArray(rawArt.moves?.[s]) ? rawArt.moves[s] : []).forEach((m) => texts.push(m?.name, m?.summary)));
-        if (!cleanName || hasBlacklistedTerm(...texts)) { guardNotes.push(`黑名单或空名拦截武学：${rawArt.name || ''}`); continue; }
+        if (!cleanName || hasBlacklistedTerm(...texts, effOptions)) { guardNotes.push(`黑名单或空名拦截武学：${rawArt.name || ''}`); continue; }
         const comp = lookupCompendium(compendiumLookup, 'martial', rawArt.id, cleanName);
-        const entry = buildMartialEntry(rawArt, comp);
+        const entry = buildMartialEntry(rawArt, comp, effOptions);
         if (!entry) continue;
         const existing = nextDossier.martialArts.find((a) => a.id === entry.id || normalizeName(a.name) === normalizeName(entry.name));
         if (existing) {
@@ -665,8 +752,8 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
       for (const rawNg of (Array.isArray(batch.addNeigong) ? batch.addNeigong : [])) {
         if (!rawNg || typeof rawNg !== 'object') continue;
         const cleanName = stripLayerSuffix(rawNg.name);
-        if (!cleanName || hasBlacklistedTerm(cleanName, rawNg.summary, rawNg.sect)) { guardNotes.push(`黑名单或空名拦截内功：${rawNg.name || ''}`); continue; }
-        const entry = buildNeigongEntry(rawNg, lookupCompendium(compendiumLookup, 'neigong', rawNg.id, cleanName));
+        if (!cleanName || hasBlacklistedTerm(cleanName, rawNg.summary, rawNg.sect, effOptions)) { guardNotes.push(`黑名单或空名拦截内功：${rawNg.name || ''}`); continue; }
+        const entry = buildNeigongEntry(rawNg, lookupCompendium(compendiumLookup, 'neigong', rawNg.id, cleanName), effOptions);
         if (!entry || nextDossier.neigong.learned.some((n) => n.id === entry.id || normalizeName(n.name) === normalizeName(entry.name))) continue;
         if (quota.newNeigong >= 1) { guardNotes.push(`单回合限额：超出新学内功上限，丢弃「${entry.name}」`); continue; }
         nextDossier.neigong.learned.push(entry);
@@ -690,7 +777,7 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
         const cleanName = stripLayerSuffix(rawGear.name);
         if (!cleanName) continue;
         const comp = lookupCompendium(compendiumLookup, 'gear', rawGear.id, cleanName);
-        const gear = resolveBatchDynamic('gear', rawGear, comp, playerNeili, compendiumLookup, guardNotes);
+        const gear = resolveBatchDynamic('gear', rawGear, comp, playerNeili, compendiumLookup, guardNotes, effOptions);
         if (!gear) continue;
         if (Object.values(nextDossier.equipment).some((e) => e?.id === gear.id) || nextDossier.bag.gears.some((g) => g.id === gear.id)) continue;
         if (quota.newGear >= 2) { guardNotes.push(`单回合限额：超出获取器具上限，丢弃「${gear.name}」`); continue; }
@@ -709,7 +796,7 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
         const cleanName = stripLayerSuffix(rawItem.name);
         if (!cleanName) continue;
         const comp = lookupCompendium(compendiumLookup, 'item', rawItem.id, cleanName);
-        const entry = resolveBatchDynamic('item', rawItem, comp, playerNeili, compendiumLookup, guardNotes);
+        const entry = resolveBatchDynamic('item', rawItem, comp, playerNeili, compendiumLookup, guardNotes, effOptions);
         if (!entry) continue;
         if (!quota.itemKeys.has(entry.id) && quota.itemKeys.size >= 2) { guardNotes.push(`单回合限额：超出物品种类上限，丢弃「${entry.name}」`); continue; }
         quota.itemKeys.add(entry.id);

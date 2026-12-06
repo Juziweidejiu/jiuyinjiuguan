@@ -8,6 +8,14 @@ import { parseMarkdownStory } from './utils/storyParser.js';
 import { reconcileGameStateWithStory, sanitizeTrackerState, getEffectiveAttrMax, applyAttributeMaxChanges, VALID_DISPOSITIONS, resolveFallbackDisposition, isDossierEnabledStory, sanitizeNpcExtensions } from './utils/gameState.js';
 import { createEmptyPlayerDossier, applyDossierChanges, sanitizeNarrativeText, formatLayerLabel, computeDerivedStats, useDossierItem } from './utils/dossierEngine.js';
 import { createCompendiumLookup, buildCompendiumContextBlock, GEAR_SEED, ITEM_SEED, normalizeCompendiumName } from './utils/jiuyinCompendium.js';
+import {
+  buildFanrenCompendiumPrompt,
+  FANREN_ARTS,
+  FANREN_EQUIPMENT,
+  FANREN_TALISMANS,
+  FANREN_PILLS,
+  FANREN_ARRAYS_AND_MATERIALS
+} from './utils/fanrenCompendium.js';
 import { readCodexOverlay, promoteCodexEntry, deleteCodexEntry, mergeOverlayWithCompendium } from './utils/codexOverlay.js';
 import {
   resolveFateRoll,
@@ -262,7 +270,15 @@ app.post('/api/game/init', (req, res) => {
       npcs[npc.id] = {
         name: npc.name,
         description: npc.description,
-        status
+        status,
+        ...(story.genre === 'xianxia' ? {
+          ...(npc.tier !== undefined ? { tier: npc.tier } : {}),
+          ...(npc.sectId !== undefined ? { sectId: npc.sectId } : {}),
+          ...(npc.quirk !== undefined ? { quirk: npc.quirk } : {}),
+          ...(Array.isArray(npc.teachableArts) ? { teachableArts: [...npc.teachableArts] } : {}),
+          ...(Array.isArray(npc.lootTags) ? { lootTags: [...npc.lootTags] } : {}),
+          ...(VALID_DISPOSITIONS.has(npc.disposition) ? { disposition: npc.disposition } : {})
+        } : {})
       };
     });
     const overlay = readCodexOverlay(storyId);
@@ -304,6 +320,7 @@ app.post('/api/game/init', (req, res) => {
 
     const newGameState = {
       storyId,
+      ...(story.genre ? { genre: story.genre } : {}),
       currentNodeId: 'start',
       playerAttributes,
       playerAttributeMax,
@@ -313,7 +330,9 @@ app.post('/api/game/init', (req, res) => {
       chaosLevel: 20,
       chaosCooldown: 0,
       pendingHooks: [],
-      worldClocks: [],
+      worldClocks: Array.isArray(story.worldClocks)
+        ? story.worldClocks.map((c) => (c && typeof c === 'object' ? { ...c } : null)).filter(Boolean)
+        : [],
       activeBuffs: [],
       pendingItemEvents: [],
       currentTime: story.startNode.currentTime || "第1天 开始",
@@ -345,16 +364,33 @@ if (!fs.existsSync(SAVES_DIR)) {
   fs.mkdirSync(SAVES_DIR, { recursive: true });
 }
 
-const buildMergedCompendiumLookup = (storyId) => {
-  const baseLookup = createCompendiumLookup();
+const isXianxiaStory = (story, gameState = null) => Boolean(
+  story?.genre === 'xianxia'
+  || story?.id === 'fanren_xiuxian'
+  || gameState?.storyId === 'fanren_xiuxian'
+  || gameState?.genre === 'xianxia'
+);
+
+const buildMergedCompendiumLookup = (storyId, story = null) => {
   const overlay = readCodexOverlay(storyId);
-  const merged = mergeOverlayWithCompendium({ gears: GEAR_SEED, items: ITEM_SEED }, overlay);
   const findMerged = (list, query) => {
     if (!Array.isArray(list) || typeof query !== 'string' || !query.trim()) return null;
     const raw = query.trim();
     const norm = normalizeCompendiumName(raw);
     return list.find((e) => e?.id === raw || e?.name === raw || (norm && normalizeCompendiumName(e?.name || '') === norm)) || null;
   };
+  if (storyId === 'fanren_xiuxian' || story?.genre === 'xianxia') {
+    const baseItems = [...FANREN_TALISMANS, ...FANREN_PILLS, ...FANREN_ARRAYS_AND_MATERIALS];
+    const merged = mergeOverlayWithCompendium({ gears: FANREN_EQUIPMENT, items: baseItems }, overlay);
+    return {
+      findMartial: () => null,
+      findNeigong: (q) => findMerged(FANREN_ARTS, q),
+      findGear: (q) => findMerged(merged.gears, q),
+      findItem: (q) => findMerged(merged.items, q)
+    };
+  }
+  const baseLookup = createCompendiumLookup();
+  const merged = mergeOverlayWithCompendium({ gears: GEAR_SEED, items: ITEM_SEED }, overlay);
   return {
     ...baseLookup,
     findGear: (q) => findMerged(merged.gears, q) || baseLookup.findGear(q),
@@ -454,13 +490,24 @@ app.post('/api/game/use-item', (req, res) => {
       return res.status(404).json({ error: 'Save not found' });
     }
 
-    const useRes = useDossierItem(gameState.playerDossier, itemId.trim(), gameState, buildMergedCompendiumLookup(storyId));
+    const story = loadStoryFile(storyId);
+    const dossierOptions = { storyId, genre: story?.genre || gameState?.genre };
+    const useRes = useDossierItem(
+      gameState.playerDossier,
+      itemId.trim(),
+      gameState,
+      buildMergedCompendiumLookup(storyId, story),
+      dossierOptions
+    );
     if (!useRes.ok) {
       return res.status(400).json({ error: useRes.reason });
     }
 
     gameState.playerDossier = useRes.nextDossier;
     gameState.playerAttributes = useRes.nextAttributes;
+    if (useRes.nextAttributeMax) {
+      gameState.playerAttributeMax = useRes.nextAttributeMax;
+    }
     const nextBuffs = Array.isArray(gameState.activeBuffs) ? [...gameState.activeBuffs] : [];
     if (useRes.activeBuffsDelta && typeof useRes.activeBuffsDelta === 'object') {
       nextBuffs.push({
@@ -1745,14 +1792,27 @@ Your goal is to transform the provided TRPG game context into an extraordinary, 
   return fallback;
 };
 
-const buildDossierRuleBudgetBlock = (gameState) => {
+const buildDossierRuleBudgetBlock = (gameState, story = null) => {
+  const isXianxia = isXianxiaStory(story, gameState);
   const dossier = gameState?.playerDossier;
   const sp = dossier?.sectProfile || {};
   const sectLabel = sp.status === 'active' && sp.sectId && sp.sectId !== 'none'
     ? `${sp.sectName}(${sp.rank || '外门弟子'}, 贡献${sp.contribution ?? 0})`
-    : `${sp.sectName || '江湖散人'}(${sp.status === 'traitor' ? '叛出师门' : sp.status === 'graduated' ? '已出师' : '无门无派'})`;
+    : `${sp.sectName || (isXianxia ? '无宗散修' : '江湖散人')}(${sp.status === 'traitor' ? '叛出师门' : sp.status === 'graduated' ? '已出师' : '无门无派'})`;
   const d = computeDerivedStats(dossier);
   const derivedSummary = `攻+${d.totalAtk} 防+${d.totalDef} 气血上限+${d.maxHpBonus} 战骰${d.combatRollMod >= 0 ? '+' : ''}${d.combatRollMod} 潜行${d.stealthRollMod >= 0 ? '+' : ''}${d.stealthRollMod}`;
+  if (isXianxia) {
+    return [
+      `【宗门与法器态势】：宗门=${sectLabel} | 法器加成：${derivedSummary}`,
+      '【四档法器与凡人修仙铁律】：',
+      '- 法器分「下品法器/上品法器/符宝/法宝」四档：炼气（法力<80）至多上品法器，80~199至多符宝，>=200方许法宝；自创法器/丹药/符箓须附合理 stats/effects 并严守境界数值上限。',
+      '- 单宗门锁与大境界瓶颈：青霜谷/赤焰门/百药堂/玄阴宗受单宗门锁约束（未结丹出师或叛宗不可另投）；炼气→筑基→结丹大境界突破须受丹毒、煞气与寿元大限约束。',
+      '- 夺宝残存印记：来历不明的储物袋/法器若未经隔绝抹印或鬼市销赃便直接佩戴露面，数回合后必招原主同门循迹追杀。',
+      '- 文案红线：放行古典修仙词（灵气、灵石、筑基、结丹、符宝、阵盘、寿元、心魔等），严禁系统面板/签到/抽卡/网文油腻词与顾/陆/裴/墨/楚/季/洛/慕容/南宫/沈姓氏。',
+      '- 动态人物(newNpc)须定性 tier(mortal/novice/adept/master/grandmaster)、disposition 与 sectId；坊市起步期忌空降元婴大佬强行入队。',
+      '- 宗门变动通过 dossierChanges.sectChange (action: join/promote/contribute/graduate/betray) 落账。'
+    ].join('\n');
+  }
   return [
     `【门派与器物态势】：师门=${sectLabel} | 装备加成：${derivedSummary}`,
     '【四档器物与动态人物预算铁律】：',
@@ -1766,11 +1826,14 @@ const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl
   const triggersNotice = activeTriggersText || '';
   const chaosNotice = chaosPromptBlock ? `\n${chaosPromptBlock}\n` : '';
   const dossierEnabled = isDossierEnabledStory(story, gameState);
+  const isXianxia = isXianxiaStory(story, gameState);
   const compendiumBlock = dossierEnabled
-    ? buildCompendiumContextBlock({ gameState, playerInput, matchedTriggers, storyId: story?.id, story })
+    ? (isXianxia
+      ? buildFanrenCompendiumPrompt({ gameState, playerInput, matchedTriggers })
+      : buildCompendiumContextBlock({ gameState, playerInput, matchedTriggers, storyId: story?.id, story }))
     : '';
   const compendiumNotice = compendiumBlock ? `\n${compendiumBlock}\n` : '';
-  const dossierBudgetNotice = dossierEnabled ? `\n${buildDossierRuleBudgetBlock(gameState)}\n` : '';
+  const dossierBudgetNotice = dossierEnabled ? `\n${buildDossierRuleBudgetBlock(gameState, story)}\n` : '';
   const pendingEvents = Array.isArray(gameState?.pendingItemEvents)
     ? gameState.pendingItemEvents.filter((e) => typeof e === 'string' && e.trim())
     : [];
@@ -1785,7 +1848,9 @@ const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl
     ? activeNpcIds.map(id => gameState?.npcs?.[id]?.name ? `${gameState.npcs[id].name} (${id})` : id).join(', ')
     : '无在场特定NPC';
   const dossierRuleText = dossierEnabled
-    ? `\n8. 【武学账本与拆招演义铁律】：\n   - 新增可选隐藏字段 "combatEval": { "playerMoveType": "real|feint|parry|rage|none", "enemyMoveType": "real|feint|parry|rage|none", "attrMatch": "counter|countered|even|none", "note": "20字内拆招手记" }（仅作后台逻辑推演，绝不展示给玩家）。\n   - 严正规定：storyText 与 NPC 对白严禁出现“实招、虚招、架招、怒招、阳刚属性、阴柔属性、太极相性、(第X层)”等机械术语，必须写出具体武学名与招式名配肢体前摇白描。\n   - 新增可选增量字段 "dossierChanges"（仅在实际习得招式/内功、重数突破、获得/换装器具、获消耗品时返回，未变则省略或传 {}；普通回合循序渐进，切勿一次发满全套；功法名保持纯净，勿加括号后缀）：支持 addMartialArts、addNeigong、upgradeLayers、setActiveNeigong、addGears、equipSlot、addItems、consumeItems。`
+    ? (isXianxia
+      ? `\n8. 【修仙账本与斗法演义铁律】：\n   - 新增可选隐藏字段 "combatEval": { "playerMoveType": "real|feint|parry|rage|none", "enemyMoveType": "real|feint|parry|rage|none", "attrMatch": "counter|countered|even|none", "note": "20字内斗法推演手记" }（仅作后台逻辑推演，绝不展示给玩家）。\n   - 严正规定：放行古典修仙词（灵气/灵石/筑基/结丹/符宝/阵盘/寿元/心魔等），但严禁网游系统面板/签到/抽卡/网文油腻词与顾/陆/裴/墨/楚/季/洛/慕容/南宫/沈姓氏，亦严禁出现“实招、虚招、架招、怒招、(第X层)”等机械术语。\n   - 新增可选增量字段 "dossierChanges"（仅在实际习得功法术法、层数突破、获得/换装法器、获丹药符箓时返回，未变则省略或传 {}；普通回合循序渐进，功法名保持纯净勿加括号后缀）：支持 addMartialArts、addNeigong、upgradeLayers、setActiveNeigong、addGears、equipSlot、addItems、consumeItems、sectChange。`
+      : `\n8. 【武学账本与拆招演义铁律】：\n   - 新增可选隐藏字段 "combatEval": { "playerMoveType": "real|feint|parry|rage|none", "enemyMoveType": "real|feint|parry|rage|none", "attrMatch": "counter|countered|even|none", "note": "20字内拆招手记" }（仅作后台逻辑推演，绝不展示给玩家）。\n   - 严正规定：storyText 与 NPC 对白严禁出现“实招、虚招、架招、怒招、阳刚属性、阴柔属性、太极相性、(第X层)”等机械术语，必须写出具体武学名与招式名配肢体前摇白描。\n   - 新增可选增量字段 "dossierChanges"（仅在实际习得招式/内功、重数突破、获得/换装器具、获消耗品时返回，未变则省略或传 {}；普通回合循序渐进，切勿一次发满全套；功法名保持纯净，勿加括号后缀）：支持 addMartialArts、addNeigong、upgradeLayers、setActiveNeigong、addGears、equipSlot、addItems、consumeItems。`)
     : '';
   const dossierJsonExample = dossierEnabled
     ? `,\n  "combatEval": {\n    "playerMoveType": "none",\n    "enemyMoveType": "none",\n    "attrMatch": "none",\n    "note": "20字内拆招手记"\n  },\n  "dossierChanges": {}`
@@ -2235,7 +2300,8 @@ app.post('/api/game/action', async (req, res) => {
       fateResult,
       oracleResult,
       clockResult: preClockResult,
-      gameState: currentGameState
+      gameState: currentGameState,
+      story
     });
 
     let parsed = null;
@@ -2366,6 +2432,10 @@ app.post('/api/game/action', async (req, res) => {
 
       let directorClockUpdates = Array.isArray(guardedDirector.clockUpdates) ? [...guardedDirector.clockUpdates] : [];
       const dossierEnabled = isDossierEnabledStory(story, currentGameState);
+      const dossierOptions = {
+        storyId: story.id || currentGameState.storyId,
+        genre: story.genre || currentGameState.genre
+      };
       if (dossierEnabled) {
         const dossierOutcome = applyDossierChanges({
           gameState: currentGameState,
@@ -2374,17 +2444,21 @@ app.post('/api/game/action', async (req, res) => {
           fateResult,
           story,
           playerNeili: Number(currentGameState.playerAttributes?.neili ?? 0),
-          compendiumLookup: buildMergedCompendiumLookup(story.id || currentGameState.storyId)
+          compendiumLookup: buildMergedCompendiumLookup(story.id || currentGameState.storyId, story),
+          options: dossierOptions
         });
         currentGameState.playerDossier = dossierOutcome.nextDossier;
-        currentGameState.playerAttributes = {
-          ...(currentGameState.playerAttributes || {}),
-          gear: dossierOutcome.nextGearAttr
-        };
-        currentGameState.playerAttributeMax = {
-          ...(currentGameState.playerAttributeMax || {}),
-          gear: dossierOutcome.nextGearMax
-        };
+        const hasGearAttr = Array.isArray(story?.globalAttributes) && story.globalAttributes.some((a) => a?.key === 'gear');
+        if (hasGearAttr || currentGameState.playerAttributes?.gear !== undefined || dossierOutcome.nextGearAttr > 0) {
+          currentGameState.playerAttributes = {
+            ...(currentGameState.playerAttributes || {}),
+            gear: dossierOutcome.nextGearAttr
+          };
+          currentGameState.playerAttributeMax = {
+            ...(currentGameState.playerAttributeMax || {}),
+            gear: dossierOutcome.nextGearMax
+          };
+        }
         if (dossierOutcome.sectPenalties) {
           const { notorietyDelta, clockSpec } = dossierOutcome.sectPenalties;
           if (typeof notorietyDelta === 'number' && notorietyDelta !== 0 && currentGameState.playerAttributes && Object.prototype.hasOwnProperty.call(currentGameState.playerAttributes, 'notoriety')) {
@@ -2418,7 +2492,8 @@ app.post('/api/game/action', async (req, res) => {
         const npcExt = sanitizeNpcExtensions(guardedDirector.newNpc, currentGameState.npcs?.[id], {
           id,
           currentLocation: currentGameState.currentLocation || '',
-          isNewNpc: !currentGameState.npcs?.[id]
+          isNewNpc: !currentGameState.npcs?.[id],
+          ...dossierOptions
         });
         currentGameState.npcs[id] = {
           name,
@@ -2436,7 +2511,7 @@ app.post('/api/game/action', async (req, res) => {
       }
 
       const cleanStoryText = dossierEnabled
-        ? sanitizeNarrativeText(guardedDirector.storyText)
+        ? sanitizeNarrativeText(guardedDirector.storyText, dossierOptions)
         : guardedDirector.storyText;
       const finalStoryText = nearDeathTriggered
         ? `${cleanStoryText}\n\n（【危殆一线生机】你气血已逼近极限，虽勉力保住一命，然稍有风吹草动便可能命悬一线。）`
@@ -2457,7 +2532,7 @@ app.post('/api/game/action', async (req, res) => {
             : (c && typeof c === 'object' ? { ...c } : null);
           if (!baseObj) return null;
           const rawText = typeof baseObj.text === 'string' ? baseObj.text : '';
-          const cleanText = (dossierEnabled ? sanitizeNarrativeText(rawText) : rawText).trim();
+          const cleanText = (dossierEnabled ? sanitizeNarrativeText(rawText, dossierOptions) : rawText).trim();
           if (!cleanText) return null;
           return { ...baseObj, text: cleanText };
         })

@@ -29,18 +29,18 @@ export const FATE_TIER_META = {
 };
 
 const ACTION_RULES = [
-  { actionClass: 'conflict', reason: '涉及交手、冲突或强硬对抗', pattern: /拔刀|出剑|动手|偷袭|强攻|强行|夺路|突围|脱身|闪避|招架|还手|交手|切磋|比武|击杀|刺杀|硬闯|硬撼|单挑|挑战|夺取|抢夺|反击|阻拦|暗器|放毒|格挡|破阵|拼命|搏杀|开火|射击|开枪|砍|劈|刺|砸/ },
-  { actionClass: 'stealth', reason: '涉及潜行、掩藏或暗中试探', pattern: /潜行|潜入|摸黑|跟踪|尾随|偷听|窃听|撬锁|偷窃|躲藏|隐匿|翻墙|夜探|乔装|易容|下药|迷药|潜伏|骇入|黑入/ },
-  { actionClass: 'craft', reason: '涉及练功、疗伤、铸兵或钻研破境', pattern: /练功|吐纳|打坐|运功|习武|站桩|研习|破境|突破|闭关|参悟|强参|研读|残页|残卷|锻造|铸剑|修补|磨刀|配药|治伤|调息|疗伤|包扎|改装/ },
-  { actionClass: 'explore', reason: '涉及险地搜查、解谜或探查线索', pattern: /探索|搜查|搜刮|翻找|入洞|下矿|禁地|密室|机关|陷阱|攀爬|涉水|追踪|拆解|验尸|探查/ },
-  { actionClass: 'social', reason: '涉及交涉、盘问、施压或利益博弈', pattern: /威胁|勒索|套话|说服|讨价|讲价|欺瞒|威逼|贿赂|求医|赊账|结交|打听|打探|试探|谈判|质问|盘问|押镖|接单|交易/ }
+  { actionClass: 'conflict', reason: '涉及交手、冲突或强硬对抗', pattern: /拔刀|出剑|动手|偷袭|强攻|强行|夺路|突围|脱身|闪避|招架|还手|交手|切磋|比武|击杀|刺杀|硬闯|硬撼|单挑|挑战|夺取|抢夺|反击|阻拦|暗器|放毒|格挡|破阵|拼命|搏杀|开火|射击|开枪|砍|劈|刺|砸|御剑|祭出|斗法|破禁|催动(?!.*(?:打坐|吐纳|闭关|调息|炼丹|画符))/ },
+  { actionClass: 'stealth', reason: '涉及潜行、掩藏或暗中试探', pattern: /潜行|潜入|摸黑|跟踪|尾随|偷听|窃听|撬锁|偷窃|躲藏|隐匿|敛息|翻墙|夜探|乔装|易容|下药|迷药|潜伏|骇入|黑入/ },
+  { actionClass: 'craft', reason: '涉及练功、疗伤、铸兵或钻研破境', pattern: /练功|吐纳|打坐|运功|习武|站桩|研习|破境|突破|闭关|参悟|强参|研读|残页|残卷|锻造|铸剑|修补|磨刀|配药|治伤|调息|疗伤|包扎|改装|引气|炼丹|画符|布阵|炼器|冲关|筑基|结丹|抹印|采药|温养法器|温养法宝/ },
+  { actionClass: 'explore', reason: '涉及险地搜查、解谜或探查线索', pattern: /探索|搜查|搜刮|翻找|入洞|下矿|禁地|密室|机关|陷阱|攀爬|涉水|追踪|拆解|验尸|探查|神识/ },
+  { actionClass: 'social', reason: '涉及交涉、盘问、施压或利益博弈', pattern: /威胁|勒索|套话|说服|讨价|讲价|欺瞒|威逼|贿赂|求医|赊账|结交|打听|打探|试探|谈判|质问|盘问|押镖|接单|交易|摆摊|竞拍|竞价/ }
 ];
 
 const ROUTINE_PATTERN = /闲聊|闲谈|寒暄|问路|买茶|买水|买酒|买干粮|买吃食|买寻常|购置寻常|买日用|赶路|歇脚|喝茶|饮茶|喝水|吃干粮|整理行囊|收拾包袱|休息|睡觉|打盹|散步|看风景/;
-const TRAINING_PATTERN = /练功|吐纳|打坐|运功|习武|站桩|研习|调息/;
-const DEADLY_INPUT_PATTERN = /宗师|掌门|门主|锦衣卫|厂卫|叛师|废功|清理门户|强参|高阶残卷|九阴真经|死战|硬撼/;
-const ROUTINE_INPUT_PATTERN = /打听|打探|套话|讨价|讲价|求医|结交|翻墙|练功|吐纳|打坐|运功|习武|站桩|调息|疗伤|包扎|磨刀|修补/;
-const RISKY_OVERRIDE_PATTERN = /偷袭|暗器|庄院|破境|突破|锻造|铸剑|强参|残卷|残页|威胁|勒索|威逼|欺瞒|贿赂|刺杀|硬闯|夺路|突围|拼命|搏杀/;
+const TRAINING_PATTERN = /练功|吐纳|打坐|运功|习武|站桩|研习|调息|引气/;
+const DEADLY_INPUT_PATTERN = /宗师|掌门|门主|锦衣卫|厂卫|叛师|叛宗|废功|清理门户|强参|高阶残卷|九阴真经|死战|硬撼|元婴|化神|搜魂|魔道围杀/;
+const ROUTINE_INPUT_PATTERN = /打听|打探|套话|讨价|讲价|求医|结交|翻墙|练功|吐纳|打坐|运功|习武|站桩|调息|疗伤|包扎|磨刀|修补|引气|炼丹|画符|采药|摆摊/;
+const RISKY_OVERRIDE_PATTERN = /偷袭|暗器|庄院|破境|突破|冲关|抹印|破禁|斗法|禁地|秘境|锻造|铸剑|强参|残卷|残页|威胁|勒索|威逼|欺瞒|贿赂|刺杀|硬闯|夺路|突围|拼命|搏杀/;
 
 const JIUYIN_ORACLE_POOL = [
   { id: 'oracle_cover_treasure', category: 'environment', title: '封皮藏宝', clockTitle: '荒窑藏宝草图', clockCategory: 'opportunity', consequence: '循旧话本封皮夹层抖落的草图寻去，可得荒窑陈酿竹叶青与前辈留银', prompt: '你在灯下翻检或修补旧话本时，脆裂的牛皮纸封皮夹层竟悄然抖落半张泛黄藏宝草图，墨迹标着城外荒窑一处暗窖，悄然引出一条寻宝岔路。' },
@@ -83,6 +83,29 @@ const MORTAL_JIUYIN_ORACLES = [
   { id: 'oracle_mortal_grandmaster_duel', category: 'delayed_hook', title: '宗师帖下约战', spawnsHook: true, hookLabel: '寒山寺顶宗师论剑', hookPrompt: '那位威震江南的大宗师已立于寒山寺飞檐之上，只待你登阶一战，不论胜负皆指点一式绝学精义！', prompt: '一枚沉甸甸的玄铁剑令无声钉在你案前木柱上，力透三寸木纹，背面仅刻着“三日后子时，寒山寺钟楼一会”。' }
 ];
 
+const FANREN_QI_ORACLES = [
+  { id: 'oracle_fanren_market_slip', category: 'environment', title: '早市残简遗墨', clockTitle: '古修残简待参', clockCategory: 'opportunity', consequence: '青松早市破布摊角淘得的半片残简隐含一门冷僻敛息或配药小诀，耗神识研读可得心得', prompt: '青松坊市早市将散之际，你在杂货老摊的旧木匣底层瞥见半枚焦边青玉简，摊主只当作废石零头，上面却隐约刻着几行古拙行气口诀。' },
+  { id: 'oracle_fanren_herb_garden', category: 'third_party', title: '药园托付除虫', clockTitle: '药园灵草收成', clockCategory: 'opportunity', consequence: '照料百药堂外围药圃驱除噬叶虫害后，管事依诺分出两株青叶草与数块下品灵石酬劳', prompt: '外街百药堂的采药女修抱着账册匆匆寻来，言说西坡两亩青叶草遭阴虫啃噬，人手不足，愿出几块下品灵石外加采摘分成请人相助三日。' },
+  { id: 'oracle_fanren_escort_errand', category: 'delayed_hook', title: '商队护行暗约', spawnsHook: true, hookLabel: '青松商队回程结账', hookPrompt: '前日相约护送药材往邻镇的老掌柜平安回坊，依约敲响你小院木门，捧着红布包好的灵石与两张神行符登门道谢！', prompt: '常在坊市进货的一名老实散修掌柜压低嗓音邀你三日后顺路同行一趟邻集，路途平缓少有邪修，只求多一双眼睛照应车马。' },
+  { id: 'oracle_fanren_alley_meditation', category: 'environment', title: '微弱聚灵潮汐', clockTitle: '坊市地脉微涌', clockCategory: 'opportunity', consequence: '青松小院地底支脉偶生半日温润灵潮，此时闭关吐纳事半功倍且不积丹毒', prompt: '入夜后小院青石缝隙间悄然渗出一缕清凉湿润的天地灵气，院角聚灵阵纹微微亮起，正是安坐吐纳、顺畅引气的难得良机。' },
+  { id: 'oracle_fanren_pill_discount', category: 'third_party', title: '老丹师试炉余丹', clockTitle: '丹铺余丹平价售', clockCategory: 'opportunity', consequence: '坊市炼丹老修新开一炉虽火候略欠却无大碍，肯按成本价让给熟面孔散修几粒', prompt: '巷尾丹铺门口刚掀开炉盖飘出微苦药香，老丹师嫌这一炉成色未达上品不愿摆上柜台，见你路过便招手问你要不要以两块下品灵石低价收去几粒。' }
+];
+
+const FANREN_FOUNDATION_ORACLES = [
+  { id: 'oracle_fanren_auction_tail', category: 'third_party', title: '坊会散场尾随', clockTitle: '散修暗桩尾随', clockCategory: 'threat', consequence: '小拍卖会或大宗交易落幕后，两名图谋不轨的蒙面散修已在坊市外十里荒林暗中盯梢', prompt: '沧溟散市散场时细雨霏霏，你刚收好储物袋步出北门，神识边缘便隐约察觉两道敛去灵压的身影不远不近地缀在官道林梢后。' },
+  { id: 'oracle_fanren_blood_mist', category: 'environment', title: '血雾禁地异兆', clockTitle: '血雾禁地将启', clockCategory: 'faction', consequence: '州境血雾禁地外围禁制每甲子一松，各大宗门已开始核验筑基弟子与外援名额', prompt: '茶楼与宗门执事殿同日贴出朱砂告示，言明千里外血雾谷外围瘴气渐薄，下月将放出一批炼气圆满与筑基修士入内采摘百年紫猴花。' },
+  { id: 'oracle_fanren_ancient_cave', category: 'delayed_hook', title: '古修洞府残图', spawnsHook: true, hookLabel: '荒山古修石门现世', hookPrompt: '先前凑齐两半残图的那名散修道友依约传音而来，荒山瀑布后的古修石门今夜灵潮退去，正可联手破禁探入！', prompt: '一名衣袍破损的中年散修在酒肆角落悄悄摊开半张兽皮阵图，言称其前辈曾于某处无名荒山见过半掩的古修洞府石门，独力难破禁制，有意寻稳重道友合伙一探。' },
+  { id: 'oracle_fanren_imprint_leak', category: 'betrayal', title: '残印招引故主', clockTitle: '旧主同门寻迹', clockCategory: 'threat', consequence: '未彻底抹净的原主神识残印在灵力激荡时微弱回响，引来其生前所属小宗执事循迹查访', prompt: '坊市巡查阵盘闪过一丝微不可察的暗红波纹，茶楼耳目悄声提醒你，近几日有两名外州修士正持着寻魂罗盘挨家打听一件失落法器的下落。' },
+  { id: 'oracle_fanren_demon_spy', category: 'third_party', title: '魔道暗桩试探', clockTitle: '玄阴宗暗桩渗透', clockCategory: 'faction', consequence: '北境魔宗暗桩伪装成游方货郎套取正道宗门布防与灵脉矿区动向', prompt: '茶棚隔壁一名自称贩卖寒铁的瘦削修士看似闲聊，话里话外却不断打听青霜谷与百药堂近期抽调筑基战力的去向，指尖隐有阴寒灵力流转。' }
+];
+
+const FANREN_CORE_ORACLES = [
+  { id: 'oracle_fanren_nascent_ruin', category: 'delayed_hook', title: '元婴遗府现世风声', spawnsHook: true, hookLabel: '沧溟海眼古禁开启', hookPrompt: '沧溟拍卖行客卿传音相告：那处传闻坐化过元婴老怪的海外古修遗府外阵已裂，几大宗门结丹长老正陆续驾遁光赶赴海眼！', prompt: '高阶坊市暗市突发异动，一截刻有古篆“玄清”字样的破损玉符被人以天价竞走，各方结丹修士暗中传闻那是某座元婴遗府的开启信物。' },
+  { id: 'oracle_fanren_demon_invasion', category: 'environment', title: '北境魔道大举南侵', clockTitle: '北境魔潮逼近', clockCategory: 'threat', consequence: '玄阴宗联手魔道大军越过界山，沿线坊市戒严、战时灵丹与高阶符箓价格骤涨', prompt: '天际一道百里传讯赤虹划破云层，各大正道宗门齐鸣护山钟鼓，北境魔道前锋已破开三座边陲灵矿，凡结丹战力皆在征召或观望之列。' },
+  { id: 'oracle_fanren_sect_purge', category: 'betrayal', title: '执法堂锁魂清账', clockTitle: '宗门执法队合围', clockCategory: 'threat', consequence: '宗门长老或仇家结丹修士联手祭出困杀阵盘，封锁退路讨要昔年因果', prompt: '数道凌厉遁光忽然在数十里外云端停驻，隐隐构成合围之势，对方未急于现身，却已悄然抛下几面封锁虚空的阵旗。' },
+  { id: 'oracle_fanren_ancient_teleport', category: 'delayed_hook', title: '上古跨州传送阵线索', spawnsHook: true, hookLabel: '地底古传送阵修复', hookPrompt: '精通阵法的沧溟老友传讯称已凑齐修复跨州古传送阵所需的最后几枚高阶妖丹，只待你携足灵石前去一同开启远行之路！', prompt: '一份泛黄的古阵拓本在结丹小圈层悄悄流传，上面标注的荒废地宫深处似乎残存着一座通往中州富庶灵脉的上古传送阵基座。' }
+];
+
 const clamp = (val, min, max) => Math.max(min, Math.min(max, val));
 
 /** 判定玩家输入所属行动类型，日常非对抗行为豁免掷骰。 */
@@ -93,7 +116,7 @@ export function classifyAction(playerInput, gameState) {
     if (rule.pattern.test(text)) {
       const isTraining = rule.actionClass === 'craft'
         && TRAINING_PATTERN.test(text)
-        && !/锻造|铸剑|磨刀|修补|配药|治伤|疗伤|包扎|改装/.test(text);
+        && !/锻造|铸剑|磨刀|修补|配药|治伤|疗伤|包扎|改装|炼丹|画符|炼器|布阵|抹印|采药|冲关|筑基|结丹/.test(text);
       return { actionClass: rule.actionClass, requiresRoll: true, isTraining, reason: rule.reason };
     }
   }
@@ -135,8 +158,8 @@ function classifyDifficultyTier(actionClass, playerInput, gameState) {
   }
 
   if (!RISKY_OVERRIDE_PATTERN.test(text)) {
-    if (actionClass === 'craft' && ROUTINE_INPUT_PATTERN.test(text)) return 'routine';
-    if (actionClass === 'social' && !hasHostileNpc && /打听|打探|套话|讨价|讲价|求医|结交|赊账|交易/.test(text)) return 'routine';
+    if (actionClass === 'craft' && ROUTINE_INPUT_PATTERN.test(text) && !/冲关|筑基|结丹|抹印|布阵/.test(text)) return 'routine';
+    if (actionClass === 'social' && !hasHostileNpc && /打听|打探|套话|讨价|讲价|求医|结交|赊账|交易|摆摊/.test(text)) return 'routine';
     if (actionClass === 'stealth' && /翻墙/.test(text) && !/夜探|潜入|偷窃|窃听|下药|迷药|撬锁/.test(text)) return 'routine';
   }
   return 'risky';
@@ -343,15 +366,22 @@ export function resolveFateRoll({ playerInput, gameState, story, stance = 'norma
 }
 
 /** 评估江湖变数神谕、滞后因果队列（pendingHooks）与动荡度更新。 */
-export function evaluateChaosOracle({ gameState, storyId, fateResult, stance, neili, jiuyinPages, notoriety, rng = Math.random }) {
+export function evaluateChaosOracle({ gameState, storyId, story, fateResult, stance, neili, jiuyinPages, notoriety, rng = Math.random }) {
   const effectiveStance = normalizeStance(stance ?? fateResult?.stance ?? 'normal');
   const nextTurnCount = (Number.isFinite(gameState?.turnCount) ? gameState.turnCount : 0) + 1;
   const prevChaos = clamp(Number.isFinite(gameState?.chaosLevel) ? gameState.chaosLevel : 20, 10, 100);
   const prevCooldown = Math.max(0, Number.isFinite(gameState?.chaosCooldown) ? gameState.chaosCooldown : 0);
   const prevHooks = Array.isArray(gameState?.pendingHooks) ? gameState.pendingHooks : [];
 
+  const effStoryId = storyId || story?.id || gameState?.storyId;
+  const isXianxia = effStoryId === 'fanren_xiuxian' || story?.genre === 'xianxia' || gameState?.genre === 'xianxia';
+  const effNeili = Number(neili ?? gameState?.playerAttributes?.neili ?? 0);
+  const isEarlyQiSlowBurn = isXianxia && effNeili < 80 && nextTurnCount <= 10;
+
   const tierDelta = fateResult?.tier === 'failure' ? 6 : fateResult?.tier === 'partial_success' ? 2 : fateResult?.tier === 'great_success' ? -3 : -1;
-  const nextChaosLevel = clamp(prevChaos + STANCE_CONFIG[effectiveStance].chaosDelta + tierDelta, 10, 100);
+  const rawDelta = STANCE_CONFIG[effectiveStance].chaosDelta + tierDelta;
+  const adjustedDelta = (isEarlyQiSlowBurn && rawDelta > 0) ? Math.ceil(rawDelta * 0.5) : rawDelta;
+  const nextChaosLevel = clamp(prevChaos + adjustedDelta, 10, isEarlyQiSlowBurn ? Math.max(prevChaos, 55) : 100);
 
   const dueIdx = prevHooks.findIndex((h) => Number(h?.triggerAtTurn) <= nextTurnCount);
   if (dueIdx !== -1) {
@@ -364,20 +394,32 @@ export function evaluateChaosOracle({ gameState, storyId, fateResult, stance, ne
     return { nextChaosLevel, nextCooldown: Math.max(0, prevCooldown - 1), triggeredOracle: null, spawnedHook: null, nextPendingHooks: prevHooks.slice(0, 3), oraclePromptText: '' };
   }
 
-  const threshold = (15 + Math.floor(prevChaos * 0.45) + (fateResult?.tier === 'failure' ? 25 : 0)) / 100;
+  const threshold = isEarlyQiSlowBurn
+    ? (8 + Math.floor(prevChaos * 0.3) + (fateResult?.tier === 'failure' ? 15 : 0)) / 100
+    : (15 + Math.floor(prevChaos * 0.45) + (fateResult?.tier === 'failure' ? 25 : 0)) / 100;
   if (rng() >= threshold) {
     return { nextChaosLevel, nextCooldown: 0, triggeredOracle: null, spawnedHook: null, nextPendingHooks: prevHooks.slice(0, 3), oraclePromptText: '' };
   }
 
-  const effNeili = Number(neili ?? gameState?.playerAttributes?.neili ?? 0);
   const effPages = Number(jiuyinPages ?? gameState?.playerAttributes?.jiuyin_pages ?? 0);
   const effNotoriety = Number(notoriety ?? gameState?.playerAttributes?.notoriety ?? 0);
   let pool = GENERIC_ORACLE_POOL;
   let oracleTier = 'generic';
-  if (storyId === 'jiuyin_sandbox') {
+  if (isXianxia) {
+    if (effNeili >= 200) {
+      pool = FANREN_CORE_ORACLES;
+      oracleTier = 'core_formation';
+    } else if (effNeili >= 80) {
+      pool = FANREN_FOUNDATION_ORACLES;
+      oracleTier = 'foundation';
+    } else {
+      pool = FANREN_QI_ORACLES;
+      oracleTier = 'qi_refining';
+    }
+  } else if (effStoryId === 'jiuyin_sandbox') {
     pool = JIUYIN_ORACLE_POOL;
     oracleTier = 'sandbox';
-  } else if (storyId === 'jiuyin_mortal') {
+  } else if (effStoryId === 'jiuyin_mortal') {
     if (effNeili >= 80 || effPages >= 1 || effNotoriety >= 45) {
       pool = MORTAL_JIUYIN_ORACLES;
       oracleTier = 'jiuyin';
@@ -391,14 +433,15 @@ export function evaluateChaosOracle({ gameState, storyId, fateResult, stance, ne
   }
 
   const picked = pool[Math.min(pool.length - 1, Math.floor(rng() * pool.length))];
-  const nextCooldown = 1 + Math.floor(rng() * 2);
+  const nextCooldown = isEarlyQiSlowBurn ? (2 + Math.floor(rng() * 2)) : (1 + Math.floor(rng() * 2));
   let spawnedHook = null;
   let nextPendingHooks = prevHooks.slice(0, 3);
   if (picked.spawnsHook && nextPendingHooks.length < 3) {
     spawnedHook = { id: `hook_${nextTurnCount}_${Math.floor(rng() * 1000)}`, label: picked.hookLabel || picked.title, triggerAtTurn: nextTurnCount + 2 + Math.floor(rng() * 3), source: picked.id, prompt: picked.hookPrompt || picked.prompt };
     nextPendingHooks = [...nextPendingHooks, spawnedHook].slice(0, 3);
   }
-  return { nextChaosLevel, nextCooldown, oracleTier, triggeredOracle: { ...picked }, spawnedHook, nextPendingHooks, oraclePromptText: `【江湖变数神谕·${picked.title}】：${picked.prompt}` };
+  const oraclePrefix = isXianxia ? '修真变数神谕' : '江湖变数神谕';
+  return { nextChaosLevel, nextCooldown, oracleTier, triggeredOracle: { ...picked }, spawnedHook, nextPendingHooks, oraclePromptText: `【${oraclePrefix}·${picked.title}】：${picked.prompt}` };
 }
 
 /** 推进、合并并引爆江湖暗流时钟（活跃上限 3 条，格数为 4 或 6）。 */
@@ -470,7 +513,8 @@ export function advanceWorldClocks({ gameState, fateResult, oracleResult, direct
 }
 
 /** 组装注入 Director System Prompt 的天命硬约束与 NPC 自主反制铁律。 */
-export function buildDirectorChaosPromptBlock({ fateResult, oracleResult, clockResult, gameState }) {
+export function buildDirectorChaosPromptBlock({ fateResult, oracleResult, clockResult, gameState, story }) {
+  const isXianxia = story?.genre === 'xianxia' || gameState?.storyId === 'fanren_xiuxian' || gameState?.genre === 'xianxia';
   const parts = [];
   if (fateResult?.requiresRoll) {
     const modStr = fateResult.modifier >= 0 ? `+${fateResult.modifier}` : `${fateResult.modifier}`;
@@ -493,7 +537,7 @@ export function buildDirectorChaosPromptBlock({ fateResult, oracleResult, clockR
         : '- 铁律：本轮必败或遭明显反制，严禁让主角顺利达成意图，严禁给予威望、心得、碎银或内力正向增长！')
       : fateResult.tier === 'partial_success'
         ? '- 铁律：本轮虽可勉力成事，但必须在叙事与 attributeChanges 中体现真实代价（损气血、耗财物、磨兵刃或招惹是非）。'
-        : '- 铁律：顺水行舟，可自然给予合理推进或微幅正反馈，仍须守住武侠克制白描。';
+        : (isXianxia ? '- 铁律：顺水行舟，可自然给予合理推进或微幅正反馈，仍须守住古典凡人修仙克制白描。' : '- 铁律：顺水行舟，可自然给予合理推进或微幅正反馈，仍须守住武侠克制白描。');
     const extraBlock = extraRules.length > 0 ? `\n${extraRules.join('\n')}` : '';
     parts.push(`【天命裁决铁律（引擎已定生死，严禁擅改结局）】：\n- 行动类别：${fateResult.actionClass} | 难度档位：${dcMeta.label}(${dcMeta.key}, 成事>=${dcMeta.partialSuccessMin}/上签>=${dcMeta.greatSuccessMin}) | 行事分寸：${STANCE_CONFIG[fateResult.stance]?.label || '寻常'}\n- 算筹裁决：2d6(${fateResult.d1}+${fateResult.d2}) + 修正(${modStr}) = ${fateResult.total} → 【${fateResult.title}】\n- 裁决要旨：${fateResult.summary}${fateResult.penaltyHint ? `\n- 硬性代价要求：${fateResult.penaltyHint}` : ''}${extraBlock}\n${tierRule}`);
   }

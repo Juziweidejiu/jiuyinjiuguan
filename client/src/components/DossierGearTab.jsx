@@ -1,22 +1,63 @@
 import React from 'react';
 import { computeDerivedStats } from '../utils/dossierEngine';
 
-const EQUIP_SLOTS = [
+const WUXIA_EQUIP_SLOTS = [
   { key: 'weapon', label: '兵刃' },
   { key: 'armor', label: '护甲' },
   { key: 'accessory', label: '饰品' }
 ];
 
-const SLOT_LABELS = {
+const XIANXIA_EQUIP_SLOTS = [
+  { key: 'weapon', label: '攻伐法器' },
+  { key: 'armor', label: '护体法宝' },
+  { key: 'accessory', label: '灵饰法宝' }
+];
+
+const WUXIA_SLOT_LABELS = {
   weapon: '兵刃',
   armor: '护甲',
   accessory: '饰品'
+};
+
+const XIANXIA_SLOT_LABELS = {
+  weapon: '攻伐法器',
+  armor: '护体法宝',
+  accessory: '灵饰法宝'
 };
 
 const GEAR_TIER_LABELS = {
   寻常: '凡品',
   精良: '良品',
   传世: '奇珍'
+};
+
+const XIANXIA_TIER_ALIAS = {
+  '1档·下品': '下品法器',
+  中品法器: '下品法器',
+  '2档·顶阶法器': '上品法器',
+  '2档·上品': '上品法器',
+  顶阶法器: '上品法器',
+  '3档·符宝': '符宝',
+  '3档·伪法宝': '符宝',
+  伪法宝: '符宝',
+  '4档·本命法宝': '法宝',
+  '4档·上古奇宝': '法宝',
+  本命法宝: '法宝',
+  上古奇宝: '法宝',
+  凡品: '下品法器',
+  寻常: '下品法器',
+  良品: '上品法器',
+  精良: '上品法器',
+  百炼: '符宝',
+  奇珍: '法宝',
+  传世: '法宝'
+};
+
+const XIANXIA_TIER_STYLES = {
+  下品法器: { color: 'var(--jy-jade)', background: 'var(--jy-jade-soft)', borderColor: 'rgba(33, 110, 94, 0.35)' },
+  上品法器: { color: 'var(--jy-indigo)', background: 'var(--jy-indigo-soft)', borderColor: 'rgba(48, 79, 128, 0.38)' },
+  符宝: { color: 'var(--jy-gold)', background: 'var(--jy-gold-soft)', borderColor: 'var(--jy-gold)', fontWeight: 700 },
+  法宝: { color: 'var(--jy-crimson)', background: 'var(--jy-crimson-soft)', borderColor: 'var(--jy-crimson)', fontWeight: 700 }
 };
 
 const EFFECT_ATTR_LABELS = {
@@ -30,10 +71,54 @@ const EFFECT_ATTR_LABELS = {
   notoriety: '恶名'
 };
 
+const XIANXIA_EFFECT_ATTR_LABELS = {
+  hp: '气血',
+  injury: '丹毒',
+  neili: '法力',
+  comprehension: '神识',
+  silver: '灵石',
+  lifespan: '寿元',
+  reputation: '道号声望',
+  karma: '煞气',
+  notoriety: '追杀风声'
+};
+
 const ITEM_CATEGORY_META = {
   consumable: { label: '丹药饮馔', actionText: '使用', actionTitle: '取出使用并填入输入框' },
   manual: { label: '书册', actionText: '研读', actionTitle: '翻阅研读并填入输入框' },
   curio: { label: '奇珍', actionText: null, actionTitle: '' }
+};
+
+const XIANXIA_ITEM_CATEGORY_META = {
+  consumable: { label: '丹药符箓', actionText: '使用', actionTitle: '取出使用并填入输入框' },
+  pill: { label: '丹药', actionText: '使用', actionTitle: '取出服用并填入输入框' },
+  elixir: { label: '灵丹', actionText: '使用', actionTitle: '取出服用并填入输入框' },
+  丹药: { label: '丹药', actionText: '使用', actionTitle: '取出服用并填入输入框' },
+  talisman: { label: '符箓', actionText: '使用', actionTitle: '取出催动并填入输入框' },
+  符箓: { label: '符箓', actionText: '使用', actionTitle: '取出催动并填入输入框' },
+  manual: { label: '玉简典籍', actionText: '研读', actionTitle: '翻阅研读并填入输入框' },
+  jade_slip: { label: '玉简', actionText: '研读', actionTitle: '神识探查并填入输入框' },
+  玉简: { label: '玉简', actionText: '研读', actionTitle: '神识探查并填入输入框' },
+  功法: { label: '功法', actionText: '研读', actionTitle: '翻阅研读并填入输入框' },
+  秘籍: { label: '典籍', actionText: '研读', actionTitle: '翻阅研读并填入输入框' },
+  curio: { label: '灵材奇物', actionText: null, actionTitle: '' },
+  formation: { label: '阵盘', actionText: null, actionTitle: '' },
+  阵盘: { label: '阵盘', actionText: null, actionTitle: '' },
+  material: { label: '灵材', actionText: null, actionTitle: '' },
+  灵材: { label: '灵材', actionText: null, actionTitle: '' },
+  灵草: { label: '灵草', actionText: null, actionTitle: '' },
+  奇物: { label: '灵材奇物', actionText: null, actionTitle: '' }
+};
+
+const resolveIsXianxia = ({ isXianxia, story, gameState, storyKey } = {}) => {
+  if (typeof isXianxia === 'boolean') return isXianxia;
+  return Boolean(
+    story?.genre === 'xianxia'
+    || story?.id === 'fanren_xiuxian'
+    || gameState?.storyId === 'fanren_xiuxian'
+    || gameState?.genre === 'xianxia'
+    || storyKey === 'fanren_xiuxian'
+  );
 };
 
 const formatSigned = (num) => {
@@ -47,7 +132,28 @@ const formatGearBonus = (bonus) => {
   return Number.isFinite(num) && num !== 0 ? `+${num}` : '+0';
 };
 
-const resolveTierLabel = (tier) => (tier ? (GEAR_TIER_LABELS[tier] || tier) : '');
+const resolveTierMeta = (tier, isXianxia) => {
+  if (!tier) return { label: '', dataTier: null, style: undefined };
+  const mappedXianxia = XIANXIA_TIER_STYLES[tier]
+    ? tier
+    : (isXianxia || XIANXIA_TIER_ALIAS[tier] ? XIANXIA_TIER_ALIAS[tier] : null);
+  const isIntrinsicXianxiaTier = Boolean(
+    XIANXIA_TIER_STYLES[tier]
+    || (mappedXianxia && !['凡品', '寻常', '良品', '精良', '百炼', '奇珍', '传世'].includes(tier))
+  );
+  if ((isXianxia || isIntrinsicXianxiaTier) && mappedXianxia && XIANXIA_TIER_STYLES[mappedXianxia]) {
+    return {
+      label: mappedXianxia,
+      dataTier: mappedXianxia,
+      style: XIANXIA_TIER_STYLES[mappedXianxia]
+    };
+  }
+  return {
+    label: GEAR_TIER_LABELS[tier] || tier,
+    dataTier: null,
+    style: undefined
+  };
+};
 
 const isIdPromoted = (id, promotedCodexIds) => {
   if (!id || !promotedCodexIds) return false;
@@ -61,22 +167,34 @@ const isIdPromoted = (id, promotedCodexIds) => {
   return false;
 };
 
-const buildGearStatTags = (gear) => {
+const buildGearStatTags = (gear, isXianxia = false) => {
   const s = gear?.stats && typeof gear.stats === 'object' ? gear.stats : null;
   if (!s) return [];
   const tags = [];
   if (s.weaponType) tags.push(s.weaponType);
-  const numericMap = [
-    ['atk', '劲'],
-    ['def', '护'],
-    ['maxHpBonus', '血'],
-    ['rollMod', '交手'],
-    ['stealthMod', '隐匿'],
-    ['neiliBonus', '内力'],
-    ['compBonus', '悟性'],
-    ['karmaBonus', '善恶'],
-    ['notorietyMod', '恶名']
-  ];
+  const numericMap = isXianxia
+    ? [
+        ['atk', '攻'],
+        ['def', '护'],
+        ['maxHpBonus', '血'],
+        ['rollMod', '斗法'],
+        ['stealthMod', '敛息'],
+        ['neiliBonus', '法力'],
+        ['compBonus', '神识'],
+        ['karmaBonus', '煞气'],
+        ['notorietyMod', '风声']
+      ]
+    : [
+        ['atk', '劲'],
+        ['def', '护'],
+        ['maxHpBonus', '血'],
+        ['rollMod', '交手'],
+        ['stealthMod', '隐匿'],
+        ['neiliBonus', '内力'],
+        ['compBonus', '悟性'],
+        ['karmaBonus', '善恶'],
+        ['notorietyMod', '恶名']
+      ];
   for (const [key, label] of numericMap) {
     const val = Number(s[key]);
     if (s[key] !== undefined && Number.isFinite(val) && val !== 0) {
@@ -91,26 +209,27 @@ const buildGearStatTags = (gear) => {
   return tags;
 };
 
-const buildItemEffectTags = (item) => {
+const buildItemEffectTags = (item, isXianxia = false) => {
   const eff = item?.effects && typeof item.effects === 'object' ? item.effects : null;
   if (!eff) return [];
+  const attrLabels = isXianxia ? XIANXIA_EFFECT_ATTR_LABELS : EFFECT_ATTR_LABELS;
   const tags = [];
   if (eff.attrDelta && typeof eff.attrDelta === 'object') {
     for (const [key, rawVal] of Object.entries(eff.attrDelta)) {
       const val = Number(rawVal);
       if (Number.isFinite(val) && val !== 0) {
-        tags.push(`${EFFECT_ATTR_LABELS[key] || key}${formatSigned(val)}`);
+        tags.push(`${attrLabels[key] || key}${formatSigned(val)}`);
       }
     }
   }
   if (eff.nextRollBuff && typeof eff.nextRollBuff === 'object') {
     const rm = Number(eff.nextRollBuff.rollMod);
     if (Number.isFinite(rm) && rm !== 0) {
-      tags.push(`下次交手${formatSigned(rm)}`);
+      tags.push(`${isXianxia ? '下次斗法' : '下次交手'}${formatSigned(rm)}`);
     }
   }
   if (typeof eff.unlockArtId === 'string' && eff.unlockArtId.trim()) {
-    tags.push('研读解锁武学');
+    tags.push(isXianxia ? '研读解锁功法' : '研读解锁武学');
   }
   return tags;
 };
@@ -131,8 +250,16 @@ export function DossierGearTab({
   onQuickInsert,
   onUseItem,
   onPromoteCodex,
-  promotedCodexIds
+  promotedCodexIds,
+  story = null,
+  gameState = null,
+  storyKey = '',
+  isXianxia: isXianxiaProp
 }) {
+  const isXianxia = resolveIsXianxia({ isXianxia: isXianxiaProp, story, gameState, storyKey });
+  const equipSlots = isXianxia ? XIANXIA_EQUIP_SLOTS : WUXIA_EQUIP_SLOTS;
+  const slotLabels = isXianxia ? XIANXIA_SLOT_LABELS : WUXIA_SLOT_LABELS;
+  const categoryMetaMap = isXianxia ? XIANXIA_ITEM_CATEGORY_META : ITEM_CATEGORY_META;
   const safeEquipment = equipment && typeof equipment === 'object' ? equipment : {};
   const safeBag = bag && typeof bag === 'object' ? bag : {};
   const bagGears = Array.isArray(safeBag.gears) ? safeBag.gears : [];
@@ -140,13 +267,21 @@ export function DossierGearTab({
   const derivedStats = computeDerivedStats(playerDossier || { equipment: safeEquipment });
 
   const renderGearMeta = (gear, extraTag = null) => {
-    const tierLabel = resolveTierLabel(gear.tier);
-    const statTags = buildGearStatTags(gear);
+    const tierMeta = resolveTierMeta(gear.tier, isXianxia);
+    const statTags = buildGearStatTags(gear, isXianxia);
     return (
       <div className="jy-dossier-equip-info">
         <span className="jy-dossier-name">{gear.name}</span>
         {extraTag && <span className="jy-dossier-tag">{extraTag}</span>}
-        {tierLabel && <span className="jy-dossier-tag">{tierLabel}</span>}
+        {tierMeta.label && (
+          <span
+            className="jy-dossier-tag jy-gear-tier-badge"
+            data-tier={tierMeta.dataTier || undefined}
+            style={tierMeta.style}
+          >
+            {tierMeta.label}
+          </span>
+        )}
         {statTags.length > 0 ? (
           statTags.map((tag, i) => (
             <span key={`${tag}-${i}`} className="jy-dossier-tag">{tag}</span>
@@ -184,9 +319,9 @@ export function DossierGearTab({
       {/* 装备衍生数值汇总 */}
       <div className="jy-dossier-card jy-derived-summary">
         <div className="jy-dossier-subrow">
-          <span className="jy-dossier-tag">劲力 {derivedStats.totalAtk}</span>
-          <span className="jy-dossier-tag">护身 {derivedStats.totalDef}</span>
-          <span className="jy-dossier-tag">交手修正 {formatSigned(derivedStats.combatRollMod)}</span>
+          <span className="jy-dossier-tag">{isXianxia ? '攻伐' : '劲力'} {derivedStats.totalAtk}</span>
+          <span className="jy-dossier-tag">{isXianxia ? '护体' : '护身'} {derivedStats.totalDef}</span>
+          <span className="jy-dossier-tag">{isXianxia ? '斗法修正' : '交手修正'} {formatSigned(derivedStats.combatRollMod)}</span>
           <span className="jy-dossier-tag">气血加成 {formatSigned(derivedStats.maxHpBonus)}</span>
         </div>
       </div>
@@ -195,11 +330,11 @@ export function DossierGearTab({
       <div className="status-section jy-dossier-section">
         <div className="jy-section-heading">
           <span className="jy-heading-bar jy-heading-bar-gold" aria-hidden="true" />
-          <h3 className="jy-heading-text">佩身装备</h3>
+          <h3 className="jy-heading-text">{isXianxia ? '佩身法器' : '佩身装备'}</h3>
         </div>
 
         <div className="jy-dossier-list">
-          {EQUIP_SLOTS.map((slot) => {
+          {equipSlots.map((slot) => {
             const gear = safeEquipment[slot.key];
             const hasGear = Boolean(gear && typeof gear === 'object' && gear.name);
 
@@ -218,7 +353,7 @@ export function DossierGearTab({
                       <button
                         type="button"
                         className="jy-dossier-mini-btn"
-                        title={`卸下${slot.label}「${gear.name}」收入行囊`}
+                        title={`卸下${slot.label}「${gear.name}」收入${isXianxia ? '储物袋' : '行囊'}`}
                         aria-label={`卸下${slot.label}「${gear.name}」`}
                         onClick={() => onUnequipSlot?.(slot.key)}
                       >
@@ -239,17 +374,17 @@ export function DossierGearTab({
       <div className="status-section jy-dossier-section">
         <div className="jy-section-heading">
           <span className="jy-heading-bar jy-heading-bar-jade" aria-hidden="true" />
-          <h3 className="jy-heading-text">行囊器具</h3>
+          <h3 className="jy-heading-text">{isXianxia ? '储物法器' : '行囊器具'}</h3>
         </div>
 
         {bagGears.length === 0 ? (
-          <p className="jy-dossier-empty">行囊内无备用兵刃护具</p>
+          <p className="jy-dossier-empty">{isXianxia ? '储物袋内无备用灵器法宝' : '行囊内无备用兵刃护具'}</p>
         ) : (
           <div className="jy-dossier-list">
             {bagGears.map((gear, idx) => {
               if (!gear || typeof gear !== 'object') return null;
               const gearKey = gear.id || gear.name || `gear-${idx}`;
-              const slotLabel = SLOT_LABELS[gear.slot] || gear.slot || '器具';
+              const slotLabel = slotLabels[gear.slot] || gear.slot || (isXianxia ? '法器' : '器具');
 
               return (
                 <div
@@ -283,24 +418,24 @@ export function DossierGearTab({
       <div className="status-section">
         <div className="jy-section-heading">
           <span className="jy-heading-bar" aria-hidden="true" />
-          <h3 className="jy-heading-text">丹药书册</h3>
+          <h3 className="jy-heading-text">{isXianxia ? '丹符玉简' : '丹药书册'}</h3>
         </div>
 
         {bagItems.length === 0 ? (
-          <p className="jy-dossier-empty">随身空空，未携丹药秘札</p>
+          <p className="jy-dossier-empty">{isXianxia ? '储物袋空空，未携丹符灵材' : '随身空空，未携丹药秘札'}</p>
         ) : (
           <div className="jy-dossier-list">
             {bagItems.map((item, idx) => {
               if (!item || typeof item !== 'object') return null;
               const itemKey = item.id || item.name || `item-${idx}`;
-              const catMeta = ITEM_CATEGORY_META[item.category] || {
-                label: '杂物',
+              const catMeta = categoryMetaMap[item.category] || {
+                label: isXianxia ? '灵材杂物' : '杂物',
                 actionText: null,
                 actionTitle: ''
               };
               const qty = Number.isFinite(Number(item.qty)) ? Number(item.qty) : 1;
               const tooltip = buildItemTooltip(item);
-              const effectTags = buildItemEffectTags(item);
+              const effectTags = buildItemEffectTags(item, isXianxia);
 
               return (
                 <div

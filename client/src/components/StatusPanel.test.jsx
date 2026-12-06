@@ -701,4 +701,176 @@ describe('StatusPanel & NPC Inner OS', () => {
     );
     expect(screen.getByRole('button', { name: '「雪莲回气丹」已入志' }).disabled).toBe(true);
   });
+
+  it('renders xianxia terminology, sect profile, 4-tier artifact badges, talismans/pills, and callbacks for fanren_xiuxian', () => {
+    const onUseItem = vi.fn();
+    const onQuickInsert = vi.fn();
+    const onPromoteCodex = vi.fn();
+
+    const xianxiaDossier = {
+      martialArts: [],
+      neigong: { activeId: null, learned: [] },
+      equipment: {
+        weapon: {
+          id: 'dyn_eq_qingzhu',
+          name: '青竹飞剑',
+          slot: 'weapon',
+          tier: '1档·下品',
+          stats: { weaponType: '飞剑', atk: 4, rollMod: 1, traits: ['轻灵'] }
+        },
+        armor: {
+          id: 'eq_xuanwu_dun',
+          name: '玄龟护心甲',
+          slot: 'armor',
+          tier: '上品法器',
+          stats: { def: 8, maxHpBonus: 20 }
+        },
+        accessory: {
+          id: 'eq_fubao_jian',
+          name: '赤霄剑影符宝',
+          slot: 'accessory',
+          tier: '符宝',
+          stats: { neiliBonus: 15, compBonus: 6 }
+        }
+      },
+      bag: {
+        gears: [
+          {
+            id: 'dyn_eq_benming',
+            name: '九霄星辰剑',
+            slot: 'weapon',
+            tier: '法宝',
+            stats: { atk: 30, rollMod: 2, traits: ['温养'] }
+          }
+        ],
+        items: [
+          {
+            id: 'dyn_item_huanglong',
+            name: '黄龙丹',
+            category: 'consumable',
+            qty: 3,
+            effects: { attrDelta: { neili: 20, injury: -15, comprehension: 5 }, nextRollBuff: { rollMod: 1 } }
+          },
+          {
+            id: 'tal_jingang',
+            name: '金刚符',
+            category: 'talisman',
+            qty: 2,
+            effectHint: '护体金光'
+          },
+          {
+            id: 'jade_qingmu',
+            name: '青木长春诀玉简',
+            category: 'jade_slip',
+            qty: 1,
+            effects: { unlockArtId: 'art_qingmu_changchun' }
+          }
+        ]
+      },
+      sectProfile: {
+        sectId: 'qingshuanggu',
+        sectName: '青霜谷',
+        rank: 'outer',
+        contribution: 80,
+        status: 'active',
+        formerSects: []
+      }
+    };
+
+    const { container, rerender } = render(
+      <StatusPanel
+        enableDossier={true}
+        story={{ id: 'fanren_xiuxian', genre: 'xianxia' }}
+        storyKey="fanren_xiuxian"
+        playerDossier={xianxiaDossier}
+        onUseItem={onUseItem}
+        onQuickInsert={onQuickInsert}
+        onPromoteCodex={onPromoteCodex}
+      />
+    );
+
+    // Tabs & sect card & world headers in xianxia mode
+    expect(screen.getByRole('tab', { name: '行迹' })).toBeDefined();
+    expect(screen.getByRole('tab', { name: '功法' })).toBeDefined();
+    expect(screen.getByRole('tab', { name: '储物袋' })).toBeDefined();
+    expect(screen.getByText('宗门·青霜谷')).toBeDefined();
+    expect(screen.getByText('外门')).toBeDefined();
+    expect(screen.getByText('攻伐 4')).toBeDefined();
+    expect(screen.getByText('护体 8')).toBeDefined();
+    expect(screen.getByText('灵根与修为')).toBeDefined();
+    expect(screen.getByText('沧溟暗流')).toBeDefined();
+    expect(screen.getByText('道友名录')).toBeDefined();
+
+    // Switch to 储物袋 tab
+    fireEvent.click(screen.getByRole('tab', { name: '储物袋' }));
+    expect(screen.getAllByText('攻伐法器').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('护体法宝')).toBeDefined();
+    expect(screen.getByText('灵饰法宝')).toBeDefined();
+    expect(screen.getByText('佩身法器')).toBeDefined();
+    expect(screen.getByText('储物法器')).toBeDefined();
+    expect(screen.getByText('丹符玉简')).toBeDefined();
+
+    // 4 xianxia artifact tiers rendered with data-tier badges
+    const tierBadges = Array.from(container.querySelectorAll('.jy-gear-tier-badge'));
+    expect(tierBadges.map((el) => el.textContent)).toEqual(['下品法器', '上品法器', '符宝', '法宝']);
+    expect(tierBadges.map((el) => el.getAttribute('data-tier'))).toEqual(['下品法器', '上品法器', '符宝', '法宝']);
+    tierBadges.forEach((badge) => {
+      expect(badge.style.color).toBeTruthy();
+      expect(badge.style.background).toBeTruthy();
+    });
+
+    // Structured xianxia item tags
+    expect(screen.getByText('法力+20')).toBeDefined();
+    expect(screen.getByText('丹毒-15')).toBeDefined();
+    expect(screen.getByText('神识+5')).toBeDefined();
+    expect(screen.getByText('下次斗法+1')).toBeDefined();
+    expect(screen.getByText('研读解锁功法')).toBeDefined();
+
+    // 【使用】and 【收录入志】buttons work for xianxia artifacts, pills & talismans
+    fireEvent.click(screen.getByRole('button', { name: '使用「黄龙丹」' }));
+    expect(onUseItem).toHaveBeenCalledWith('dyn_item_huanglong');
+    fireEvent.click(screen.getByRole('button', { name: '使用「金刚符」' }));
+    expect(onUseItem).toHaveBeenCalledWith('tal_jingang');
+
+    fireEvent.click(screen.getByRole('button', { name: '将「青竹飞剑」收录入志' }));
+    expect(onPromoteCodex).toHaveBeenCalledWith('equipment', expect.objectContaining({ id: 'dyn_eq_qingzhu' }));
+    fireEvent.click(screen.getByRole('button', { name: '将「黄龙丹」收录入志' }));
+    expect(onPromoteCodex).toHaveBeenCalledWith('items', expect.objectContaining({ id: 'dyn_item_huanglong' }));
+
+    // Empty bag & traitor/free sect states in xianxia, plus zero-regression switch back to wuxia
+    rerender(
+      <StatusPanel
+        enableDossier={true}
+        gameState={{ storyId: 'fanren_xiuxian' }}
+        storyKey="fanren_xiuxian"
+        playerDossier={{
+          ...xianxiaDossier,
+          bag: { gears: [], items: [] },
+          sectProfile: { sectId: 'none', sectName: '江湖散人', rank: 'none', contribution: 0, status: 'traitor' }
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole('tab', { name: '行迹' }));
+    expect(screen.getByText('散修')).toBeDefined();
+    expect(screen.getByText('叛宗')).toBeDefined();
+    fireEvent.click(screen.getByRole('tab', { name: '储物袋' }));
+    expect(screen.getByText('储物袋内无备用灵器法宝')).toBeDefined();
+    expect(screen.getByText('储物袋空空，未携丹符灵材')).toBeDefined();
+
+    rerender(
+      <StatusPanel
+        enableDossier={true}
+        storyKey="jiuyin_sandbox"
+        playerDossier={{
+          ...xianxiaDossier,
+          sectProfile: { sectId: 'none', sectName: '江湖散人', rank: 'none', contribution: 0, status: 'free' }
+        }}
+      />
+    );
+    expect(screen.getByRole('tab', { name: '武学' })).toBeDefined();
+    expect(screen.getByRole('tab', { name: '行囊' })).toBeDefined();
+    expect(screen.getByText('江湖散人')).toBeDefined();
+    expect(screen.getByText('江湖暗流')).toBeDefined();
+    expect(screen.getByText('江湖名录')).toBeDefined();
+  });
 });
