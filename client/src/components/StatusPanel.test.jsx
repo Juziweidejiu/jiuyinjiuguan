@@ -920,4 +920,61 @@ describe('StatusPanel & NPC Inner OS', () => {
     );
     expect(container.querySelector('.jy-crafts-section')).toBeNull();
   });
+
+  it('renders player cultivation realm badges in xianxia mode and omits them in wuxia mode', () => {
+    const xianxiaAttrs = [
+      { key: 'neili', name: '法力修为', default: 10, min: 0, max: 300, hardMax: 5000 }
+    ];
+    const baseDossier = {
+      martialArts: [],
+      neigong: { activeId: null, learned: [] },
+      equipment: { weapon: null, armor: null, accessory: null },
+      bag: { gears: [], items: [] },
+      sectProfile: { sectId: 'none', sectName: '散修', rank: 'none', contribution: 0, status: 'free' }
+    };
+    const { container, rerender } = render(
+      <StatusPanel
+        enableDossier={true}
+        storyKey="fanren_xiuxian"
+        globalAttributes={xianxiaAttrs}
+        playerAttributes={{ neili: 12 }}
+        playerDossier={baseDossier}
+      />
+    );
+
+    const initialBadges = container.querySelectorAll('.jy-realm-badge');
+    expect(initialBadges.length).toBe(2);
+    expect(initialBadges[0].textContent).toBe('炼气初期');
+    expect(initialBadges[0].className).toContain('is-lianqi');
+    expect(initialBadges[1].textContent).toBe('炼气初期');
+
+    // 筑基中期
+    rerender(
+      <StatusPanel
+        enableDossier={true}
+        storyKey="fanren_xiuxian"
+        globalAttributes={xianxiaAttrs}
+        playerAttributes={{ neili: 185 }}
+        playerDossier={baseDossier}
+      />
+    );
+    const zhujiBadges = container.querySelectorAll('.jy-realm-badge');
+    expect(zhujiBadges[0].textContent).toBe('筑基中期');
+    expect(zhujiBadges[0].className).toContain('is-zhuji');
+
+    // 武侠模式不展示修仙境界徽章
+    rerender(
+      <StatusPanel
+        enableDossier={true}
+        storyKey="jiuyin_sandbox"
+        globalAttributes={[{ key: 'neili', name: '内力', default: 12, min: 0, max: 100 }]}
+        playerAttributes={{ neili: 12 }}
+        playerDossier={{
+          ...baseDossier,
+          sectProfile: { sectId: 'none', sectName: '江湖散人', rank: 'none', contribution: 0, status: 'free' }
+        }}
+      />
+    );
+    expect(container.querySelectorAll('.jy-realm-badge').length).toBe(0);
+  });
 });

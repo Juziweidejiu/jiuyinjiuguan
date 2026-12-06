@@ -27,7 +27,8 @@ import {
   sanitizeDynamicEntry,
   computeDerivedStats,
   useDossierItem,
-  applyDossierChanges
+  applyDossierChanges,
+  getXianxiaRealmInfo
 } from '../utils/dossierEngine.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -800,6 +801,33 @@ test('修仙百艺熟练度：开局默认基础、触发器发放、下签损�
     playerInput: '在铁铺淬火锻造玄铁器胚'
   });
   assert.equal(autoRes.nextDossier.crafts.forging, 9);
+});
+
+test('修仙境界派生：精确对齐炼气/筑基/结丹/元婴各小境阈值与寿元大限', () => {
+  const cases = [
+    [0, '炼气初期', 'lianqi', 33, 110],
+    [12, '炼气初期', 'lianqi', 33, 110],
+    [33, '炼气中期', 'lianqi', 65, 110],
+    [65, '炼气后期', 'lianqi', 90, 110],
+    [90, '炼气大圆满', 'lianqi', 100, 110],
+    [100, '筑基初期', 'zhuji', 170, 220],
+    [170, '筑基中期', 'zhuji', 240, 220],
+    [240, '筑基后期', 'zhuji', 280, 220],
+    [280, '筑基大圆满', 'zhuji', 300, 220],
+    [300, '结丹初期', 'jiedan', 500, 500],
+    [500, '结丹中期', 'jiedan', 750, 500],
+    [750, '结丹后期', 'jiedan', 950, 500],
+    [950, '结丹大圆满', 'jiedan', 1000, 500],
+    [1000, '元婴初期', 'yuanying', 2000, 1000],
+    [5000, '元婴大圆满', 'yuanying', null, 1000]
+  ];
+  for (const [neili, label, stage, nextMin, lifespanCap] of cases) {
+    const info = getXianxiaRealmInfo(neili);
+    assert.equal(info.label, label, `neili=${neili}`);
+    assert.equal(info.stage, stage, `neili=${neili}`);
+    assert.equal(info.nextMin, nextMin, `neili=${neili}`);
+    assert.equal(info.lifespanCap, lifespanCap, `neili=${neili}`);
+  }
 });
 
 

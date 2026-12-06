@@ -6,7 +6,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { parseMarkdownStory } from './utils/storyParser.js';
 import { reconcileGameStateWithStory, sanitizeTrackerState, getEffectiveAttrMax, applyAttributeMaxChanges, VALID_DISPOSITIONS, resolveFallbackDisposition, isDossierEnabledStory, sanitizeNpcExtensions } from './utils/gameState.js';
-import { sanitizePlayerDossier, applyDossierChanges, sanitizeNarrativeText, formatLayerLabel, computeDerivedStats, useDossierItem, XIANXIA_CRAFT_KEYS, XIANXIA_CRAFT_META, getCraftTierInfo } from './utils/dossierEngine.js';
+import { sanitizePlayerDossier, applyDossierChanges, sanitizeNarrativeText, formatLayerLabel, computeDerivedStats, useDossierItem, XIANXIA_CRAFT_KEYS, XIANXIA_CRAFT_META, getCraftTierInfo, getXianxiaRealmInfo } from './utils/dossierEngine.js';
 import { createCompendiumLookup, buildCompendiumContextBlock, GEAR_SEED, ITEM_SEED, normalizeCompendiumName } from './utils/jiuyinCompendium.js';
 import {
   buildFanrenCompendiumPrompt,
@@ -1818,6 +1818,8 @@ const buildDossierRuleBudgetBlock = (gameState, story = null) => {
   const d = computeDerivedStats(dossier);
   const derivedSummary = `攻+${d.totalAtk} 防+${d.totalDef} 气血上限+${d.maxHpBonus} 战骰${d.combatRollMod >= 0 ? '+' : ''}${d.combatRollMod} 潜行${d.stealthRollMod >= 0 ? '+' : ''}${d.stealthRollMod}`;
   if (isXianxia) {
+    const realm = getXianxiaRealmInfo(gameState?.playerAttributes?.neili ?? 0);
+    const realmHint = realm.nextMin ? `法力${realm.neili}，距${realm.nextLabel}需${realm.nextMin}` : `法力${realm.neili}，已臻极境`;
     const crafts = dossier?.crafts || {};
     const craftSummary = XIANXIA_CRAFT_KEYS.map((k) => {
       const info = getCraftTierInfo(crafts[k] ?? 5);
@@ -1825,7 +1827,7 @@ const buildDossierRuleBudgetBlock = (gameState, story = null) => {
       return `${XIANXIA_CRAFT_META[k].name} ${info.value}(${info.label}${modStr})`;
     }).join(' | ');
     return [
-      `【宗门与法器态势】：宗门=${sectLabel} | 法器加成：${derivedSummary}`,
+      `【宗门与修为态势】：境界=${realm.label}（${realmHint}） | 宗门=${sectLabel} | 法器加成：${derivedSummary}`,
       `【修仙百艺熟练度】：${craftSummary}`,
       '【四档法器与凡人修仙铁律】：',
       '- 百艺品阶门槛：初窥(0~14)仅能试手低阶杂物且易废；入门(15~44)可炼一阶低品丹/修补下品法器/画初阶符/布小聚灵阵；熟练(45~99)稳出黄龙丹/中阶符/下品~上品法器且丹毒略减；精通(100~179)可触筑基辅助丹/符宝临摹/古阵破禁；宗师(180+)方触结丹丹药与本命法宝温养。炼丹/炼器/画符/布阵实践后可通过 dossierChanges.craftDelta({alchemy,forging,talisman,formation}) 增加熟练度（下签损炉亦可得 +1~+3，中/上签 +2~+8）。',

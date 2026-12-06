@@ -2801,3 +2801,47 @@ html[data-theme="xuantan"] .jy-choice-custom .jy-choice-key {
   background: var(--jy-jade);
   transition: width 0.25s ease;
 }
+
+.attr-name-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.jy-realm-badge {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.jy-realm-badge-inline {
+  font-size: 0.68rem;
+  padding: 0.03rem 0.32rem;
+  border-radius: 2px;
+  border: 1px solid var(--jy-border-inner);
+  line-height: 1.25;
+}
+
+.jy-realm-badge.is-lianqi {
+  background: var(--jy-indigo-soft, rgba(64, 92, 128, 0.12));
+  border-color: var(--jy-indigo, #486280);
+  color: var(--jy-indigo, #486280);
+}
+
+.jy-realm-badge.is-zhuji {
+  background: var(--jy-jade-soft);
+  border-color: var(--jy-jade);
+  color: var(--jy-jade);
+}
+
+.jy-realm-badge.is-jiedan {
+  background: var(--jy-gold-soft, rgba(168, 126, 56, 0.14));
+  border-color: var(--jy-gold);
+  color: var(--jy-gold);
+}
+
+.jy-realm-badge.is-yuanying {
+  background: rgba(124, 58, 108, 0.14);
+  border-color: #7c3a6c;
+  color: #7c3a6c;
+}

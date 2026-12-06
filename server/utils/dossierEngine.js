@@ -144,6 +144,40 @@ export function sanitizeXianxiaCrafts(rawCrafts) {
   return base;
 }
 
+export const XIANXIA_REALM_TIERS = [
+  { min: 5000, stage: 'yuanying', majorLabel: '元婴期', label: '元婴大圆满', nextMin: null, nextLabel: null, lifespanCap: 1000 },
+  { min: 3500, stage: 'yuanying', majorLabel: '元婴期', label: '元婴后期', nextMin: 5000, nextLabel: '元婴大圆满', lifespanCap: 1000 },
+  { min: 2000, stage: 'yuanying', majorLabel: '元婴期', label: '元婴中期', nextMin: 3500, nextLabel: '元婴后期', lifespanCap: 1000 },
+  { min: 1000, stage: 'yuanying', majorLabel: '元婴期', label: '元婴初期', nextMin: 2000, nextLabel: '元婴中期', lifespanCap: 1000 },
+  { min: 950, stage: 'jiedan', majorLabel: '结丹期', label: '结丹大圆满', nextMin: 1000, nextLabel: '元婴初期', lifespanCap: 500 },
+  { min: 750, stage: 'jiedan', majorLabel: '结丹期', label: '结丹后期', nextMin: 950, nextLabel: '结丹大圆满', lifespanCap: 500 },
+  { min: 500, stage: 'jiedan', majorLabel: '结丹期', label: '结丹中期', nextMin: 750, nextLabel: '结丹后期', lifespanCap: 500 },
+  { min: 300, stage: 'jiedan', majorLabel: '结丹期', label: '结丹初期', nextMin: 500, nextLabel: '结丹中期', lifespanCap: 500 },
+  { min: 280, stage: 'zhuji', majorLabel: '筑基期', label: '筑基大圆满', nextMin: 300, nextLabel: '结丹初期', lifespanCap: 220 },
+  { min: 240, stage: 'zhuji', majorLabel: '筑基期', label: '筑基后期', nextMin: 280, nextLabel: '筑基大圆满', lifespanCap: 220 },
+  { min: 170, stage: 'zhuji', majorLabel: '筑基期', label: '筑基中期', nextMin: 240, nextLabel: '筑基后期', lifespanCap: 220 },
+  { min: 100, stage: 'zhuji', majorLabel: '筑基期', label: '筑基初期', nextMin: 170, nextLabel: '筑基中期', lifespanCap: 220 },
+  { min: 90, stage: 'lianqi', majorLabel: '炼气期', label: '炼气大圆满', nextMin: 100, nextLabel: '筑基初期', lifespanCap: 110 },
+  { min: 65, stage: 'lianqi', majorLabel: '炼气期', label: '炼气后期', nextMin: 90, nextLabel: '炼气大圆满', lifespanCap: 110 },
+  { min: 33, stage: 'lianqi', majorLabel: '炼气期', label: '炼气中期', nextMin: 65, nextLabel: '炼气后期', lifespanCap: 110 },
+  { min: 0, stage: 'lianqi', majorLabel: '炼气期', label: '炼气初期', nextMin: 33, nextLabel: '炼气中期', lifespanCap: 110 }
+];
+
+export function getXianxiaRealmInfo(neili) {
+  const n = Math.max(0, Math.round(Number(neili) || 0));
+  const tier = XIANXIA_REALM_TIERS.find((t) => n >= t.min) || XIANXIA_REALM_TIERS[XIANXIA_REALM_TIERS.length - 1];
+  return {
+    neili: n,
+    stage: tier.stage,
+    majorLabel: tier.majorLabel,
+    label: tier.label,
+    min: tier.min,
+    nextMin: tier.nextMin,
+    nextLabel: tier.nextLabel,
+    lifespanCap: tier.lifespanCap
+  };
+}
+
 export function createEmptyPlayerDossier() {
   return {
     martialArts: [],

@@ -6,7 +6,8 @@ import {
   sanitizeXianxiaCrafts,
   XIANXIA_CRAFT_KEYS,
   XIANXIA_CRAFT_META,
-  getCraftTierInfo
+  getCraftTierInfo,
+  getXianxiaRealmInfo
 } from '../utils/dossierEngine';
 import DossierMartialTab from './DossierMartialTab';
 import DossierGearTab from './DossierGearTab';
@@ -114,6 +115,14 @@ export function StatusPanel({
   const isSectActive = sectProfile.status === 'active';
   const sectContribution = Number.isFinite(Number(sectProfile.contribution)) ? Number(sectProfile.contribution) : 0;
   const derivedStats = computeDerivedStats(safeDossier);
+  const neiliAttrDef = globalAttributes.find((a) => a && a.key === 'neili');
+  const currentNeili = playerAttributes.neili !== undefined
+    ? playerAttributes.neili
+    : (neiliAttrDef?.default !== undefined ? neiliAttrDef.default : 0);
+  const xianxiaRealm = isXianxia ? getXianxiaRealmInfo(currentNeili) : null;
+  const xianxiaRealmTooltip = xianxiaRealm
+    ? `${xianxiaRealm.majorLabel} · ${xianxiaRealm.label}（${xianxiaRealm.nextMin ? `距${xianxiaRealm.nextLabel}需法力 ${xianxiaRealm.nextMin}` : '已臻此界极境'} · 寿元大限 ${xianxiaRealm.lifespanCap} 年）`
+    : '';
 
   const tabs = [
     { key: 'stats', label: '行迹' },
@@ -192,6 +201,14 @@ export function StatusPanel({
                       {(!isXianxia || sectRankLabel !== sectName) && (
                         <span className="jy-dossier-tag">{sectRankLabel}</span>
                       )}
+                      {xianxiaRealm && (
+                        <span
+                          className={`jy-dossier-tag jy-realm-badge is-${xianxiaRealm.stage}`}
+                          title={xianxiaRealmTooltip}
+                        >
+                          {xianxiaRealm.label}
+                        </span>
+                      )}
                       {isSectTraitor && (
                         <span className="jy-dossier-tag jy-sect-traitor">{isXianxia ? '叛宗' : '叛师'}</span>
                       )}
@@ -244,7 +261,17 @@ export function StatusPanel({
                       title={capTooltip}
                     >
                       <div className="attr-label-row">
-                        <span className="attr-name">{attr.name || attr.key}</span>
+                        <span className="attr-name-group">
+                          <span className="attr-name">{attr.name || attr.key}</span>
+                          {xianxiaRealm && attr.key === 'neili' && (
+                            <span
+                              className={`jy-realm-badge jy-realm-badge-inline is-${xianxiaRealm.stage}`}
+                              title={xianxiaRealmTooltip}
+                            >
+                              {xianxiaRealm.label}
+                            </span>
+                          )}
+                        </span>
                         {hasDynamicCap ? (
                           <span className="attr-value-group">
                             <span className="attr-value">{val} / {max}</span>

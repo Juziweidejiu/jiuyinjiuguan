@@ -22,6 +22,7 @@ import {
   XIANXIA_CRAFT_KEYS,
   XIANXIA_CRAFT_META,
   getCraftTierInfo,
+  getXianxiaRealmInfo,
   sanitizeNarrativeText,
   computeDerivedStats,
   useDossierItem as resolveDossierItemUse,
@@ -852,6 +853,13 @@ export const fetchLLMDirector = async ({
   const pendingItemEventsBlock = pendingItemEvents.length > 0
     ? `\n\n【本幕前序物品使用即时事件（须在本次正文自然呼应并消化）】：\n${pendingItemEvents.map(e => `- ${typeof e === 'string' ? e : (e.summary || e.text || JSON.stringify(e))}`).join('\n')}`
     : '';
+  const realmSummaryLine = isXianxia
+    ? (() => {
+      const realm = getXianxiaRealmInfo(gameState?.playerAttributes?.neili ?? 0);
+      const realmHint = realm.nextMin ? `法力${realm.neili}，距${realm.nextLabel}需${realm.nextMin}` : `法力${realm.neili}，已臻极境`;
+      return `\n主角当前修为境界：${realm.label}（${realmHint}，寿元大限${realm.lifespanCap}年）`;
+    })()
+    : '';
   const craftSummaryLine = (dossierEnabled && isXianxia)
     ? `\n修仙百艺熟练度：${XIANXIA_CRAFT_KEYS.map((k) => {
       const info = getCraftTierInfo(gameState?.playerDossier?.crafts?.[k] ?? 5);
@@ -859,8 +867,8 @@ export const fetchLLMDirector = async ({
     }).join(' | ')}`
     : '';
   const dossierDerivedContext = dossierEnabled
-    ? `\n主角${isXianxia ? '宗门' : '门派'}身份：${sectProfile?.sectName || (isXianxia ? '无宗散修' : '江湖散人')}（阶位:${sectProfile?.rank || 'none'} | 贡献:${sectProfile?.contribution ?? 0} | 状态:${sectProfile?.status || 'free'}）\n${isXianxia ? '法器' : '装备'}衍生战力：攻击+${derivedStats.totalAtk} | 防御+${derivedStats.totalDef} | 气血上限+${derivedStats.maxHpBonus} | 交手骰修正${derivedStats.combatRollMod >= 0 ? `+${derivedStats.combatRollMod}` : derivedStats.combatRollMod} | 潜踪骰修正${derivedStats.stealthRollMod >= 0 ? `+${derivedStats.stealthRollMod}` : derivedStats.stealthRollMod}${craftSummaryLine}`
-    : '';
+    ? `${realmSummaryLine}\n主角${isXianxia ? '宗门' : '门派'}身份：${sectProfile?.sectName || (isXianxia ? '无宗散修' : '江湖散人')}（阶位:${sectProfile?.rank || 'none'} | 贡献:${sectProfile?.contribution ?? 0} | 状态:${sectProfile?.status || 'free'}）\n${isXianxia ? '法器' : '装备'}衍生战力：攻击+${derivedStats.totalAtk} | 防御+${derivedStats.totalDef} | 气血上限+${derivedStats.maxHpBonus} | 交手骰修正${derivedStats.combatRollMod >= 0 ? `+${derivedStats.combatRollMod}` : derivedStats.combatRollMod} | 潜踪骰修正${derivedStats.stealthRollMod >= 0 ? `+${derivedStats.stealthRollMod}` : derivedStats.stealthRollMod}${craftSummaryLine}`
+    : realmSummaryLine;
   const compendiumBlock = dossierEnabled
     ? (isXianxia
       ? buildFanrenCompendiumPrompt({ gameState, playerInput, matchedTriggers })
