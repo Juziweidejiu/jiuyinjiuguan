@@ -2063,6 +2063,15 @@ html[data-theme="xuantan"] .jy-drawing-pill {
   min-width: 0;
 }
 
+.jy-derived-summary .jy-dossier-subrow {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 0.34rem;
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+
 .jy-dossier-name-btn {
   padding: 0;
   margin: 0;
