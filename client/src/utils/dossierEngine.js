@@ -144,6 +144,32 @@ function findConsumeItemIndex(items, c) {
   return -1;
 }
 
+function findRemoveGearIndex(gears, target) {
+  if (!Array.isArray(gears) || gears.length === 0 || !target) return -1;
+  const isStr = typeof target === 'string';
+  if (!isStr && typeof target !== 'object') return -1;
+  const rawId = isStr ? target.trim() : (typeof target.id === 'string' ? target.id.trim() : '');
+  const rawName = isStr ? target.trim() : (typeof target.name === 'string' ? target.name.trim() : '');
+  if (rawId) {
+    const byId = gears.findIndex((g) => g && g.id === rawId);
+    if (byId !== -1) return byId;
+  }
+  const norm = normalizeName(rawName);
+  if (!norm) return -1;
+  const exact = gears.findIndex((g) => g && normalizeName(g.name) === norm);
+  if (exact !== -1) return exact;
+  const baseNorm = normalizeName(stripGearBracketSuffix(rawName));
+  if (baseNorm) {
+    const baseMatches = [];
+    gears.forEach((g, idx) => {
+      if (!g) return;
+      if (normalizeName(stripGearBracketSuffix(g.name)) === baseNorm) baseMatches.push(idx);
+    });
+    if (baseMatches.length === 1) return baseMatches[0];
+  }
+  return -1;
+}
+
 export function discardDossierItem(dossier, itemId, qty = 'all') {
   const next = sanitizePlayerDossier(dossier);
   if (!itemId) return { ok: false, reason: '缺少物品标识', nextDossier: next };
@@ -1221,9 +1247,43 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
     for (const c of (Array.isArray(batch.consumeItems) ? batch.consumeItems : [])) {
       if (!c || typeof c !== 'object') continue;
       const idx = findConsumeItemIndex(nextDossier.bag.items, c);
-      if (idx === -1) { guardNotes.push(`消耗校验失败：行囊无「${c.name || c.id || ''}」`); continue; }
+      if (idx === -1) {
+        const gearIdx = findRemoveGearIndex(nextDossier.bag.gears, c);
+        if (gearIdx !== -1) {
+          nextDossier.bag.gears.splice(gearIdx, 1);
+          continue;
+        }
+        guardNotes.push(`消耗校验失败：行囊无「${c.name || c.id || ''}」`);
+        continue;
+      }
       nextDossier.bag.items[idx].qty -= Math.max(1, Math.round(Number(c.qty ?? 1) || 1));
       if (nextDossier.bag.items[idx].qty <= 0) nextDossier.bag.items.splice(idx, 1);
+    }
+    for (const rg of [...(Array.isArray(batch.removeGears) ? batch.removeGears : []), ...(Array.isArray(batch.consumeGears) ? batch.consumeGears : [])]) {
+      if (!rg || (typeof rg !== 'string' && typeof rg !== 'object')) continue;
+      const bagIdx = findRemoveGearIndex(nextDossier.bag.gears, rg);
+      if (bagIdx !== -1) {
+        nextDossier.bag.gears.splice(bagIdx, 1);
+        continue;
+      }
+      const isStr = typeof rg === 'string';
+      const rgId = isStr ? rg.trim() : (typeof rg.id === 'string' ? rg.id.trim() : '');
+      const rgName = isStr ? rg.trim() : (typeof rg.name === 'string' ? rg.name.trim() : '');
+      const rgBaseNorm = normalizeName(stripGearBracketSuffix(rgName));
+      let removedEquipped = false;
+      for (const slot of VALID_EQUIP_SLOTS) {
+        const eqGear = nextDossier.equipment[slot];
+        if (!eqGear) continue;
+        if ((rgId && eqGear.id === rgId) || (rgBaseNorm && normalizeName(stripGearBracketSuffix(eqGear.name)) === rgBaseNorm)) {
+          nextDossier.equipment[slot] = null;
+          removedEquipped = true;
+          break;
+        }
+      }
+      if (!removedEquipped) {
+        const label = isStr ? rg.trim() : (rg.name || rg.id || '');
+        guardNotes.push(`移除法器校验失败：未持有「${label}」`);
+      }
     }
   }
 

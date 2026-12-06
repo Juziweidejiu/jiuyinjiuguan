@@ -1319,6 +1319,156 @@ test('FIX-013: 法器同基础名去重就地升阶、低属性拦截、已佩�
   assert.equal(freshRes.nextDossier.bag.gears[0].stats.atk, 5);
 });
 
+test('FIX-014：法器售出/消耗自动扣除（removeGears + consumeItems 兜底与防误删边界）', () => {
+  const xianxiaStory = {
+    id: 'fanren_xiuxian',
+    genre: 'xianxia',
+    globalAttributes: [
+      { key: 'gear', name: '法器', default: 0, min: 0, max: 200, hardMax: 2000 },
+      { key: 'neili', name: '法力', default: 20, min: 0, max: 200 }
+    ]
+  };
+
+  const makeState = (dossier) => ({
+    storyId: 'fanren_xiuxian',
+    genre: 'xianxia',
+    playerAttributes: { gear: 50, neili: 30 },
+    playerAttributeMax: { gear: 200 },
+    playerDossier: sanitizePlayerDossier(dossier, { storyId: 'fanren_xiuxian', genre: 'xianxia' })
+  });
+
+  // 1. removeGears 按 id 与去括号基础名准确移除 bag.gears 中的「透骨锥」和「青木小盾」
+  const state1 = makeState({
+    equipment: {
+      weapon: { id: 'eq_main_sword', name: '青竹蜂云剑', slot: 'weapon', tier: '上品法器', gearBonus: 40, stats: { atk: 10 } },
+      armor: { id: 'eq_main_robe', name: '玄铁护心甲', slot: 'armor', tier: '中品法器', gearBonus: 25, stats: { def: 6 } },
+      accessory: null
+    },
+    bag: {
+      gears: [
+        { id: 'dyn_eq_touguzhui', name: '透骨锥', slot: 'weapon', tier: '下品法器', gearBonus: 12, stats: { atk: 4 } },
+        { id: 'dyn_eq_qingmu_shield', name: '青木小盾', slot: 'armor', tier: '下品法器', gearBonus: 10, stats: { def: 3 } },
+        { id: 'dyn_eq_keep_dagger', name: '玄铁短匕', slot: 'weapon', tier: '下品法器', gearBonus: 8, stats: { atk: 3 } }
+      ],
+      items: []
+    }
+  });
+
+  const res1 = applyDossierChanges({
+    gameState: state1,
+    dossierChanges: {
+      removeGears: [
+        { id: 'dyn_eq_touguzhui', name: '透骨锥（已售出）' },
+        { name: '青木小盾(上品)' }
+      ]
+    },
+    fateResult: { requiresRoll: false },
+    story: xianxiaStory
+  });
+
+  assert.equal(res1.changed, true);
+  assert.deepEqual(res1.nextDossier.bag.gears.map((g) => g.id), ['dyn_eq_keep_dagger'], '透骨锥与青木小盾须被准确移除且不影响其他备用法器');
+  assert.equal(res1.nextDossier.equipment.weapon.id, 'eq_main_sword', '已佩身主武器不受影响');
+  assert.equal(res1.guardNotes.length, 0);
+
+  // 2. consumeItems 在 bag.items 未命中时兜底移除 bag.gears 备用法器，但绝不误删已佩身 equipment 里的法器
+  const state2 = makeState({
+    equipment: {
+      weapon: { id: 'eq_main_sword', name: '青竹蜂云剑', slot: 'weapon', tier: '上品法器', gearBonus: 40, stats: { atk: 10 } },
+      armor: { id: 'eq_equipped_shield', name: '青木小盾', slot: 'armor', tier: '中品法器', gearBonus: 20, stats: { def: 5 } },
+      accessory: null
+    },
+    bag: {
+      gears: [
+        { id: 'dyn_eq_touguzhui', name: '透骨锥', slot: 'weapon', tier: '下品法器', gearBonus: 12, stats: { atk: 4 } }
+      ],
+      items: [
+        { id: 'item_huodan', name: '火弹符', category: 'consumable', qty: 2 }
+      ]
+    }
+  });
+
+  const res2 = applyDossierChanges({
+    gameState: state2,
+    dossierChanges: {
+      consumeItems: [
+        { id: 'dyn_eq_touguzhui', name: '透骨锥', qty: 1 }, // bag.items 未命中 -> 兜底移除 bag.gears
+        { id: 'eq_main_sword', name: '青竹蜂云剑', qty: 1 }, // 仅在 equipment -> 绝不误删
+        { name: '青木小盾', qty: 1 }, // 仅在 equipment -> 绝不误删
+        { id: 'item_huodan', name: '火弹符', qty: 1 } // bag.items 正常扣减
+      ]
+    },
+    fateResult: { requiresRoll: true, tier: 'failure' }, // 下签同样放行消耗/兜底移除
+    story: xianxiaStory
+  });
+
+  assert.equal(res2.nextDossier.bag.gears.length, 0, 'consumeItems 应兜底移除 bag.gears 中的备用法器透骨锥');
+  assert.equal(res2.nextDossier.equipment.weapon?.id, 'eq_main_sword', 'consumeItems 绝不可误删已佩身武器');
+  assert.equal(res2.nextDossier.equipment.armor?.id, 'eq_equipped_shield', 'consumeItems 绝不可误删已佩身护具');
+  assert.equal(res2.nextDossier.bag.items.find((i) => i.id === 'item_huodan')?.qty, 1);
+  assert.equal(res2.guardNotes.some((n) => n.includes('消耗校验失败') && n.includes('青竹蜂云剑')), true);
+  assert.equal(res2.guardNotes.some((n) => n.includes('消耗校验失败') && n.includes('青木小盾')), true);
+
+  // 3. removeGears 支持移除已佩身槽位法器（精确匹配 id / 去括号基础名），且绝不因宽泛子串误删相似法器
+  const state3 = makeState({
+    equipment: {
+      weapon: { id: 'eq_main_sword', name: '青竹蜂云剑', slot: 'weapon', tier: '上品法器', gearBonus: 40, stats: { atk: 10 } },
+      armor: { id: 'eq_equipped_shield', name: '青木小盾', slot: 'armor', tier: '中品法器', gearBonus: 20, stats: { def: 5 } },
+      accessory: { id: 'eq_jade_pendant', name: '青木玉佩', slot: 'accessory', tier: '下品法器', gearBonus: 10 }
+    },
+    bag: {
+      gears: [
+        { id: 'dyn_eq_qingmu_shield_bak', name: '青木圆盾', slot: 'armor', tier: '下品法器', gearBonus: 8 }
+      ],
+      items: []
+    }
+  });
+
+  // 3a. 宽泛子串/相近名不可误删，且正确写入 guardNotes
+  const res3Substr = applyDossierChanges({
+    gameState: state3,
+    dossierChanges: {
+      removeGears: [
+        { name: '青木' },
+        { name: '小盾' },
+        { name: '青竹剑' },
+        '不存在的法器'
+      ]
+    },
+    fateResult: { requiresRoll: false },
+    story: xianxiaStory
+  });
+
+  assert.equal(res3Substr.changed, false, '宽泛子串与不存在目标不得改动任何法器');
+  assert.equal(res3Substr.nextDossier.equipment.weapon?.id, 'eq_main_sword');
+  assert.equal(res3Substr.nextDossier.equipment.armor?.id, 'eq_equipped_shield');
+  assert.equal(res3Substr.nextDossier.equipment.accessory?.id, 'eq_jade_pendant');
+  assert.equal(res3Substr.nextDossier.bag.gears.length, 1);
+  assert.equal(res3Substr.guardNotes.filter((n) => n.includes('移除法器校验失败')).length, 4);
+
+  // 3b. 精确匹配已佩身槽位法器（id 与去括号基础名）成功移除并同步下调 gear 属性
+  const res3Exact = applyDossierChanges({
+    gameState: state3,
+    dossierChanges: {
+      removeGears: [
+        'eq_main_sword',
+        { name: '青木小盾（破损）' }
+      ]
+    },
+    fateResult: { requiresRoll: true, tier: 'failure' },
+    story: xianxiaStory
+  });
+
+  assert.equal(res3Exact.changed, true);
+  assert.equal(res3Exact.nextDossier.equipment.weapon, null, '按 id 精确匹配应移除已佩身武器');
+  assert.equal(res3Exact.nextDossier.equipment.armor, null, '按去括号基础名精确匹配应移除已佩身护具');
+  assert.equal(res3Exact.nextDossier.equipment.accessory?.id, 'eq_jade_pendant', '未指定的佩身饰品不受影响');
+  assert.equal(res3Exact.nextDossier.bag.gears.length, 1, '袋中相似名「青木圆盾」不受影响');
+  assert.equal(res3Exact.guardNotes.length, 0);
+  assert.equal(res3Exact.nextGearAttr < state3.playerAttributes.gear, true, '移除已佩身法器后装备评分应同步下降');
+});
+
+
 
 
 
