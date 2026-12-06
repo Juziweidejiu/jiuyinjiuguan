@@ -5,6 +5,7 @@ import WorldSituationPanel from './components/WorldSituationPanel';
 import StoryCreator from './components/StoryCreator';
 import ActionChoicesPanel from './components/ActionChoicesPanel';
 import { getStoredLLMConfig, saveLLMConfig, fetchAndSyncConfig, getStoredUiTheme, applyUiTheme } from './utils/storage';
+import { ttsPlayer } from './utils/ttsPlayer';
 import { reconcileGameStateWithStory, sanitizeTrackerState, isDossierEnabledStory } from './utils/gameState';
 import { switchActiveNeigong, equipDossierGear, unequipDossierSlot } from './utils/dossierEngine';
 import {
@@ -32,6 +33,9 @@ const FATE_TIER_LABELS = {
   partial_success: '中签',
   failure: '下签'
 };
+
+const TTS_PREVIEW_SAMPLE = '夜风微凉，客栈门前灯影摇曳。“阁下夜访至此，不知所为何事？”';
+const TTS_PREVIEW_KEY = '__tts_preview__';
 
 const renderNarrativeContent = (text) => {
   if (typeof text !== 'string' || !text.includes('**')) return text;
@@ -152,6 +156,16 @@ function App() {
   const [chatFontSize, setChatFontSize] = useState(() => getStoredLLMConfig().chatFontSize || 17);
   const [chatLineHeight, setChatLineHeight] = useState(() => getStoredLLMConfig().chatLineHeight || 1.85);
   const [chatFontFamily, setChatFontFamily] = useState(() => getStoredLLMConfig().chatFontFamily || 'sans');
+  const [ttsPlayState, setTtsPlayState] = useState(() => ttsPlayer.getState());
+  const [ttsEnabled, setTtsEnabled] = useState(() => Boolean(getStoredLLMConfig().ttsConfig?.enabled));
+
+  useEffect(() => {
+    const unsub = ttsPlayer.subscribe(setTtsPlayState);
+    return () => {
+      unsub();
+      ttsPlayer.stop();
+    };
+  }, []);
 
   useEffect(() => {
     applyUiTheme(uiTheme);
@@ -327,6 +341,7 @@ function App() {
   }, [serverSaves, availableStories, savedSavesVersion]);
 
   const loadGameProgress = useCallback((storyId, saveObj = null) => {
+    ttsPlayer.stop();
     let parsed = saveObj;
     if (!parsed) {
       // Check serverSaves first, then localStorage
@@ -439,6 +454,7 @@ function App() {
   }, []);
 
   const initGame = useCallback(async (storyId) => {
+    ttsPlayer.stop();
     setIsSubmitting(true);
     setErrorMsg('');
     setPrevGameState(null);
@@ -488,6 +504,7 @@ function App() {
         if (syncedConfig.chatFontSize) setChatFontSize(syncedConfig.chatFontSize);
         if (syncedConfig.chatLineHeight) setChatLineHeight(syncedConfig.chatLineHeight);
         if (syncedConfig.chatFontFamily) setChatFontFamily(syncedConfig.chatFontFamily);
+        if (syncedConfig.ttsConfig) setTtsEnabled(Boolean(syncedConfig.ttsConfig.enabled));
       }
 
       // 2. Fetch server saves and stories
@@ -640,6 +657,8 @@ function App() {
   };
 
   const executeAction = async (text, customBaseState = null) => {
+    ttsPlayer.unlock();
+    ttsPlayer.stop();
     const trimmed = text.trim();
     const targetBaseState = customBaseState || gameState;
     if (!trimmed || isSubmitting || !targetBaseState) return;
@@ -715,11 +734,17 @@ function App() {
         persistGameState(updatedGameState.storyId, updatedGameState);
 
         // If autoGenerate is on in ComfyUI settings, trigger image generation for the new director narrative
-        if (currentConfig.comfyConfig?.autoGenerate && updatedGameState.history?.length > 0) {
+        if (updatedGameState.history?.length > 0) {
           const newIdx = updatedGameState.history.length - 1;
           const lastMsg = updatedGameState.history[newIdx];
           if (lastMsg && (lastMsg.role === 'director' || lastMsg.role === 'system')) {
-            handleGenerateSceneImage(newIdx, lastMsg);
+            if (currentConfig.comfyConfig?.autoGenerate) {
+              handleGenerateSceneImage(newIdx, lastMsg);
+            }
+            const latestTtsConfig = getStoredLLMConfig().ttsConfig;
+            if (latestTtsConfig?.enabled && latestTtsConfig?.autoPlay) {
+              ttsPlayer.playText({ text: lastMsg.content, messageKey: `msg-${newIdx}`, ttsConfig: latestTtsConfig, isManual: false });
+            }
           }
         }
 
@@ -811,6 +836,8 @@ function App() {
   };
 
   const handleConfirmEditAndRerun = (playerMsgIndex, newText) => {
+    ttsPlayer.unlock();
+    ttsPlayer.stop();
     if (!newText.trim() || isSubmitting) return;
     let baseState = null;
     if (prevGameState && prevGameState.history && prevGameState.history.length <= playerMsgIndex) {
@@ -825,6 +852,8 @@ function App() {
   };
 
   const handleRegenerateLastTurn = () => {
+    ttsPlayer.unlock();
+    ttsPlayer.stop();
     if (isSubmitting || !gameState?.history) return;
     const history = gameState.history;
     const lastPlayerIdx = history.reduce((lastIdx, msg, idx) => msg.role === 'player' ? idx : lastIdx, -1);
@@ -946,6 +975,28 @@ function App() {
     if (newConfig.chatFontSize) setChatFontSize(newConfig.chatFontSize);
     if (newConfig.chatLineHeight) setChatLineHeight(newConfig.chatLineHeight);
     if (newConfig.chatFontFamily) setChatFontFamily(newConfig.chatFontFamily);
+    const nextTtsEnabled = Boolean(newConfig?.ttsConfig?.enabled);
+    setTtsEnabled(nextTtsEnabled);
+    if (!nextTtsEnabled) ttsPlayer.stop();
+  };
+
+  const ttsPreviewActive = ttsPlayState.messageKey === TTS_PREVIEW_KEY && (ttsPlayState.status === 'loading' || ttsPlayState.status === 'playing');
+  const ttsPreviewError = ttsPlayState.messageKey === TTS_PREVIEW_KEY && ttsPlayState.status === 'error' ? ttsPlayState.error : null;
+
+  const handlePreviewTts = useCallback((draftTtsConfig) => {
+    ttsPlayer.unlock();
+    if (ttsPreviewActive) { ttsPlayer.stop(); return; }
+    ttsPlayer.playText({ text: TTS_PREVIEW_SAMPLE, messageKey: TTS_PREVIEW_KEY, ttsConfig: draftTtsConfig, isManual: true });
+  }, [ttsPreviewActive]);
+
+  const handleToggleTts = () => {
+    const stored = getStoredLLMConfig();
+    const nextEnabled = !ttsEnabled;
+    const saved = saveLLMConfig({ ...stored, ttsConfig: { ...(stored.ttsConfig || {}), enabled: nextEnabled } });
+    setTtsEnabled(nextEnabled);
+    setLlmConfig((prev) => ({ ...prev, ...saved }));
+    if (nextEnabled) ttsPlayer.unlock();
+    else ttsPlayer.stop();
   };
 
   const handleImportStory = async () => {
@@ -1008,6 +1059,12 @@ function App() {
       title = `秘闻触发：${msg?.triggerName || '突发变故'}`;
     }
 
+    const isDirectorOrOpening = role === 'director' || (role === 'system' && idx === 0);
+    const messageKey = `msg-${idx}`;
+    const isTtsLoading = ttsPlayState.messageKey === messageKey && ttsPlayState.status === 'loading';
+    const isTtsPlaying = ttsPlayState.messageKey === messageKey && ttsPlayState.status === 'playing';
+    const isTtsActive = isTtsLoading || isTtsPlaying;
+
     return (
       <div className="bubble-header">
         <span className="bubble-header-title">
@@ -1015,6 +1072,20 @@ function App() {
           <span>{title}</span>
         </span>
         <div className="bubble-header-actions">
+          {isDirectorOrOpening && (
+            <button
+              type="button"
+              className={`btn-bubble-action btn-bubble-action-tts${isTtsActive ? ' is-active' : ''}${isTtsLoading ? ' is-loading' : ''}`}
+              onClick={() => {
+                ttsPlayer.unlock();
+                if (isTtsActive) ttsPlayer.stop();
+                else ttsPlayer.playText({ text: msg.content, messageKey, ttsConfig: getStoredLLMConfig().ttsConfig, isManual: true });
+              }}
+              title={isTtsActive ? '停止语音朗读' : '朗读此幕旁白与对白'}
+            >
+              {isTtsLoading ? '⏳ 合成中' : isTtsPlaying ? '⏹ 停止' : '🔊 朗读'}
+            </button>
+          )}
           {role === 'player' && idx === lastPlayerIndex && !isSubmitting && editingMessageIndex !== idx && (
             <button
               type="button"
@@ -1189,6 +1260,17 @@ function App() {
 
           <button
             type="button"
+            className={`hud-button navbar-btn navbar-btn-tts ${ttsEnabled ? 'is-enabled' : 'is-muted'}`}
+            onClick={handleToggleTts}
+            aria-pressed={ttsEnabled}
+            title={ttsEnabled ? '关闭语音配音（当前：已开启）' : '开启语音配音（当前：已静音）'}
+          >
+            <span className="btn-icon">{ttsEnabled ? '🔊' : '🔇'}</span>
+            <span className="btn-text">{ttsEnabled ? '配音' : '静音'}</span>
+          </button>
+
+          <button
+            type="button"
             className="hud-button navbar-btn jy-theme-toggle-btn"
             onClick={() => setUiTheme(prev => (prev === 'gujuan' ? 'xuantan' : 'gujuan'))}
             title="切换界面画卷风格（古卷苍黄 / 玄檀夜读）"
@@ -1349,6 +1431,9 @@ function App() {
                 <div key={index} className={`chat-row role-${roleClass}`}>
                   <div className={`chat-bubble ${getBubbleClass(roleClass)}`}>
                     {renderBubbleHeader(roleClass, msg, index)}
+                    {isDirectorOrOpening && ttsPlayState.status === 'error' && ttsPlayState.messageKey === `msg-${index}` && ttsPlayState.error && (
+                      <div className="tts-bubble-error" role="status">⚠️ {ttsPlayState.error}</div>
+                    )}
                     <div className="bubble-content">
                       {roleClass === 'director' && msg.fateResult?.requiresRoll && (() => {
                         const fate = msg.fateResult;
@@ -2123,6 +2208,9 @@ function App() {
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
         onSave={handleSaveSettings}
+        onPreviewTts={handlePreviewTts}
+        ttsPreviewActive={ttsPreviewActive}
+        ttsPreviewError={ttsPreviewError}
       />
 
       {/* Image Lightbox Modal */}

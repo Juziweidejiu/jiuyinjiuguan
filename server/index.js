@@ -15,6 +15,7 @@ import {
   buildDirectorChaosPromptBlock,
   enforceFateOutcomeGuard
 } from './utils/chaosEngine.js';
+import { probeTtsStatus, synthesizeTtsSpeech } from './utils/ttsProxy.js';
 export { getEffectiveAttrMax, applyAttributeMaxChanges };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -825,6 +826,41 @@ app.get('/api/comfyui/view', async (req, res) => {
     res.send(buffer);
   } catch (err) {
     res.status(500).send(err.message);
+  }
+});
+
+// --- TTS Proxy Endpoints ---
+
+app.get('/api/tts/status', async (req, res) => {
+  try {
+    const status = await probeTtsStatus({
+      url: req.query.url,
+      provider: req.query.provider || 'openai',
+      apiKey: req.headers['x-tts-api-key'] || ''
+    });
+    res.json(status);
+  } catch (err) {
+    res.status(err.status || 500).json({ connected: false, error: err.message });
+  }
+});
+
+app.post('/api/tts/speak', async (req, res) => {
+  const controller = new AbortController();
+  const abortOnDisconnect = () => {
+    if (!res.writableEnded) controller.abort();
+  };
+  req.on('close', () => {
+    if (!req.complete) abortOnDisconnect();
+  });
+  res.on('close', abortOnDisconnect);
+  try {
+    const result = await synthesizeTtsSpeech({ ...(req.body || {}), signal: controller.signal });
+    if (res.writableEnded || controller.signal.aborted) return;
+    res.setHeader('Content-Type', result.contentType);
+    res.send(result.buffer);
+  } catch (err) {
+    if (res.writableEnded) return;
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 

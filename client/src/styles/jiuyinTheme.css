@@ -2629,3 +2629,74 @@ html[data-theme="xuantan"] .jy-choice-custom .jy-choice-key {
     width: 1.85rem;
   }
 }
+
+/* ==========================================================================
+   FEAT-003：TTS 语音配音按钮、播音脉冲与双主题兼容样式
+   ========================================================================== */
+.navbar-btn-tts.is-muted {
+  background: var(--jy-bg-paper-soft);
+  border-color: var(--jy-border-outer);
+  color: var(--jy-text-muted);
+}
+
+.navbar-btn-tts.is-enabled {
+  background: var(--jy-jade-soft);
+  border-color: var(--jy-jade);
+  color: var(--jy-jade);
+  font-weight: 600;
+}
+
+.navbar-btn-tts:hover {
+  border-color: var(--jy-gold);
+  color: var(--jy-gold);
+}
+
+.btn-bubble-action-tts.is-active {
+  background: var(--jy-jade-soft);
+  border-color: var(--jy-jade);
+  color: var(--jy-jade);
+  font-weight: 600;
+}
+
+.btn-bubble-action-tts.is-active:not(.is-loading) {
+  animation: jyTtsPulse 1.6s ease-in-out infinite;
+}
+
+@keyframes jyTtsPulse {
+  0%, 100% { box-shadow: 0 0 0 0 var(--jy-jade-soft); }
+  50% { box-shadow: 0 0 0 4px var(--jy-jade-soft); }
+}
+
+.tts-bubble-error {
+  margin: 0.35rem 0 0.25rem;
+  padding: 0.32rem 0.6rem;
+  border-radius: 2px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  background: var(--jy-crimson-soft);
+  border: 1px solid var(--jy-crimson);
+  color: var(--jy-crimson);
+}
+
+.comfy-status-badge.status-ok {
+  background: var(--jy-jade-soft);
+  border-color: var(--jy-jade);
+  color: var(--jy-jade);
+}
+
+.comfy-status-badge.status-err {
+  background: var(--jy-crimson-soft);
+  border-color: var(--jy-crimson);
+  color: var(--jy-crimson);
+}
+
+@media (max-width: 768px) {
+  .navbar-btn-tts {
+    padding: 0.25rem 0.42rem;
+  }
+
+  .tts-bubble-error {
+    font-size: 0.74rem;
+    padding: 0.28rem 0.5rem;
+  }
+}

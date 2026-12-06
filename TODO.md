@@ -7,7 +7,7 @@
 
 ## 进行中 / 当前排期（P0 / P1）
 
-- 暂无阻塞中开发项（`FEAT-002` 已通过全新独立红队 QA 验收 **PASS**）。
+- （暂无进行中 P0/P1 任务，待从 Backlog 认领或新增。）
 
 ---
 
@@ -21,6 +21,7 @@
 
 ## 已完成里程碑（近期摘要）
 
+- [x] **FEAT-003**：本地 TTS 旁白+对白双声线自动配音（服务端多协议代理 `/api/tts/status` & `/api/tts/speak` + `ttsSegmenter` 双声线去引号切片 + `ttsPlayer` 并发预加载/代理回落直连/`AbortController` 停播释放 + `TtsSettingsTab` 设置与试听 + `App.jsx` 顶栏静音/气泡朗读与全生命周期打断），经全新独立红队 QA 验收 **PASS**。
 - [x] **FEAT-002**：反重力式古卷 `A/B/C` 抉择卡片与末项自定义 `D`（`ActionChoicesPanel.jsx` + `App.jsx` 行动栏集成 + 双端 `nextSuggestedChoices` 生成/`currentChoices` 存档持久化 + 开局 3 选），经全新独立红队 QA 验收 **PASS**。
 - [x] **PLAN-004**：《九阴残卷》正文去出戏隔离 + 全空开局武学/内功/装备/物品账本（`playerDossier`）+ 双端精简典籍库与派生速查手册 + 左侧三页签与点招入框交互，经全新独立红队 QA 验收 **PASS**。
   - [x] **FIX-005**：为 `client/src/services/standaloneEngine.test.js:430` 补齐 `Math.random()` 确定性上签骰点桩并加 `try...finally` 恢复，消除随机波动（连续 3 次 15/15 通过）。

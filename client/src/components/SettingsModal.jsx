@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { getStoredLLMConfig, saveLLMConfig, fetchAndSyncConfig, DEFAULT_COMFY_CONFIG, Z_IMAGE_TURBO_WORKFLOW, HIGH_QUALITY_ILLUSTRIOUS_WORKFLOW } from '../utils/storage';
+import { getStoredLLMConfig, saveLLMConfig, fetchAndSyncConfig, DEFAULT_COMFY_CONFIG, DEFAULT_TTS_CONFIG, Z_IMAGE_TURBO_WORKFLOW, HIGH_QUALITY_ILLUSTRIOUS_WORKFLOW } from '../utils/storage';
+import { TtsSettingsTab } from './TtsSettingsTab';
 
-export function SettingsModal({ isOpen, onClose, onSave }) {
-  const [activeTab, setActiveTab] = useState('llm'); // 'llm' | 'comfy'
+export function SettingsModal({ isOpen, onClose, onSave, onPreviewTts, ttsPreviewActive, ttsPreviewError }) {
+  const [activeTab, setActiveTab] = useState('llm'); // 'llm' | 'display' | 'comfy' | 'tts'
 
   // LLM states
   const [apiKey, setApiKey] = useState('');
@@ -26,6 +27,9 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
   const [comfyConfig, setComfyConfig] = useState(DEFAULT_COMFY_CONFIG);
   const [comfyTesting, setComfyTesting] = useState(false);
   const [comfyStatus, setComfyStatus] = useState(null); // { connected, system, checkpoints, error }
+
+  // TTS states
+  const [ttsConfig, setTtsConfig] = useState(DEFAULT_TTS_CONFIG);
 
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -53,6 +57,7 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
         setTrackerBaseUrl(config.trackerConfig?.baseUrl || '');
         setTrackerModelName(config.trackerConfig?.modelName || '');
         setComfyConfig(config.comfyConfig || DEFAULT_COMFY_CONFIG);
+        setTtsConfig(config.ttsConfig || DEFAULT_TTS_CONFIG);
       };
 
       const initialConfig = getStoredLLMConfig();
@@ -129,7 +134,8 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
         baseUrl: trackerBaseUrl,
         modelName: trackerModelName
       },
-      comfyConfig
+      comfyConfig,
+      ttsConfig
     });
     setSaveSuccess(true);
     if (onSave) {
@@ -173,6 +179,14 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
             >
               <span className="tab-text-full">🎨 ComfyUI 本地配图</span>
               <span className="tab-text-short">🎨 ComfyUI 配图</span>
+            </button>
+            <button
+              type="button"
+              className={`settings-tab-btn ${activeTab === 'tts' ? 'active' : ''}`}
+              onClick={() => setActiveTab('tts')}
+            >
+              <span className="tab-text-full">🎙️ 语音配音</span>
+              <span className="tab-text-short">🎙️ 配音</span>
             </button>
           </div>
           <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
@@ -904,6 +918,16 @@ export function SettingsModal({ isOpen, onClose, onSave }) {
                   </label>
                 </div>
               </>
+            )}
+
+            {activeTab === 'tts' && (
+              <TtsSettingsTab
+                ttsConfig={ttsConfig}
+                setTtsConfig={setTtsConfig}
+                onPreviewTts={onPreviewTts}
+                ttsPreviewActive={ttsPreviewActive}
+                ttsPreviewError={ttsPreviewError}
+              />
             )}
 
             {saveSuccess && (

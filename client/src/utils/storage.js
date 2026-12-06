@@ -181,6 +181,36 @@ export const DEFAULT_COMFY_CONFIG = {
   negativeNodeId: ''
 };
 
+export const TTS_PROVIDER_DEFAULTS = {
+  openai: { label: 'OpenAI 兼容 (Kokoro / CosyVoice)', defaultUrl: 'http://127.0.0.1:8880', defaultModel: 'kokoro', defaultFormat: 'mp3' },
+  'gpt-sovits': { label: 'GPT-SoVITS v2 (/tts)', defaultUrl: 'http://127.0.0.1:9880', defaultModel: '', defaultFormat: 'wav' },
+  'fish-speech': { label: 'Fish-Speech (/v1/tts)', defaultUrl: 'http://127.0.0.1:8080', defaultModel: '', defaultFormat: 'mp3' }
+};
+
+export const DEFAULT_TTS_CONFIG = {
+  enabled: false, autoPlay: true, provider: 'openai', url: 'http://127.0.0.1:8880',
+  directMode: 'auto', apiKey: '', model: 'kokoro', narratorVoice: 'zf_xiaoxiao',
+  dialogueVoice: '', gptSovitsPromptText: '', gptSovitsDialoguePromptText: '',
+  gptSovitsPromptLang: 'zh', speed: 1.0, format: 'mp3', timeoutMs: 8000
+};
+
+const TTS_STR_KEYS = ['url', 'apiKey', 'model', 'narratorVoice', 'dialogueVoice', 'gptSovitsPromptText', 'gptSovitsDialoguePromptText', 'gptSovitsPromptLang'];
+const clampNum = (v, min, max, fb) => (v !== '' && v != null && Number.isFinite(Number(v)) ? Math.min(max, Math.max(min, Number(v))) : fb);
+
+export const normalizeTtsConfig = (raw) => {
+  const s = raw && typeof raw === 'object' ? raw : {};
+  const provider = ['openai', 'gpt-sovits', 'fish-speech'].includes(s.provider) ? s.provider : DEFAULT_TTS_CONFIG.provider;
+  const out = { ...DEFAULT_TTS_CONFIG, provider };
+  for (const k of TTS_STR_KEYS) if (typeof s[k] === 'string') out[k] = s[k];
+  out.enabled = Boolean(s.enabled ?? DEFAULT_TTS_CONFIG.enabled);
+  out.autoPlay = Boolean(s.autoPlay ?? DEFAULT_TTS_CONFIG.autoPlay);
+  out.directMode = ['auto', 'proxy', 'direct'].includes(s.directMode) ? s.directMode : DEFAULT_TTS_CONFIG.directMode;
+  out.format = ['mp3', 'wav', 'opus'].includes(s.format) ? s.format : TTS_PROVIDER_DEFAULTS[provider].defaultFormat;
+  out.speed = clampNum(s.speed, 0.7, 1.5, DEFAULT_TTS_CONFIG.speed);
+  out.timeoutMs = Math.round(clampNum(s.timeoutMs, 3000, 15000, DEFAULT_TTS_CONFIG.timeoutMs));
+  return out;
+};
+
 export const getStoredLLMConfig = () => {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -222,7 +252,8 @@ export const getStoredLLMConfig = () => {
         chatLineHeight: Math.min(2.4, Math.max(1.3, Number(parsed.chatLineHeight) || 1.85)),
         chatFontFamily: validFonts.includes(parsed.chatFontFamily) ? parsed.chatFontFamily : 'sans',
         trackerConfig: parsed.trackerConfig || { apiKey: '', baseUrl: '', modelName: 'gemini-3.5-flash-lite' },
-        comfyConfig
+        comfyConfig,
+        ttsConfig: normalizeTtsConfig(parsed.ttsConfig)
       };
       if (migrated) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(result));
@@ -241,7 +272,8 @@ export const getStoredLLMConfig = () => {
     chatLineHeight: 1.85,
     chatFontFamily: 'sans',
     trackerConfig: { apiKey: '', baseUrl: '', modelName: 'gemini-3.5-flash-lite' },
-    comfyConfig: DEFAULT_COMFY_CONFIG
+    comfyConfig: DEFAULT_COMFY_CONFIG,
+    ttsConfig: { ...DEFAULT_TTS_CONFIG }
   };
 };
 
@@ -256,7 +288,8 @@ export const saveLLMConfig = (config) => {
     chatLineHeight: Math.min(2.4, Math.max(1.3, Number(config.chatLineHeight) || 1.85)),
     chatFontFamily: validFonts.includes(config.chatFontFamily) ? config.chatFontFamily : 'sans',
     trackerConfig: config.trackerConfig || { apiKey: '', baseUrl: '', modelName: '' },
-    comfyConfig: { ...DEFAULT_COMFY_CONFIG, ...(config.comfyConfig || {}) }
+    comfyConfig: { ...DEFAULT_COMFY_CONFIG, ...(config.comfyConfig || {}) },
+    ttsConfig: normalizeTtsConfig(config.ttsConfig)
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
 
@@ -279,11 +312,13 @@ export const fetchAndSyncConfig = async () => {
       if (config && typeof config === 'object') {
         // If local has no apiKey and server has config, merge full server config
         if (!local.apiKey && config.apiKey) {
-          const merged = { ...local, ...config };
+          const merged = { ...local, ...config, ttsConfig: normalizeTtsConfig(config.ttsConfig ?? local.ttsConfig) };
           localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
           return merged;
         }
-        // Sync updated remote/tunnel ComfyUI URL even if local already has an apiKey
+        // Sync updated remote/tunnel ComfyUI and TTS URLs without overwriting each other
+        let merged = local;
+        let synced = false;
         const serverComfyUrl = config.comfyConfig?.url;
         const localComfyUrl = local.comfyConfig?.url || '';
         const localIsPlaceholderOrTunnel =
@@ -299,10 +334,18 @@ export const fetchAndSyncConfig = async () => {
             localIsPlaceholderOrTunnel) ||
             serverHasTurboUpgrade)
         ) {
-          const merged = {
-            ...local,
-            comfyConfig: { ...local.comfyConfig, ...config.comfyConfig, url: serverComfyUrl }
+          merged = {
+            ...merged,
+            comfyConfig: { ...merged.comfyConfig, ...config.comfyConfig, url: serverComfyUrl }
           };
+          synced = true;
+        }
+        const sTtsUrl = config.ttsConfig?.url, lTtsUrl = local.ttsConfig?.url || '';
+        if (sTtsUrl && sTtsUrl !== lTtsUrl && sTtsUrl.startsWith('https://') && (!lTtsUrl || lTtsUrl.includes('127.0.0.1') || lTtsUrl.includes('.trycloudflare.com'))) {
+          merged = { ...merged, ttsConfig: { ...merged.ttsConfig, url: sTtsUrl } };
+          synced = true;
+        }
+        if (synced) {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
           return merged;
         }
