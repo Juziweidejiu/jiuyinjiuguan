@@ -522,4 +522,183 @@ describe('StatusPanel & NPC Inner OS', () => {
       item: expect.objectContaining({ id: 'it_pill', name: '九花玉露丸' })
     }));
   });
+
+  it('hides attributes with hiddenUntilPositive until value becomes positive', () => {
+    const globalAttributes = [
+      { key: 'hp', name: '气血', default: 100, min: 0, max: 100 },
+      { key: 'jiuyin_pages', name: '九阴残卷', default: 0, min: 0, max: 9, hiddenUntilPositive: true }
+    ];
+
+    const { rerender } = render(
+      <StatusPanel
+        globalAttributes={globalAttributes}
+        playerAttributes={{ hp: 100, jiuyin_pages: 0 }}
+      />
+    );
+
+    expect(screen.getByText('气血')).toBeDefined();
+    expect(screen.queryByText('九阴残卷')).toBeNull();
+
+    rerender(
+      <StatusPanel
+        globalAttributes={globalAttributes}
+        playerAttributes={{ hp: 100, jiuyin_pages: 2 }}
+      />
+    );
+
+    expect(screen.getByText('九阴残卷')).toBeDefined();
+    expect(screen.getByText('2 / 9')).toBeDefined();
+  });
+
+  it('renders sectProfile card (active, traitor, free) and derived stats summary when enableDossier is true', () => {
+    const baseDossier = {
+      martialArts: [],
+      neigong: { activeId: null, learned: [] },
+      equipment: {
+        weapon: { id: 'eq_1', name: '百炼长剑', slot: 'weapon', tier: '百炼', stats: { atk: 18, rollMod: 1 } },
+        armor: { id: 'eq_2', name: '玄铁软甲', slot: 'armor', tier: '良品', stats: { def: 8, maxHpBonus: 20 } },
+        accessory: null
+      },
+      bag: { gears: [], items: [] },
+      sectProfile: { sectId: 'huashan', sectName: '华山派', rank: 'inner', contribution: 120, status: 'active', formerSects: [] }
+    };
+
+    const { rerender } = render(
+      <StatusPanel enableDossier={true} playerDossier={baseDossier} />
+    );
+
+    expect(screen.getByText('华山派')).toBeDefined();
+    expect(screen.getByText('内门')).toBeDefined();
+    expect(screen.getByText('门贡 120')).toBeDefined();
+    expect(screen.queryByText('叛师')).toBeNull();
+    expect(screen.getByText('劲力 18')).toBeDefined();
+    expect(screen.getByText('护身 8')).toBeDefined();
+    expect(screen.getByText('修正 +1')).toBeDefined();
+
+    rerender(
+      <StatusPanel
+        enableDossier={true}
+        playerDossier={{
+          ...baseDossier,
+          sectProfile: { sectId: 'none', sectName: '江湖散人', rank: 'none', contribution: 0, status: 'traitor', formerSects: [] }
+        }}
+      />
+    );
+
+    expect(screen.getByText('江湖散人')).toBeDefined();
+    expect(screen.getByText('散人')).toBeDefined();
+    expect(screen.getByText('叛师')).toBeDefined();
+    expect(screen.queryByText(/门贡/)).toBeNull();
+  });
+
+  it('renders gear stats tags, item effects tags, onUseItem callback, and dynamic codex promote buttons', () => {
+    const onUseItem = vi.fn();
+    const onQuickInsert = vi.fn();
+    const onPromoteCodex = vi.fn();
+
+    const playerDossier = {
+      martialArts: [],
+      neigong: { activeId: null, learned: [] },
+      equipment: {
+        weapon: {
+          id: 'dyn_eq_black_blade',
+          name: '墨铁弯刀',
+          slot: 'weapon',
+          tier: '良品',
+          stats: { weaponType: '刀法', atk: 8, rollMod: 1, traits: ['利刃'] }
+        },
+        armor: null,
+        accessory: null
+      },
+      bag: {
+        gears: [
+          {
+            id: 'dyn_eq_silk_robe',
+            name: '天蚕护心衣',
+            slot: 'armor',
+            tier: '百炼',
+            stats: { def: 4, maxHpBonus: 12, traits: ['固本'] }
+          }
+        ],
+        items: [
+          {
+            id: 'dyn_item_lotus_pill',
+            name: '雪莲回气丹',
+            category: 'consumable',
+            qty: 2,
+            effects: { attrDelta: { hp: 35, injury: -15, neili: 10 }, nextRollBuff: { rollMod: 1, tag: '提气' } }
+          },
+          {
+            id: 'it_manual_wind',
+            name: '清风剑残谱',
+            category: 'manual',
+            qty: 1,
+            effects: { unlockArtId: 'qingfeng_jian' }
+          }
+        ]
+      },
+      sectProfile: { sectId: 'none', sectName: '江湖散人', rank: 'none', contribution: 0, status: 'free', formerSects: [] }
+    };
+
+    const { rerender } = render(
+      <StatusPanel
+        enableDossier={true}
+        playerDossier={playerDossier}
+        onUseItem={onUseItem}
+        onQuickInsert={onQuickInsert}
+        onPromoteCodex={onPromoteCodex}
+        promotedCodexIds={['codex_dyn_eq_silk_robe']}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: '行囊' }));
+
+    // Derived stats header & gear stat tags
+    expect(screen.getByText('劲力 8')).toBeDefined();
+    expect(screen.getByText('交手修正 +1')).toBeDefined();
+    expect(screen.getByText('劲+8')).toBeDefined();
+    expect(screen.getByText('交手+1')).toBeDefined();
+    expect(screen.getByText('利刃')).toBeDefined();
+    expect(screen.getByText('护+4')).toBeDefined();
+    expect(screen.getByText('血+12')).toBeDefined();
+    expect(screen.getByText('固本')).toBeDefined();
+
+    // Item structured effect tags
+    expect(screen.getByText('气血+35')).toBeDefined();
+    expect(screen.getByText('内伤-15')).toBeDefined();
+    expect(screen.getByText('内力+10')).toBeDefined();
+    expect(screen.getByText('下次交手+1')).toBeDefined();
+    expect(screen.getByText('研读解锁武学')).toBeDefined();
+
+    // onUseItem takes precedence over onQuickInsert
+    fireEvent.click(screen.getByRole('button', { name: '使用「雪莲回气丹」' }));
+    expect(onUseItem).toHaveBeenCalledWith('dyn_item_lotus_pill');
+    expect(onQuickInsert).not.toHaveBeenCalled();
+
+    // Promote buttons for dynamic gear & item, plus already-promoted disabled state
+    fireEvent.click(screen.getByRole('button', { name: '将「墨铁弯刀」收录入志' }));
+    expect(onPromoteCodex).toHaveBeenCalledWith('equipment', expect.objectContaining({ id: 'dyn_eq_black_blade' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '将「雪莲回气丹」收录入志' }));
+    expect(onPromoteCodex).toHaveBeenCalledWith('items', expect.objectContaining({ id: 'dyn_item_lotus_pill' }));
+
+    const alreadyPromotedBtn = screen.getByRole('button', { name: '「天蚕护心衣」已入志' });
+    expect(alreadyPromotedBtn.disabled).toBe(true);
+    expect(alreadyPromotedBtn.textContent).toBe('已入志');
+
+    // Static manual does not get promote button
+    expect(screen.queryByRole('button', { name: /清风剑残谱.*入志/ })).toBeNull();
+
+    // Updating promotedCodexIds Set disables promoted item button
+    rerender(
+      <StatusPanel
+        enableDossier={true}
+        playerDossier={playerDossier}
+        onUseItem={onUseItem}
+        onPromoteCodex={onPromoteCodex}
+        promotedCodexIds={new Set(['dyn_item_lotus_pill'])}
+      />
+    );
+    expect(screen.getByRole('button', { name: '「雪莲回气丹」已入志' }).disabled).toBe(true);
+  });
 });

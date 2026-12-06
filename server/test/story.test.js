@@ -187,3 +187,81 @@ test('Story API endpoints: GET detail, POST save visual story, and DELETE story'
   }
 });
 
+test('jiuyin_mortal story meets FEAT-004 schema, L0/L1, 20-trigger and offline parity contract', async () => {
+  const mortalPath = path.join(__dirname, '../stories/jiuyin_mortal.json');
+  const mortal = JSON.parse(fs.readFileSync(mortalPath, 'utf-8'));
+
+  assert.strictEqual(mortal.id, 'jiuyin_mortal');
+  assert.strictEqual(mortal.title, '问剑九阴：江湖草莽');
+  assert.strictEqual(mortal.artProfile, 'jiuyin_3d');
+  assert.strictEqual(mortal.enableDossier, true);
+
+  assert.strictEqual(mortal.globalAttributes.length, 10);
+  const attrMap = Object.fromEntries(mortal.globalAttributes.map((a) => [a.key, a]));
+  assert.strictEqual(attrMap.hp.default, 100);
+  assert.strictEqual(attrMap.hp.hardMax, 5000);
+  assert.strictEqual(attrMap.injury.default, 0);
+  assert.strictEqual(attrMap.neili.default, 0);
+  assert.strictEqual(attrMap.neili.hardMax, 5000);
+  assert.strictEqual(attrMap.comprehension.default, 5);
+  assert.strictEqual(attrMap.comprehension.hardMax, 3000);
+  assert.strictEqual(attrMap.silver.default, 2);
+  assert.strictEqual(attrMap.gear.default, 0);
+  assert.strictEqual(attrMap.gear.hardMax, 2000);
+  assert.strictEqual(attrMap.reputation.default, 0);
+  assert.strictEqual(attrMap.reputation.hardMax, 10000);
+  assert.strictEqual(attrMap.karma.default, 50);
+  assert.strictEqual(attrMap.notoriety.default, 0);
+  assert.strictEqual(attrMap.notoriety.name, '江湖风声');
+  assert.strictEqual(attrMap.jiuyin_pages.default, 0);
+  assert.strictEqual(attrMap.jiuyin_pages.hardMax, 9);
+  assert.strictEqual(attrMap.jiuyin_pages.hiddenUntilPositive, true);
+
+  assert.strictEqual(mortal.startNode.currentTime, '惊蛰 寅时');
+  assert.strictEqual(mortal.startNode.currentLocation, '苏州城郊·暮色之村破庙');
+  assert.deepStrictEqual(mortal.startNode.activeNpcs, []);
+  assert.strictEqual(mortal.startNode.choices.length, 3);
+
+  assert.strictEqual(mortal.triggers.length, 20);
+  const triggerIds = new Set(mortal.triggers.map((t) => t.id));
+  assert.strictEqual(triggerIds.size, 20, '20 条触发器 ID 不可重复');
+
+  const L0_L1_BLACKLIST_RE = /灵气|灵力|灵脉|灵石|筑基|炼气|金丹|元婴|化神|渡劫|飞升|法宝|飞剑|雷劫|洞天福地|灵根|叮|宿主|系统面板|任务已发放|奖励已到账|恭喜宿主|签到|抽卡|氪金|属性点|经验值|魂穿|金币|银币|元宝|钻石|点券|魔力|法力值|血瓶|哥布林|史莱姆|超古代|远古文明|失落科技|先祖遗迹|青铜守卫|古代傀儡|瞳孔骤缩|倒吸一口凉气|桀桀|血雾弥漫|脑浆迸裂|嘴角勾起一抹弧度|恐怖如斯|气息暴涨|节节攀升|传世|走火入魔|石桥镇|六合行会|天工匠门|芦洲|漕帮|发条木甲|山魈|胶妖|箱魅/;
+  const textsToCheck = [
+    mortal.title,
+    mortal.description,
+    mortal.startNode.text,
+    mortal.startNode.questStatus,
+    ...mortal.startNode.choices.map((c) => c.text),
+    ...mortal.triggers.flatMap((t) => [t.name || '', t.prompt || '']),
+  ];
+  for (const text of textsToCheck) {
+    assert.strictEqual(L0_L1_BLACKLIST_RE.test(text), false, `jiuyin_mortal 命中禁用词: ${text.slice(0, 60)}`);
+  }
+
+  // 验证 evaluateActiveTriggers 对代表性触发器正确求值
+  const { evaluateActiveTriggers } = await import('../index.js');
+  const testState = {
+    currentLocation: '苏州城郊·暮色之村破庙',
+    currentTime: '惊蛰 寅时',
+    playerAttributes: { silver: 2, neili: 0, comprehension: 18, jiuyin_pages: 2, notoriety: 50 },
+    triggeredEvents: [],
+  };
+  const { matchedTriggers } = evaluateActiveTriggers(testState, mortal, '止血包扎摸索草垛铁牌并找差事干粮');
+  const matchedIds = matchedTriggers.map((t) => t.id);
+  assert.ok(matchedIds.includes('mortal_temple_salvage'));
+  assert.ok(matchedIds.includes('mortal_penny_pinch'));
+  assert.ok(matchedIds.includes('mortal_first_qigan'));
+  assert.ok(matchedIds.includes('mortal_palace_guard_hunt'));
+
+  // 验证离线端 defaultStories.js 与服务端一致
+  const { DEFAULT_STORIES } = await import('../../client/src/data/defaultStories.js');
+  const offlineMortal = DEFAULT_STORIES.find((s) => s.id === 'jiuyin_mortal');
+  assert.ok(offlineMortal, 'defaultStories.js 缺少 jiuyin_mortal');
+  assert.strictEqual(offlineMortal.title, mortal.title);
+  assert.strictEqual(offlineMortal.globalAttributes.length, 10);
+  assert.strictEqual(offlineMortal.triggers.length, 20);
+  assert.deepStrictEqual(offlineMortal.startNode, mortal.startNode);
+});
+
+

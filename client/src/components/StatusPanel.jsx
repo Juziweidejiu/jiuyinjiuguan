@@ -1,9 +1,22 @@
 import React, { useEffect, useState } from 'react';
 import { getEffectiveAttrMax } from '../utils/gameState';
-import { createEmptyPlayerDossier } from '../utils/dossierEngine';
+import { computeDerivedStats, createEmptyPlayerDossier } from '../utils/dossierEngine';
 import DossierMartialTab from './DossierMartialTab';
 import DossierGearTab from './DossierGearTab';
 import WorldSituationPanel from './WorldSituationPanel';
+
+const SECT_RANK_LABELS = {
+  none: '散人',
+  outer: '外门',
+  inner: '内门',
+  core: '真传',
+  graduated: '客卿'
+};
+
+const formatSigned = (num) => {
+  const n = Number(num) || 0;
+  return n >= 0 ? `+${n}` : `${n}`;
+};
 
 const getAttrTone = (key = '', name = '') => {
   const token = `${key} ${name}`.toLowerCase();
@@ -35,7 +48,10 @@ export function StatusPanel({
   onSwitchNeigong,
   onEquipGear,
   onUnequipSlot,
-  onQuickInsert
+  onQuickInsert,
+  onUseItem,
+  onPromoteCodex,
+  promotedCodexIds
 }) {
   const [activeTab, setActiveTab] = useState('stats');
 
@@ -53,9 +69,20 @@ export function StatusPanel({
         martialArts: Array.isArray(playerDossier.martialArts) ? playerDossier.martialArts : emptyDossier.martialArts,
         neigong: playerDossier.neigong && typeof playerDossier.neigong === 'object' ? playerDossier.neigong : emptyDossier.neigong,
         equipment: playerDossier.equipment && typeof playerDossier.equipment === 'object' ? playerDossier.equipment : emptyDossier.equipment,
-        bag: playerDossier.bag && typeof playerDossier.bag === 'object' ? playerDossier.bag : emptyDossier.bag
+        bag: playerDossier.bag && typeof playerDossier.bag === 'object' ? playerDossier.bag : emptyDossier.bag,
+        sectProfile: playerDossier.sectProfile && typeof playerDossier.sectProfile === 'object'
+          ? playerDossier.sectProfile
+          : emptyDossier.sectProfile
       }
     : emptyDossier;
+
+  const sectProfile = safeDossier.sectProfile || emptyDossier.sectProfile;
+  const sectName = sectProfile.sectName || '江湖散人';
+  const sectRankLabel = SECT_RANK_LABELS[sectProfile.rank] || (sectProfile.rank ? sectProfile.rank : '散人');
+  const isSectTraitor = sectProfile.status === 'traitor';
+  const isSectActive = sectProfile.status === 'active';
+  const sectContribution = Number.isFinite(Number(sectProfile.contribution)) ? Number(sectProfile.contribution) : 0;
+  const derivedStats = computeDerivedStats(safeDossier);
 
   return (
     <div className="status-panel hud-panel">
@@ -124,6 +151,27 @@ export function StatusPanel({
                   <div className="os-text">“{playerInnerThought}”</div>
                 </div>
               )}
+              {enableDossier && (
+                <div className="jy-dossier-card jy-sect-card">
+                  <div className="jy-dossier-row">
+                    <div className="jy-dossier-badges">
+                      <span className="jy-dossier-name">{sectName}</span>
+                      <span className="jy-dossier-tag">{sectRankLabel}</span>
+                      {isSectTraitor && (
+                        <span className="jy-dossier-tag jy-sect-traitor">叛师</span>
+                      )}
+                    </div>
+                    {isSectActive && (
+                      <span className="jy-dossier-meta-note">门贡 {sectContribution}</span>
+                    )}
+                  </div>
+                  <div className="jy-dossier-subrow">
+                    <span className="jy-dossier-tag">劲力 {derivedStats.totalAtk}</span>
+                    <span className="jy-dossier-tag">护身 {derivedStats.totalDef}</span>
+                    <span className="jy-dossier-tag">修正 {formatSigned(derivedStats.combatRollMod)}</span>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -141,6 +189,7 @@ export function StatusPanel({
                   const val = playerAttributes[attr.key] !== undefined
                     ? playerAttributes[attr.key]
                     : (attr.default !== undefined ? attr.default : 0);
+                  if (attr.hiddenUntilPositive && Number(val) <= 0) return null;
                   const min = attr.min !== undefined ? attr.min : 0;
                   const max = getEffectiveAttrMax({ playerAttributeMax }, attr);
                   const hardMax = attr.hardMax !== undefined ? Math.max(max, attr.hardMax) : max;
@@ -203,6 +252,9 @@ export function StatusPanel({
               onEquipGear={onEquipGear}
               onUnequipSlot={onUnequipSlot}
               onQuickInsert={onQuickInsert}
+              onUseItem={onUseItem}
+              onPromoteCodex={onPromoteCodex}
+              promotedCodexIds={promotedCodexIds}
             />
           )}
         </>
@@ -216,6 +268,8 @@ export function StatusPanel({
           worldClocks={worldClocks}
           storyKey={storyKey}
           drawingStatus={drawingStatus}
+          onPromoteCodex={onPromoteCodex}
+          promotedCodexIds={promotedCodexIds}
         />
       )}
     </div>

@@ -184,6 +184,8 @@ test('POST /api/game/action integrates chaos prompt, outcome guard, clockUpdates
   gameState.playerAttributes.hp = 5;
 
   const originalFetch = globalThis.fetch;
+  const origRandom = Math.random;
+  Math.random = () => 0.2;
   let capturedDirectorSystemPrompt = '';
   let capturedTrackerSystemPrompt = '';
 
@@ -289,6 +291,7 @@ test('POST /api/game/action integrates chaos prompt, outcome guard, clockUpdates
       assert.strictEqual(trackData.trackerState.npcs[firstNpcId].stanceIntent, '暗中试探主角虚实');
     }
   } finally {
+    Math.random = origRandom;
     globalThis.fetch = originalFetch;
   }
 });
@@ -377,8 +380,18 @@ test('POST /api/game/init initializes empty playerDossier for jiuyin_sandbox and
     martialArts: [],
     neigong: { activeId: null, learned: [] },
     equipment: { weapon: null, armor: null, accessory: null },
-    bag: { gears: [], items: [] }
+    bag: { gears: [], items: [] },
+    sectProfile: {
+      sectId: 'none',
+      sectName: '江湖散人',
+      rank: 'none',
+      contribution: 0,
+      status: 'free',
+      formerSects: []
+    }
   });
+  assert.deepStrictEqual(jyData.gameState.activeBuffs, []);
+  assert.deepStrictEqual(jyData.gameState.pendingItemEvents, []);
 
   const cpRes = await fetch(`${baseUrl}/api/game/init`, {
     method: 'POST',
@@ -597,4 +610,411 @@ test('POST /api/game/action includes nextSuggestedChoices in director prompt, sa
   assert.strictEqual(fallbackData.isFallback, true);
   assert.deepStrictEqual(fallbackData.gameState.currentChoices, fallbackData.choices);
   assert.strictEqual(fallbackData.gameState.currentChoices.length, 2);
+});
+
+test('POST /api/game/use-item validates save/req, updates buffs & pendingItemEvents(max 3), and integrates with /api/game/action', async () => {
+  const savesDir = path.join(__dirname, '../saves');
+  const savePath = path.join(savesDir, 'jiuyin_mortal.json');
+  const prevSave = fs.existsSync(savePath) ? fs.readFileSync(savePath, 'utf-8') : null;
+  const originalFetch = globalThis.fetch;
+  const origRandom = Math.random;
+
+  try {
+    // 1. 存档不存在时返回 404
+    if (fs.existsSync(savePath)) fs.unlinkSync(savePath);
+    const missingRes = await fetch(`${baseUrl}/api/game/use-item`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storyId: 'jiuyin_mortal', itemId: 'item_jinchuang' })
+    });
+    assert.strictEqual(missingRes.status, 404);
+
+    // 2. 初始化 jiuyin_mortal 并写入存档
+    const initRes = await fetch(`${baseUrl}/api/game/init`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storyId: 'jiuyin_mortal' })
+    });
+    assert.strictEqual(initRes.status, 200);
+    const { gameState } = await initRes.json();
+    gameState.playerAttributes.hp = 60;
+    gameState.playerAttributes.neili = 10;
+    gameState.playerAttributes.comprehension = 5;
+    gameState.playerDossier.sectProfile = {
+      sectId: 'sect_shaolin',
+      sectName: '少林外院',
+      rank: '外门弟子',
+      contribution: 20,
+      status: 'active',
+      formerSects: []
+    };
+    gameState.playerDossier.equipment.weapon = {
+      id: 'eq_test_blade',
+      name: '短铁刀',
+      slot: 'weapon',
+      tier: '凡品',
+      gearBonus: 10,
+      stats: { atk: 5, rollMod: 1 }
+    };
+    gameState.playerDossier.bag.items = [
+      {
+        id: 'item_test_buff_pill',
+        name: '壮胆酒',
+        category: 'consumable',
+        useMode: 'combat_buff',
+        qty: 3,
+        effects: { attrDelta: { hp: 15 }, nextRollBuff: { rollMod: 2, tag: '壮胆助势' } },
+        narrativeCue: '烈酒入喉，气血微畅。'
+      },
+      {
+        id: 'item_test_manual',
+        name: '罗汉拳图谱',
+        category: 'manual',
+        useMode: 'study',
+        qty: 1,
+        effects: { unlockArtId: 'luohan_quan' },
+        narrativeCue: '翻阅图谱，拳势轮廓渐明。'
+      },
+      {
+        id: 'item_test_locked',
+        name: '大还丹',
+        category: 'consumable',
+        useMode: 'instant',
+        qty: 1,
+        req: { minNeili: 50 },
+        effects: { attrDelta: { hp: 50 } }
+      }
+    ];
+
+    const saveRes = await fetch(`${baseUrl}/api/game/save`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storyId: 'jiuyin_mortal', savePayload: { storyId: 'jiuyin_mortal', gameState } })
+    });
+    assert.strictEqual(saveRes.status, 200);
+
+    // 3. 门槛不足返回 400
+    const reqFailRes = await fetch(`${baseUrl}/api/game/use-item`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storyId: 'jiuyin_mortal', itemId: 'item_test_locked' })
+    });
+    assert.strictEqual(reqFailRes.status, 400);
+    const reqFailData = await reqFailRes.json();
+    assert.ok(reqFailData.error.includes('内力不足'));
+
+    // 4. 连续使用 4 次物品（测试 buff 写入、武学解锁、pendingItemEvents 保留最新 3 条）
+    const use1Res = await fetch(`${baseUrl}/api/game/use-item`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storyId: 'jiuyin_mortal', itemId: 'item_test_buff_pill' })
+    });
+    assert.strictEqual(use1Res.status, 200);
+    const use1 = await use1Res.json();
+    assert.strictEqual(use1.ok, true);
+    assert.strictEqual(use1.gameState.playerAttributes.hp, 75);
+    assert.strictEqual(use1.gameState.activeBuffs.length, 1);
+    assert.strictEqual(use1.gameState.activeBuffs[0].rollMod, 2);
+    assert.strictEqual(use1.gameState.pendingItemEvents.length, 1);
+
+    await fetch(`${baseUrl}/api/game/use-item`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storyId: 'jiuyin_mortal', itemId: 'item_test_buff_pill' })
+    });
+    await fetch(`${baseUrl}/api/game/use-item`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storyId: 'jiuyin_mortal', itemId: 'item_test_buff_pill' })
+    });
+    const use4Res = await fetch(`${baseUrl}/api/game/use-item`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storyId: 'jiuyin_mortal', itemId: 'item_test_manual' })
+    });
+    assert.strictEqual(use4Res.status, 200);
+    const use4 = await use4Res.json();
+    assert.strictEqual(use4.unlockedArt?.entry?.id, 'luohan_quan');
+    assert.strictEqual(use4.gameState.pendingItemEvents.length, 3);
+    assert.ok(use4.gameState.pendingItemEvents[2].includes('罗汉拳'));
+
+    // 5. 推进 /api/game/action：验证提示词注入、buff 消耗、guaranteedGain、recklessCost 与叛师惩罚
+    Math.random = () => 0.05; // 裸骰 2（fumble），guaranteedGain: { comprehension: 2 }
+    let capturedPrompt = '';
+    globalThis.fetch = async (url, options) => {
+      if (typeof url === 'string' && url.includes('/chat/completions')) {
+        const body = JSON.parse(options.body);
+        capturedPrompt = body.messages?.[0]?.content || '';
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [{
+              message: {
+                content: JSON.stringify({
+                  storyText: '你借着酒意硬闯山门，虽负伤受挫却因叛门之举惹动少林追缉。',
+                  attributeChanges: {},
+                  dossierChanges: {
+                    sectChange: { action: 'betray' }
+                  }
+                })
+              }
+            }]
+          })
+        };
+      }
+      return originalFetch(url, options);
+    };
+
+    const actionRes = await originalFetch(`${baseUrl}/api/game/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerInput: '拔刀硬闯山门并叛出少林',
+        stance: 'reckless',
+        gameState: use4.gameState,
+        apiKey: 'test-mock-key',
+        baseUrl: 'https://mock.llm.local/v1',
+        modelName: 'gpt-4o-mini'
+      })
+    });
+    assert.strictEqual(actionRes.status, 200);
+    const actionData = await actionRes.json();
+
+    assert.ok(capturedPrompt.includes('罗汉拳'));
+    assert.ok(capturedPrompt.includes('门派与器物态势'));
+    assert.ok(capturedPrompt.includes('四档器物与动态人物预算铁律'));
+    assert.ok(actionData.fateResult.consumedBuffIds.length > 0);
+    assert.strictEqual(actionData.gameState.activeBuffs.length, 0);
+    assert.deepStrictEqual(actionData.gameState.pendingItemEvents, []);
+    // guaranteedGain.comprehension (+2): 5 + 2 = 7
+    assert.strictEqual(actionData.gameState.playerAttributes.comprehension, 7);
+    // recklessCost (hpLoss: 8, injuryDelta: 5): hp 100 -> 92, injury 0 -> 5
+    assert.strictEqual(actionData.gameState.playerAttributes.hp, 92);
+    assert.strictEqual(actionData.gameState.playerAttributes.injury, 5);
+    // 叛师惩罚：notoriety +25 且推进清理门户时钟
+    assert.strictEqual(actionData.gameState.playerAttributes.notoriety, 25);
+    assert.ok(actionData.gameState.worldClocks.some((c) => c.title.includes('清理门户')));
+  } finally {
+    Math.random = origRandom;
+    globalThis.fetch = originalFetch;
+    if (prevSave !== null) fs.writeFileSync(savePath, prevSave, 'utf-8');
+    else if (fs.existsSync(savePath)) fs.unlinkSync(savePath);
+  }
+});
+
+test('Codex Overlay endpoints CRUD, blacklist guard, /api/game/init merge, and saves isolation', async () => {
+  const savesDir = path.join(__dirname, '../saves');
+  const overlayPath = path.join(savesDir, 'codex_overlay_wuxia.json');
+  const prevOverlay = fs.existsSync(overlayPath) ? fs.readFileSync(overlayPath, 'utf-8') : null;
+
+  try {
+    if (fs.existsSync(overlayPath)) fs.unlinkSync(overlayPath);
+
+    // 1. GET empty overlay
+    const getEmptyRes = await fetch(`${baseUrl}/api/codex/wuxia`);
+    assert.strictEqual(getEmptyRes.status, 200);
+    const emptyData = await getEmptyRes.json();
+    assert.strictEqual(emptyData.ok, true);
+    assert.deepStrictEqual(emptyData.overlay.npcs, []);
+
+    // 2. POST promote rejects blacklisted text
+    const badRes = await fetch(`${baseUrl}/api/codex/promote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        storyId: 'wuxia',
+        bucket: 'npcs',
+        entry: { name: '筑基长老', bio: '灵气环绕' }
+      })
+    });
+    assert.strictEqual(badRes.status, 400);
+
+    // 3. POST promote valid NPC (and attempt colliding template id -> should not overwrite template on init)
+    const promNpcRes = await fetch(`${baseUrl}/api/codex/promote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        storyId: 'wuxia',
+        bucket: 'npcs',
+        entry: { id: 'codex_lin_tie', name: '林铁匠', tier: 'novice', sectId: 'none', bio: '城西铁铺老匠人' }
+      })
+    });
+    assert.strictEqual(promNpcRes.status, 200);
+    const promNpcData = await promNpcRes.json();
+    assert.strictEqual(promNpcData.ok, true);
+    assert.strictEqual(promNpcData.entry.id, 'codex_lin_tie');
+
+    const promEqRes = await fetch(`${baseUrl}/api/codex/promote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        storyId: 'wuxia',
+        bucket: 'equipment',
+        entry: { id: 'codex_tie_hammer', name: '玄铁锻锤', slot: 'weapon', tier: '良品', stats: { atk: 9 } }
+      })
+    });
+    assert.strictEqual(promEqRes.status, 200);
+
+    // 4. GET /api/game/saves does not leak codex_overlay_wuxia.json
+    const savesRes = await fetch(`${baseUrl}/api/game/saves`);
+    assert.strictEqual(savesRes.status, 200);
+    const savesData = await savesRes.json();
+    assert.strictEqual(savesData.saves.some((s) => Array.isArray(s.npcs) && Array.isArray(s.equipment)), false);
+
+    // 5. POST /api/game/init merges overlay NPC off-stage without touching activeNpcs
+    const initRes = await fetch(`${baseUrl}/api/game/init`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storyId: 'wuxia' })
+    });
+    assert.strictEqual(initRes.status, 200);
+    const initData = await initRes.json();
+    assert.ok(initData.gameState.npcs.codex_lin_tie);
+    assert.strictEqual(initData.gameState.npcs.codex_lin_tie.name, '林铁匠');
+    assert.strictEqual(initData.gameState.npcs.codex_lin_tie.isDynamic, true);
+    assert.strictEqual(initData.gameState.activeNpcs.includes('codex_lin_tie'), false);
+
+    // 6. DELETE /api/codex/:storyId/:bucket/:id removes entry
+    const delRes = await fetch(`${baseUrl}/api/codex/wuxia/npcs/codex_lin_tie`, { method: 'DELETE' });
+    assert.strictEqual(delRes.status, 200);
+    const delData = await delRes.json();
+    assert.strictEqual(delData.ok, true);
+    assert.strictEqual(delData.overlay.npcs.length, 0);
+    assert.strictEqual(delData.overlay.equipment.length, 1);
+  } finally {
+    if (prevOverlay !== null) fs.writeFileSync(overlayPath, prevOverlay, 'utf-8');
+    else if (fs.existsSync(overlayPath)) fs.unlinkSync(overlayPath);
+  }
+});
+
+test('POST /api/game/action preserves dynamic newNpc extensions and enforces starter-area realm lock', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    // 1. 新手村（暮色之村）下，dyn_ 前缀的 grandmaster 被钳制为 adept，teachableArts 截断至 2，lootTags 截断至 3，quirk 截断至 60
+    const initRes1 = await originalFetch(`${baseUrl}/api/game/init`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storyId: 'wuxia' })
+    });
+    const { gameState: gsStarter } = await initRes1.json();
+    gsStarter.currentLocation = '苏州城郊·暮色之村破庙';
+
+    const longQuirk = '乙'.repeat(80);
+    globalThis.fetch = async (url, options) => {
+      if (typeof url === 'string' && url.includes('/chat/completions')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [{
+              message: {
+                content: JSON.stringify({
+                  storyText: '破庙门外走入一名玄衣老僧。',
+                  attributeChanges: {},
+                  newNpc: {
+                    id: 'dyn_monk_starter',
+                    name: '玄衣老僧',
+                    description: '眉目深邃的游方僧人',
+                    disposition: 'neutral',
+                    stanceIntent: '合十静立',
+                    status: { 好感度: 50 },
+                    tier: 'grandmaster',
+                    sectId: 'shaolin',
+                    quirk: longQuirk,
+                    teachableArts: ['罗汉拳', '达摩棍法', '易筋经'],
+                    lootTags: ['紫金钵', '佛珠', '旧僧衣', '多余物件']
+                  }
+                })
+              }
+            }]
+          })
+        };
+      }
+      return originalFetch(url, options);
+    };
+
+    const res1 = await originalFetch(`${baseUrl}/api/game/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerInput: '拱手迎上前去',
+        gameState: gsStarter,
+        apiKey: 'test-mock-key',
+        baseUrl: 'https://mock.llm.local/v1',
+        modelName: 'gpt-4o-mini'
+      })
+    });
+    assert.strictEqual(res1.status, 200);
+    const data1 = await res1.json();
+    const npc1 = data1.gameState.npcs.dyn_monk_starter;
+    assert.ok(npc1);
+    assert.strictEqual(npc1.isDynamic, true);
+    assert.strictEqual(npc1.tier, 'adept');
+    assert.strictEqual(npc1.sectId, 'shaolin');
+    assert.strictEqual(npc1.quirk.length, 60);
+    assert.deepStrictEqual(npc1.teachableArts, ['罗汉拳', '达摩棍法']);
+    assert.deepStrictEqual(npc1.lootTags, ['紫金钵', '佛珠', '旧僧衣']);
+
+    // 2. 非新手村场景允许保留 grandmaster 与 3 门可传武学
+    const initRes2 = await originalFetch(`${baseUrl}/api/game/init`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storyId: 'wuxia' })
+    });
+    const { gameState: gsOutside } = await initRes2.json();
+    gsOutside.currentLocation = '苏州太湖画舫';
+
+    globalThis.fetch = async (url, options) => {
+      if (typeof url === 'string' && url.includes('/chat/completions')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [{
+              message: {
+                content: JSON.stringify({
+                  storyText: '画舫珠帘后走出一袭白衣剑客。',
+                  attributeChanges: {},
+                  newNpc: {
+                    id: 'dyn_hermit_lake',
+                    name: '太湖隐士',
+                    description: '深不可测的江湖隐世名宿',
+                    disposition: 'wary',
+                    tier: 'grandmaster',
+                    sectId: 'gusu_murong',
+                    quirk: '常以竹枝代剑点水而立',
+                    teachableArts: ['斗转星移', '参合指', '柳絮剑法'],
+                    lootTags: ['青竹枝', '玉佩']
+                  }
+                })
+              }
+            }]
+          })
+        };
+      }
+      return originalFetch(url, options);
+    };
+
+    const res2 = await originalFetch(`${baseUrl}/api/game/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerInput: '拱手行礼请教',
+        gameState: gsOutside,
+        apiKey: 'test-mock-key',
+        baseUrl: 'https://mock.llm.local/v1',
+        modelName: 'gpt-4o-mini'
+      })
+    });
+    assert.strictEqual(res2.status, 200);
+    const data2 = await res2.json();
+    const npc2 = data2.gameState.npcs.dyn_hermit_lake;
+    assert.ok(npc2);
+    assert.strictEqual(npc2.tier, 'grandmaster');
+    assert.strictEqual(npc2.sectId, 'gusu_murong');
+    assert.deepStrictEqual(npc2.teachableArts, ['斗转星移', '参合指', '柳絮剑法']);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

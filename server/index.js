@@ -5,9 +5,10 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { parseMarkdownStory } from './utils/storyParser.js';
-import { reconcileGameStateWithStory, sanitizeTrackerState, getEffectiveAttrMax, applyAttributeMaxChanges, VALID_DISPOSITIONS, resolveFallbackDisposition, isDossierEnabledStory } from './utils/gameState.js';
-import { createEmptyPlayerDossier, applyDossierChanges, sanitizeNarrativeText, formatLayerLabel } from './utils/dossierEngine.js';
-import { createCompendiumLookup, buildCompendiumContextBlock } from './utils/jiuyinCompendium.js';
+import { reconcileGameStateWithStory, sanitizeTrackerState, getEffectiveAttrMax, applyAttributeMaxChanges, VALID_DISPOSITIONS, resolveFallbackDisposition, isDossierEnabledStory, sanitizeNpcExtensions } from './utils/gameState.js';
+import { createEmptyPlayerDossier, applyDossierChanges, sanitizeNarrativeText, formatLayerLabel, computeDerivedStats, useDossierItem } from './utils/dossierEngine.js';
+import { createCompendiumLookup, buildCompendiumContextBlock, GEAR_SEED, ITEM_SEED, normalizeCompendiumName } from './utils/jiuyinCompendium.js';
+import { readCodexOverlay, promoteCodexEntry, deleteCodexEntry, mergeOverlayWithCompendium } from './utils/codexOverlay.js';
 import {
   resolveFateRoll,
   evaluateChaosOracle,
@@ -251,7 +252,7 @@ app.post('/api/game/init', (req, res) => {
       }
     });
 
-    // Init NPCs status
+    // Init NPCs status (overlay NPCs stay off-stage and never overwrite main story IDs)
     const npcs = {};
     story.npcTemplates.forEach(npc => {
       const status = {};
@@ -264,6 +265,26 @@ app.post('/api/game/init', (req, res) => {
         status
       };
     });
+    const overlay = readCodexOverlay(storyId);
+    if (Array.isArray(overlay?.npcs)) {
+      overlay.npcs.forEach((npc) => {
+        if (!npc || typeof npc !== 'object' || !npc.id || npcs[npc.id]) return;
+        npcs[npc.id] = {
+          name: npc.name || npc.id,
+          description: npc.bio || npc.description || '',
+          title: npc.title || '',
+          sectId: npc.sectId || 'none',
+          tier: npc.tier || 'mortal',
+          quirk: npc.quirk || '',
+          teachableArts: Array.isArray(npc.teachableArts) ? npc.teachableArts : [],
+          lootTags: Array.isArray(npc.lootTags) ? npc.lootTags : [],
+          disposition: VALID_DISPOSITIONS.has(npc.disposition) ? npc.disposition : 'neutral',
+          status: (npc.status && typeof npc.status === 'object' && !Array.isArray(npc.status)) ? npc.status : {},
+          isDynamic: true,
+          isCodexOverlay: true
+        };
+      });
+    }
 
     const rawStartChoices = Array.isArray(story.startNode?.choices) ? story.startNode.choices : [];
     const startChoices = rawStartChoices
@@ -293,6 +314,8 @@ app.post('/api/game/init', (req, res) => {
       chaosCooldown: 0,
       pendingHooks: [],
       worldClocks: [],
+      activeBuffs: [],
+      pendingItemEvents: [],
       currentTime: story.startNode.currentTime || "第1天 开始",
       currentLocation: story.startNode.currentLocation || "诊所前大厅",
       questStatus: story.startNode.questStatus || "探索世界",
@@ -322,13 +345,30 @@ if (!fs.existsSync(SAVES_DIR)) {
   fs.mkdirSync(SAVES_DIR, { recursive: true });
 }
 
+const buildMergedCompendiumLookup = (storyId) => {
+  const baseLookup = createCompendiumLookup();
+  const overlay = readCodexOverlay(storyId);
+  const merged = mergeOverlayWithCompendium({ gears: GEAR_SEED, items: ITEM_SEED }, overlay);
+  const findMerged = (list, query) => {
+    if (!Array.isArray(list) || typeof query !== 'string' || !query.trim()) return null;
+    const raw = query.trim();
+    const norm = normalizeCompendiumName(raw);
+    return list.find((e) => e?.id === raw || e?.name === raw || (norm && normalizeCompendiumName(e?.name || '') === norm)) || null;
+  };
+  return {
+    ...baseLookup,
+    findGear: (q) => findMerged(merged.gears, q) || baseLookup.findGear(q),
+    findItem: (q) => findMerged(merged.items, q) || baseLookup.findItem(q)
+  };
+};
+
 // API: Get all saves across all stories from server
 app.get('/api/game/saves', (req, res) => {
   try {
     const files = fs.readdirSync(SAVES_DIR);
     const saves = [];
     for (const file of files) {
-      if (file.endsWith('.json') && file !== 'config.json') {
+      if (file.endsWith('.json') && file !== 'config.json' && !file.startsWith('codex_overlay_')) {
         try {
           const content = JSON.parse(fs.readFileSync(path.join(SAVES_DIR, file), 'utf-8'));
           if (content && content.storyId) {
@@ -391,6 +431,96 @@ app.delete('/api/game/save/:storyId', (req, res) => {
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
+});
+
+// API: Use a consumable / manual / curio item from player dossier bag
+app.post('/api/game/use-item', (req, res) => {
+  try {
+    const { storyId, itemId } = req.body || {};
+    if (!storyId || typeof storyId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(storyId)) {
+      return res.status(400).json({ error: 'Invalid storyId' });
+    }
+    if (!itemId || typeof itemId !== 'string' || !itemId.trim()) {
+      return res.status(400).json({ error: 'Invalid itemId' });
+    }
+    const savePath = path.join(SAVES_DIR, `${storyId}.json`);
+    if (!fs.existsSync(savePath)) {
+      return res.status(404).json({ error: 'Save not found' });
+    }
+    const rawSave = JSON.parse(fs.readFileSync(savePath, 'utf-8'));
+    const hasWrapper = Boolean(rawSave && typeof rawSave === 'object' && rawSave.gameState && typeof rawSave.gameState === 'object');
+    const gameState = hasWrapper ? rawSave.gameState : rawSave;
+    if (!gameState || typeof gameState !== 'object') {
+      return res.status(404).json({ error: 'Save not found' });
+    }
+
+    const useRes = useDossierItem(gameState.playerDossier, itemId.trim(), gameState, buildMergedCompendiumLookup(storyId));
+    if (!useRes.ok) {
+      return res.status(400).json({ error: useRes.reason });
+    }
+
+    gameState.playerDossier = useRes.nextDossier;
+    gameState.playerAttributes = useRes.nextAttributes;
+    const nextBuffs = Array.isArray(gameState.activeBuffs) ? [...gameState.activeBuffs] : [];
+    if (useRes.activeBuffsDelta && typeof useRes.activeBuffsDelta === 'object') {
+      nextBuffs.push({
+        id: `buff_${Date.now()}_${Math.random().toString(16).slice(2, 8)}`,
+        actionClass: useRes.activeBuffsDelta.actionClass || 'all',
+        label: useRes.activeBuffsDelta.tag || useRes.activeBuffsDelta.sourceItemName || '临阵增益',
+        ...useRes.activeBuffsDelta
+      });
+    }
+    gameState.activeBuffs = nextBuffs;
+    const prevEvents = Array.isArray(gameState.pendingItemEvents) ? gameState.pendingItemEvents : [];
+    gameState.pendingItemEvents = useRes.itemEvent
+      ? [...prevEvents, useRes.itemEvent].slice(-3)
+      : prevEvents.slice(-3);
+
+    const nextPayload = hasWrapper
+      ? { ...rawSave, gameState, playerAttributes: gameState.playerAttributes, savedAt: new Date().toISOString() }
+      : gameState;
+    fs.writeFileSync(savePath, JSON.stringify(nextPayload, null, 2), 'utf-8');
+
+    return res.json({
+      ok: true,
+      gameState,
+      itemEvent: useRes.itemEvent,
+      unlockedArt: useRes.unlockedArt,
+      guardNotes: useRes.guardNotes
+    });
+  } catch (error) {
+    return res.status(500).json({ error: error.message });
+  }
+});
+
+// API: Codex Overlay CRUD endpoints
+app.get('/api/codex/:storyId', (req, res) => {
+  const { storyId } = req.params;
+  if (!storyId || !/^[a-zA-Z0-9_-]+$/.test(storyId)) {
+    return res.status(400).json({ error: 'Invalid storyId' });
+  }
+  return res.json({ ok: true, overlay: readCodexOverlay(storyId) });
+});
+
+app.post('/api/codex/promote', (req, res) => {
+  const { storyId, bucket, entry } = req.body || {};
+  if (!storyId || typeof storyId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(storyId)) {
+    return res.status(400).json({ error: '无效的剧本 ID' });
+  }
+  const result = promoteCodexEntry(storyId, bucket, entry);
+  if (!result.ok) {
+    return res.status(400).json({ error: result.error });
+  }
+  return res.status(200).json({ ok: true, entry: result.entry, overlay: result.overlay });
+});
+
+app.delete('/api/codex/:storyId/:bucket/:id', (req, res) => {
+  const { storyId, bucket, id } = req.params;
+  if (!storyId || !/^[a-zA-Z0-9_-]+$/.test(storyId)) {
+    return res.status(400).json({ error: 'Invalid storyId' });
+  }
+  const overlay = deleteCodexEntry(storyId, bucket, id);
+  return res.json({ ok: true, overlay });
 });
 
 // API: Sync shared LLM / ComfyUI settings across LAN devices
@@ -1615,6 +1745,23 @@ Your goal is to transform the provided TRPG game context into an extraordinary, 
   return fallback;
 };
 
+const buildDossierRuleBudgetBlock = (gameState) => {
+  const dossier = gameState?.playerDossier;
+  const sp = dossier?.sectProfile || {};
+  const sectLabel = sp.status === 'active' && sp.sectId && sp.sectId !== 'none'
+    ? `${sp.sectName}(${sp.rank || '外门弟子'}, 贡献${sp.contribution ?? 0})`
+    : `${sp.sectName || '江湖散人'}(${sp.status === 'traitor' ? '叛出师门' : sp.status === 'graduated' ? '已出师' : '无门无派'})`;
+  const d = computeDerivedStats(dossier);
+  const derivedSummary = `攻+${d.totalAtk} 防+${d.totalDef} 气血上限+${d.maxHpBonus} 战骰${d.combatRollMod >= 0 ? '+' : ''}${d.combatRollMod} 潜行${d.stealthRollMod >= 0 ? '+' : ''}${d.stealthRollMod}`;
+  return [
+    `【门派与器物态势】：师门=${sectLabel} | 装备加成：${derivedSummary}`,
+    '【四档器物与动态人物预算铁律】：',
+    '- 装备分「凡品/良品/百炼/奇珍」四档：内力<20至多良品，20~79至多百炼，>=80方许奇珍；自创新装备/物品须附合理 stats/effects 并符合 tier/category/useMode 约束。',
+    '- 动态人物(newNpc)须定性 tier(mortal/novice/adept/master/grandmaster)、disposition 与 sectId；凡夫草莽期忌空降绝顶宗师强行入队。',
+    '- 门派变动通过 dossierChanges.sectChange (action: join/promote/contribute/graduate/betray) 落账，尚在师门者不可未出师/叛师另投新门。'
+  ].join('\n');
+};
+
 const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl, modelName, activeTriggersText, chaosPromptBlock = '', matchedTriggers = [] }) => {
   const triggersNotice = activeTriggersText || '';
   const chaosNotice = chaosPromptBlock ? `\n${chaosPromptBlock}\n` : '';
@@ -1623,6 +1770,13 @@ const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl
     ? buildCompendiumContextBlock({ gameState, playerInput, matchedTriggers, storyId: story?.id, story })
     : '';
   const compendiumNotice = compendiumBlock ? `\n${compendiumBlock}\n` : '';
+  const dossierBudgetNotice = dossierEnabled ? `\n${buildDossierRuleBudgetBlock(gameState)}\n` : '';
+  const pendingEvents = Array.isArray(gameState?.pendingItemEvents)
+    ? gameState.pendingItemEvents.filter((e) => typeof e === 'string' && e.trim())
+    : [];
+  const pendingItemNotice = pendingEvents.length > 0
+    ? `\n【本回合前已生效的物件/研习事件（请自然顺笔融入开篇叙事，勿生硬播报数值）】：\n${pendingEvents.map((e) => `- ${e}`).join('\n')}\n`
+    : '';
   const currentTime = gameState?.currentTime || '第1天 开始';
   const currentLocation = gameState?.currentLocation || '未知地点';
   const questStatus = gameState?.questStatus || '探索世界中';
@@ -1651,7 +1805,7 @@ const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl
 【当前玩家属性数值】：${JSON.stringify(gameState.playerAttributes)}
 【当前玩家属性上限】：${JSON.stringify(gameState.playerAttributeMax || {})}
 【当前NPC列表及各角色状态/好感度】：${JSON.stringify(gameState.npcs)}
-${triggersNotice}${chaosNotice}${compendiumNotice}
+${triggersNotice}${chaosNotice}${compendiumNotice}${dossierBudgetNotice}${pendingItemNotice}
 请扮演游戏 GM，根据当前故事背景、环境时空地点、玩家属性、NPC状态、历史记录以及玩家最新的自由输入行动或对话，生动而富有沉浸感地推动故事剧情发展。
 要求：
 1. 生成接下来的故事叙述 (storyText)。叙述需严格符合当前的时间、地点、在场角色以及主角的状态。
@@ -2052,12 +2206,19 @@ app.post('/api/game/action', async (req, res) => {
       .map((t) => t.grantDossier);
 
     const nextTurnCount = (Number.isFinite(currentGameState.turnCount) ? currentGameState.turnCount : 0) + 1;
+    const derivedStats = computeDerivedStats(currentGameState.playerDossier);
     const fateResult = resolveFateRoll({
       playerInput: inputStr,
       gameState: currentGameState,
       story,
-      stance
+      stance,
+      derivedStats,
+      activeBuffs: currentGameState.activeBuffs
     });
+    if (Array.isArray(fateResult.consumedBuffIds) && fateResult.consumedBuffIds.length > 0 && Array.isArray(currentGameState.activeBuffs)) {
+      const consumedSet = new Set(fateResult.consumedBuffIds);
+      currentGameState.activeBuffs = currentGameState.activeBuffs.filter((b) => !b || !consumedSet.has(b.id));
+    }
     const oracleResult = evaluateChaosOracle({
       gameState: currentGameState,
       storyId: story.id || currentGameState.storyId,
@@ -2170,9 +2331,40 @@ app.post('/api/game/action', async (req, res) => {
         currentGameState,
         story
       });
+      const hpBeforeChanges = Number(currentGameState.playerAttributes?.hp);
+      const injuryBeforeChanges = Number(currentGameState.playerAttributes?.injury);
       applyAttributeMaxChanges(currentGameState, story, guardedDirector.attributeMaxChanges);
       applyAttributeChanges(currentGameState, story, guardedDirector.attributeChanges);
 
+      if (typeof fateResult?.guaranteedGain?.comprehension === 'number' && fateResult.guaranteedGain.comprehension !== 0) {
+        applyAttributeChanges(currentGameState, story, {
+          player: { comprehension: fateResult.guaranteedGain.comprehension }
+        });
+      }
+      if (fateResult?.recklessCost) {
+        const reqHpLoss = Number(fateResult.recklessCost.hpLoss) || 0;
+        const reqInjuryDelta = Number(fateResult.recklessCost.injuryDelta) || 0;
+        const hpAfterChanges = Number(currentGameState.playerAttributes?.hp);
+        const injuryAfterChanges = Number(currentGameState.playerAttributes?.injury);
+        const recklessDelta = {};
+        if (reqHpLoss > 0 && Number.isFinite(hpBeforeChanges) && Number.isFinite(hpAfterChanges)) {
+          const remLoss = reqHpLoss - Math.max(0, hpBeforeChanges - hpAfterChanges);
+          if (remLoss > 0) {
+            const minFloor = hpAfterChanges >= 1 ? 1 : 0;
+            const clampedDelta = Math.min(0, Math.max(minFloor - hpAfterChanges, -remLoss));
+            if (clampedDelta < 0) recklessDelta.hp = clampedDelta;
+          }
+        }
+        if (reqInjuryDelta > 0 && Number.isFinite(injuryBeforeChanges) && Number.isFinite(injuryAfterChanges)) {
+          const remInjury = reqInjuryDelta - Math.max(0, injuryAfterChanges - injuryBeforeChanges);
+          if (remInjury > 0) recklessDelta.injury = remInjury;
+        }
+        if (Object.keys(recklessDelta).length > 0) {
+          applyAttributeChanges(currentGameState, story, { player: recklessDelta });
+        }
+      }
+
+      let directorClockUpdates = Array.isArray(guardedDirector.clockUpdates) ? [...guardedDirector.clockUpdates] : [];
       const dossierEnabled = isDossierEnabledStory(story, currentGameState);
       if (dossierEnabled) {
         const dossierOutcome = applyDossierChanges({
@@ -2181,7 +2373,8 @@ app.post('/api/game/action', async (req, res) => {
           triggerGrants,
           fateResult,
           story,
-          compendiumLookup: createCompendiumLookup()
+          playerNeili: Number(currentGameState.playerAttributes?.neili ?? 0),
+          compendiumLookup: buildMergedCompendiumLookup(story.id || currentGameState.storyId)
         });
         currentGameState.playerDossier = dossierOutcome.nextDossier;
         currentGameState.playerAttributes = {
@@ -2192,6 +2385,15 @@ app.post('/api/game/action', async (req, res) => {
           ...(currentGameState.playerAttributeMax || {}),
           gear: dossierOutcome.nextGearMax
         };
+        if (dossierOutcome.sectPenalties) {
+          const { notorietyDelta, clockSpec } = dossierOutcome.sectPenalties;
+          if (typeof notorietyDelta === 'number' && notorietyDelta !== 0 && currentGameState.playerAttributes && Object.prototype.hasOwnProperty.call(currentGameState.playerAttributes, 'notoriety')) {
+            applyAttributeChanges(currentGameState, story, { player: { notoriety: notorietyDelta } });
+          }
+          if (clockSpec && typeof clockSpec === 'object') {
+            directorClockUpdates.push(clockSpec);
+          }
+        }
         if (dossierOutcome.guardNotes.length > 0) {
           console.log('--- Dossier Guard Notes ---', dossierOutcome.guardNotes);
         }
@@ -2200,24 +2402,36 @@ app.post('/api/game/action', async (req, res) => {
         }
       }
 
+      currentGameState.pendingItemEvents = [];
+
       const finalClockResult = advanceWorldClocks({
         gameState: currentGameState,
         fateResult,
         oracleResult,
-        directorClockUpdates: guardedDirector.clockUpdates,
+        directorClockUpdates,
         turnCount: nextTurnCount
       });
       syncTurbulenceState(finalClockResult);
 
       if (guardedDirector.newNpc && typeof guardedDirector.newNpc === 'object' && guardedDirector.newNpc.id && guardedDirector.newNpc.name) {
         const { id, name, description, status, disposition, stanceIntent } = guardedDirector.newNpc;
+        const npcExt = sanitizeNpcExtensions(guardedDirector.newNpc, currentGameState.npcs?.[id], {
+          id,
+          currentLocation: currentGameState.currentLocation || '',
+          isNewNpc: !currentGameState.npcs?.[id]
+        });
         currentGameState.npcs[id] = {
           name,
           description: description || '',
-          status: status || {},
+          location: currentGameState.currentLocation || '当前场景',
+          innerThought: '',
+          shortTermGoal: '',
+          longTermGoal: '',
           disposition: VALID_DISPOSITIONS.has(disposition) ? disposition : resolveFallbackDisposition({ status: status || {} }),
-          stanceIntent: stanceIntent || '',
-          isDynamic: true
+          stanceIntent: typeof stanceIntent === 'string' ? stanceIntent : '',
+          isDynamic: true,
+          status: status || {},
+          ...npcExt
         };
       }
 

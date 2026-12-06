@@ -34,24 +34,30 @@ test('双端典籍库文件内容逐字节一致（SHA256 相同）', () => {
 });
 
 test('种子数量、精确 ID、必填字段与已拍板规则完整', () => {
-  assert.equal(MARTIAL_SEED.length, 14);
-  assert.equal(NEIGONG_SEED.length, 8);
-  assert.equal(GEAR_SEED.length, 10);
-  assert.equal(ITEM_SEED.length, 10);
+  assert.equal(MARTIAL_SEED.length, 18);
+  assert.equal(NEIGONG_SEED.length, 12);
+  assert.equal(GEAR_SEED.length, 20);
+  assert.equal(ITEM_SEED.length, 16);
 
-  const expectedMartialIds = [
+  const expectedCoreMartialIds = [
     'luohan_quan', 'damo_staff', 'taiji_quan', 'taiji_jian',
     'xianglong_zhang', 'dagou_bang', 'xuezhai_jian', 'mihun_biao',
     'fenguang_ci', 'shenghuo_ling', 'duanhun_dao', 'dafumo_quan',
     'cuixin_zhang', 'jiuyin_zhua',
   ];
-  assert.deepEqual(MARTIAL_SEED.map((m) => m.id), expectedMartialIds);
+  assert.deepEqual(MARTIAL_SEED.slice(0, 14).map((m) => m.id), expectedCoreMartialIds);
+  for (const newId of ['taizu_changquan', 'wuhu_duanmendao', 'qingfeng_jian', 'fengmo_gun']) {
+    assert.ok(findCompendiumEntry('martial', newId), `缺少新增草莽武学: ${newId}`);
+  }
 
-  const expectedNeigongIds = [
+  const expectedCoreNeigongIds = [
     'ng_jiuyin_zonggang', 'ng_yijin_duangu', 'ng_yijinjing', 'ng_taiji_shengong',
     'ng_huntian_gong', 'ng_hanyu_bingxin', 'ng_shenghuo_shengong', 'ng_qingshan_tuna',
   ];
-  assert.deepEqual(NEIGONG_SEED.map((n) => n.id), expectedNeigongIds);
+  assert.deepEqual(NEIGONG_SEED.slice(0, 8).map((n) => n.id), expectedCoreNeigongIds);
+  for (const newId of ['ng_jichu_tuna', 'ng_shaolin_xinfa', 'ng_wudang_chunyang', 'ng_ziqi_donglai']) {
+    assert.ok(findCompendiumEntry('neigong', newId), `缺少新增草莽内功: ${newId}`);
+  }
 
   const yijinDuangu = findCompendiumEntry('neigong', 'ng_yijin_duangu');
   assert.equal(yijinDuangu?.name, '易筋锻骨篇');
@@ -77,18 +83,72 @@ test('种子数量、精确 ID、必填字段与已拍板规则完整', () => {
     assert.ok(['yang', 'yin', 'taiji'].includes(ng.attr));
   }
 
+  const VALID_TIERS = new Set(['凡品', '良品', '百炼', '奇珍']);
+  const VALID_WEAPON_TYPES = new Set(['拳脚', '剑法', '刀法', '棍棒', '奇门', '暗器']);
+  const VALID_TRAITS = new Set(['易损', '利刃', '破甲', '轻灵', '断金', '淬毒', '隐匿', '固本']);
+  const WEAPON_BOUNDS = {
+    凡品: { atk: [2, 6], rollMod: [0, 0] },
+    良品: { atk: [7, 14], rollMod: [0, 1] },
+    百炼: { atk: [15, 26], rollMod: [1, 2] },
+    奇珍: { atk: [27, 42], rollMod: [2, 3] },
+  };
+  const ARMOR_BOUNDS = {
+    凡品: { def: [1, 4], maxHpBonus: [0, 10], stealthMod: [-1, 1] },
+    良品: { def: [5, 10], maxHpBonus: [10, 25], stealthMod: [0, 1] },
+    百炼: { def: [11, 18], maxHpBonus: [25, 50], stealthMod: [0, 2] },
+    奇珍: { def: [19, 28], maxHpBonus: [50, 90], stealthMod: [1, 2] },
+  };
+  const ACC_CAP = { 凡品: 5, 良品: 12, 百炼: 25, 奇珍: 45 };
+  const ACC_NOTORIETY = { 凡品: 0, 良品: 5, 百炼: 10, 奇珍: 20 };
+
   const gearSlots = new Set(GEAR_SEED.map((g) => g.slot));
   assert.deepEqual([...gearSlots].sort(), ['accessory', 'armor', 'weapon']);
   for (const g of GEAR_SEED) {
     assert.ok(g.id && g.name && g.slot && g.tier && typeof g.gearBonus === 'number' && g.summary);
+    assert.ok(VALID_TIERS.has(g.tier), `${g.name} 非规范品阶: ${g.tier}`);
+    assert.ok(g.stats && typeof g.stats === 'object', `${g.name} 缺少 stats`);
+    if (g.slot === 'weapon') {
+      const b = WEAPON_BOUNDS[g.tier];
+      assert.ok(VALID_WEAPON_TYPES.has(g.stats.weaponType), `${g.name} weaponType 非法`);
+      assert.ok(g.stats.atk >= b.atk[0] && g.stats.atk <= b.atk[1], `${g.name} atk 超出 ${g.tier} 边界`);
+      assert.ok(g.stats.rollMod >= b.rollMod[0] && g.stats.rollMod <= b.rollMod[1], `${g.name} rollMod 超界`);
+      assert.ok(Array.isArray(g.stats.traits) && g.stats.traits.length > 0);
+      for (const tr of g.stats.traits) {
+        assert.ok(VALID_TRAITS.has(tr), `${g.name} 词条 ${tr} 不在白名单`);
+      }
+    } else if (g.slot === 'armor') {
+      const b = ARMOR_BOUNDS[g.tier];
+      assert.ok(g.stats.def >= b.def[0] && g.stats.def <= b.def[1], `${g.name} def 超界`);
+      assert.ok(g.stats.maxHpBonus >= b.maxHpBonus[0] && g.stats.maxHpBonus <= b.maxHpBonus[1], `${g.name} maxHpBonus 超界`);
+      assert.ok(g.stats.stealthMod >= b.stealthMod[0] && g.stats.stealthMod <= b.stealthMod[1], `${g.name} stealthMod 超界`);
+    } else {
+      const keys = Object.keys(g.stats);
+      assert.ok(keys.length >= 1 && keys.length <= 2, `${g.name} 饰品 stats 超过 2 项`);
+      for (const k of keys) {
+        assert.ok(['neiliBonus', 'compBonus', 'karmaBonus', 'notorietyMod'].includes(k), `${g.name} 非法饰品字段 ${k}`);
+        if (k === 'notorietyMod') {
+          assert.ok(Math.abs(g.stats[k]) <= ACC_NOTORIETY[g.tier], `${g.name} notorietyMod 超界`);
+        } else {
+          assert.ok(g.stats[k] >= 0 && g.stats[k] <= ACC_CAP[g.tier], `${g.name} ${k} 超界`);
+        }
+      }
+    }
   }
 
+  const VALID_USE_MODES = new Set(['instant', 'combat_buff', 'study', 'curio']);
   const itemCats = new Set(ITEM_SEED.map((i) => i.category));
   assert.deepEqual([...itemCats].sort(), ['consumable', 'curio', 'manual']);
   for (const it of ITEM_SEED) {
     assert.ok(it.id && it.name && it.category && it.effectHint && it.summary);
+    assert.ok(VALID_USE_MODES.has(it.useMode), `${it.name} 非法 useMode: ${it.useMode}`);
+    assert.ok(it.req && typeof it.req === 'object', `${it.name} 缺少 req`);
+    assert.ok(it.effects && typeof it.effects === 'object' && 'attrDelta' in it.effects, `${it.name} 缺少 effects`);
+    assert.ok(typeof it.narrativeCue === 'string' && it.narrativeCue.length > 0, `${it.name} 缺少 narrativeCue`);
   }
   assert.equal(findCompendiumEntry('item', '九阴残页手札')?.unique, true);
+  assert.equal(findCompendiumEntry('item', '残破太祖长拳谱')?.id, 'item_taizu_manual');
+  assert.equal(findCompendiumEntry('gear', '卷刃柴刀')?.tier, '凡品');
+  assert.equal(findCompendiumEntry('gear', '冷月宝刀')?.tier, '奇珍');
 });
 
 test('全部名称与描述零命中 L0/L1 黑名单及出戏机制词/拼装后缀', () => {
@@ -111,7 +171,7 @@ test('全部名称与描述零命中 L0/L1 黑名单及出戏机制词/拼装后
     texts.push(g.name, g.summary, ...(g.tags || []));
   }
   for (const it of ITEM_SEED) {
-    texts.push(it.name, it.effectHint, it.summary, ...(it.tags || []));
+    texts.push(it.name, it.effectHint, it.summary, it.narrativeCue, ...(it.tags || []));
   }
 
   for (const t of texts) {
@@ -146,7 +206,15 @@ test('buildCompendiumContextBlock 门控、空开局与场景精准召回', () =
     '',
   );
 
-  // enableDossier 开关放行
+  // enableDossier 开关及 jiuyin_mortal 放行
+  const mortalBlock = buildCompendiumContextBlock({
+    storyId: 'jiuyin_mortal',
+    gameState: { storyId: 'jiuyin_mortal', currentLocation: '苏州城郊·暮色之村破庙' },
+    playerInput: '包扎止血摸索草垛铁牌',
+  });
+  assert.ok(mortalBlock.includes('【主角当前行囊与已学摘要】'));
+  assert.ok(mortalBlock.length <= 420);
+
   const enabledCustom = buildCompendiumContextBlock({
     storyId: 'custom_wuxia',
     story: { enableDossier: true },

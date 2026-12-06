@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   DISPOSITION_LABELS,
   STANCE_CONFIG,
+  DC_TIER_CONFIG,
   FATE_TIER_META,
   classifyAction,
   resolveFateRoll,
@@ -17,6 +19,7 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CHAOS_ENGINE_PATH = path.join(__dirname, '../utils/chaosEngine.js');
+const CLIENT_CHAOS_ENGINE_PATH = path.join(__dirname, '../../client/src/utils/chaosEngine.js');
 
 const L0_L1_BLACKLIST_RE = /灵气|灵力|灵脉|灵石|筑基|炼气|金丹|元婴|化神|渡劫|飞升|法宝|飞剑|雷劫|洞天福地|灵根|叮|宿主|系统面板|任务已发放|奖励已到账|恭喜宿主|签到|抽卡|氪金|属性点|经验值|魂穿|金币|银币|元宝|钻石|点券|魔力|法力值|血瓶|哥布林|史莱姆|超古代|远古文明|失落科技|先祖遗迹|青铜守卫|古代傀儡|瞳孔骤缩|倒吸一口凉气|桀桀|血雾弥漫|脑浆迸裂|嘴角勾起一抹弧度|恐怖如斯|气息暴涨|节节攀升|传世|走火入魔|石桥镇|六合行会|天工匠门|芦洲|漕帮|发条木甲|山魈|胶妖|箱魅/;
 
@@ -56,12 +59,16 @@ const baseJiuyinState = (overrides = {}) => ({
 test('导出常量契约完整', () => {
   assert.deepEqual(Object.keys(DISPOSITION_LABELS), ['friendly', 'neutral', 'wary', 'hostile']);
   assert.deepEqual(Object.keys(STANCE_CONFIG), ['cautious', 'normal', 'reckless']);
+  assert.equal(STANCE_CONFIG.reckless.rollModifier, 2);
+  assert.equal(STANCE_CONFIG.reckless.chaosDelta, 6);
+  assert.deepEqual(STANCE_CONFIG.reckless.recklessCost, { hpLoss: 8, injuryDelta: 5 });
+  assert.deepEqual(Object.keys(DC_TIER_CONFIG), ['routine', 'risky', 'deadly']);
   assert.deepEqual(Object.keys(FATE_TIER_META), ['routine', 'great_success', 'partial_success', 'failure']);
 });
 
-test('classifyAction 正确区分日常豁免与五大高张力类别', () => {
+test('classifyAction 正确区分日常豁免、练功标记与五大高张力类别', () => {
   const gs = baseJiuyinState();
-  for (const input of ['沿官道赶路去苏州城郊', '在茶摊喝茶休息', '整理行囊歇脚', '与店小二闲谈几句', '']) {
+  for (const input of ['沿官道赶路去苏州城郊', '在茶摊喝茶休息', '整理行囊歇脚', '向路人问路去城西', '买点寻常干粮与茶水', '与店小二闲谈几句', '']) {
     const res = classifyAction(input, gs);
     assert.equal(res.actionClass, 'routine');
     assert.equal(res.requiresRoll, false);
@@ -69,7 +76,10 @@ test('classifyAction 正确区分日常豁免与五大高张力类别', () => {
   assert.equal(classifyAction('拔刀逼退拦路恶汉', gs).actionClass, 'conflict');
   assert.equal(classifyAction('夜探青云堡并翻墙潜入', gs).actionClass, 'stealth');
   assert.equal(classifyAction('盘问掌柜打听失踪镖车下落', gs).actionClass, 'social');
-  assert.equal(classifyAction('运功调息并研读残页', gs).actionClass, 'craft');
+  const trainRes = classifyAction('打坐吐纳练功调息', gs);
+  assert.equal(trainRes.actionClass, 'craft');
+  assert.equal(trainRes.requiresRoll, true);
+  assert.equal(trainRes.isTraining, true);
   assert.equal(classifyAction('下矿探查荒窑密室机关', gs).actionClass, 'explore');
 
   const hostileState = baseJiuyinState({
@@ -81,50 +91,158 @@ test('classifyAction 正确区分日常豁免与五大高张力类别', () => {
   assert.equal(tenseTalk.requiresRoll, true);
 });
 
-test('resolveFateRoll 三段式裁决、调档修正、伤势钳位与鲁莽压力', () => {
+test('resolveFateRoll 三档 DC、白板免罚、搏命 +2/+6 代价与总修正 [-4,4] 封顶', () => {
   const routineRes = resolveFateRoll({ playerInput: '整理行囊喝口茶', gameState: baseJiuyinState() });
   assert.equal(routineRes.requiresRoll, false);
   assert.equal(routineRes.tier, 'routine');
+  assert.equal(routineRes.dcTier, 'routine');
 
-  // 2d6 = 5 + 5 = 10, cautious(+1) => 11 => great_success
+  // 白板干 routine 寻常事（打听/翻墙/练基础功）不吃 -1 惩罚，2d6=3+3=6 => >=6 中签
+  const blankMortal = baseJiuyinState({
+    storyId: 'jiuyin_mortal',
+    playerAttributes: { hp: 100, injury: 0, neili: 0, comprehension: 5, silver: 2, gear: 0, reputation: 0, karma: 50 }
+  });
+  const routineInquiry = resolveFateRoll({
+    playerInput: '向茶客打听城门消息',
+    gameState: blankMortal,
+    rng: makeSeqRng([0.35, 0.35]) // 3 + 3 = 6
+  });
+  assert.equal(routineInquiry.dcTier, 'routine');
+  assert.equal(routineInquiry.dc, 6);
+  assert.equal(routineInquiry.modifier, 0);
+  assert.equal(routineInquiry.tier, 'partial_success');
+
+  const routineWall = resolveFateRoll({
+    playerInput: '寻常翻墙进院避雨',
+    gameState: blankMortal,
+    rng: makeSeqRng([0.7, 0.5]) // 5 + 4 = 9 >= 9
+  });
+  assert.equal(routineWall.dcTier, 'routine');
+  assert.equal(routineWall.tier, 'great_success');
+
+  // risky: 2d6 = 5 + 5 = 10, cautious(+1) => 11 => great_success
   const great = resolveFateRoll({
     playerInput: '拔刀护住商队',
     gameState: baseJiuyinState(),
     stance: 'cautious',
     rng: makeSeqRng([0.75, 0.75])
   });
+  assert.equal(great.dcTier, 'risky');
   assert.equal(great.d1, 5);
   assert.equal(great.d2, 5);
   assert.equal(great.modifier, 1);
   assert.equal(great.total, 11);
   assert.equal(great.tier, 'great_success');
 
-  // 2d6 = 4 + 4 = 8, normal(0) => 8 => partial_success
+  // risky: 2d6 = 4 + 4 = 8, normal(0) => 8 => partial_success
   const partial = resolveFateRoll({
     playerInput: '暗中尾随可疑牙人',
     gameState: baseJiuyinState(),
     stance: 'normal',
     rng: makeSeqRng([0.55, 0.55])
   });
+  assert.equal(partial.dcTier, 'risky');
   assert.equal(partial.total, 8);
   assert.equal(partial.tier, 'partial_success');
 
-  // 2d6 = 2 + 2 = 4, reckless(-1) + injury>=60(-2) + low hp(-1) + high chaos(-1) => raw -5 clamped to -4
+  // deadly + desperate 归一化为 reckless (+2) + injury(-2) + hp(-1) + chaos(-1) + attr(-1) => -3
   const woundedState = baseJiuyinState({
     chaosLevel: 75,
-    playerAttributes: { hp: 15, injury: 65, neili: 5, comprehension: 5, silver: 10, gear: 30, reputation: 0, karma: 50 }
+    playerAttributes: { hp: 15, injury: 65, neili: 5, comprehension: 5, silver: 10, gear: 10, reputation: 0, karma: 50 }
   });
   const fail = resolveFateRoll({
     playerInput: '强行硬闯宗师演武厅',
     gameState: woundedState,
-    stance: 'reckless',
-    rng: makeSeqRng([0.2, 0.2])
+    stance: 'desperate',
+    rng: makeSeqRng([0.2, 0.2]) // 2 + 2 = 4
   });
-  assert.equal(fail.modifier, -4);
-  assert.equal(fail.total, 0);
+  assert.equal(fail.dcTier, 'deadly');
+  assert.equal(fail.dc, 8);
+  assert.equal(fail.stance, 'reckless');
+  assert.equal(fail.modifier, -3);
+  assert.equal(fail.total, 1);
   assert.equal(fail.tier, 'failure');
   assert.equal(fail.recklessPressure, true);
-  assert.ok(fail.penaltyHint.length > 0);
+  assert.deepEqual(fail.recklessCost, { hpLoss: 8, injuryDelta: 5 });
+  assert.deepEqual(fail.guaranteedGain, { comprehension: 1, gritBonus: 1 });
+  assert.ok(fail.penaltyHint.includes('搏命必付气血 -8'));
+
+  // 搏命上签触发反杀暴击提示
+  const recklessCrit = resolveFateRoll({
+    playerInput: '出剑搏杀山匪头目',
+    gameState: baseJiuyinState({ playerAttributes: { hp: 100, injury: 0, neili: 50, comprehension: 20, gear: 60, reputation: 10, karma: 50 } }),
+    stance: 'reckless',
+    rng: makeSeqRng([0.55, 0.55]) // 4+4=8, +1 attr +2 reckless = 11 >= 10
+  });
+  assert.equal(recklessCrit.tier, 'great_success');
+  assert.deepEqual(recklessCrit.recklessCost, { hpLoss: 8, injuryDelta: 5 });
+  assert.ok(recklessCrit.summary.includes('反杀暴击'));
+});
+
+test('resolveFateRoll 裸骰 12 天成、裸骰 2 大拙、装备与 Buff 封顶 [-4,4] 及练功保底', () => {
+  // 裸骰 12 无视重伤 -4 修正强制上签
+  const critRoll = resolveFateRoll({
+    playerInput: '与锦衣卫千户拼死交手',
+    gameState: baseJiuyinState({
+      chaosLevel: 90,
+      playerAttributes: { hp: 10, injury: 80, neili: 0, gear: 0, reputation: 0, karma: 50 }
+    }),
+    stance: 'normal',
+    rng: makeSeqRng([0.99, 0.99]) // 6 + 6 = 12
+  });
+  assert.equal(critRoll.dcTier, 'deadly');
+  assert.equal(critRoll.rawRoll, 12);
+  assert.equal(critRoll.crit, true);
+  assert.equal(critRoll.fumble, false);
+  assert.equal(critRoll.modifier, -4);
+  assert.equal(critRoll.tier, 'great_success');
+  assert.deepEqual(critRoll.guaranteedGain, { comprehension: 2 });
+
+  // 裸骰 2 无视高属性与装备加成强制下签，且给出大拙 comprehension +2
+  const fumbleRoll = resolveFateRoll({
+    playerInput: '出剑切磋武艺',
+    gameState: baseJiuyinState({
+      playerAttributes: { hp: 100, injury: 0, neili: 150, comprehension: 100, gear: 150, reputation: 100, karma: 60 }
+    }),
+    stance: 'reckless',
+    derivedStats: { combatRollMod: 3 },
+    rng: makeSeqRng([0.0, 0.0]) // 1 + 1 = 2
+  });
+  assert.equal(fumbleRoll.rawRoll, 2);
+  assert.equal(fumbleRoll.crit, false);
+  assert.equal(fumbleRoll.fumble, true);
+  assert.equal(fumbleRoll.modifier, 4); // +2 attr +2 combat(clamped) +2 reckless => clamped to 4
+  assert.equal(fumbleRoll.tier, 'failure');
+  assert.deepEqual(fumbleRoll.guaranteedGain, { comprehension: 2 });
+
+  // 装备 stealthRollMod + activeBuffs 接入与消费列表，且封顶 +4
+  const buffState = baseJiuyinState({
+    playerAttributes: { hp: 100, injury: 0, neili: 10, comprehension: 90, gear: 30, reputation: 0, karma: 80 },
+    derivedStats: { stealthRollMod: 2 },
+    activeBuffs: [
+      { id: 'buff_smoke', label: '迷烟掩护', actionClass: 'stealth', rollMod: 2 },
+      { id: 'buff_dart', label: '淬毒袖箭', actionClass: 'conflict', rollMod: 1 }
+    ]
+  });
+  const stealthRoll = resolveFateRoll({
+    playerInput: '夜探山庄潜入暗室',
+    gameState: buffState,
+    stance: 'cautious',
+    rng: makeSeqRng([0.5, 0.5])
+  });
+  assert.equal(stealthRoll.modifier, 4); // +2 attr +2 stealth +2 buff +1 cautious => clamped 4
+  assert.deepEqual(stealthRoll.consumedBuffIds, ['buff_smoke']);
+
+  // 练功底薪 + 顿悟提示
+  const trainingFail = resolveFateRoll({
+    playerInput: '打坐吐纳练功',
+    gameState: baseJiuyinState({ playerAttributes: { hp: 100, injury: 0, neili: 0, comprehension: 5, gear: 0, reputation: 0, karma: 50 } }),
+    rng: makeSeqRng([0.1, 0.1]) // 1+1=2 (or 2+2=4) -> failure
+  });
+  assert.equal(trainingFail.isTraining, true);
+  assert.equal(trainingFail.dcTier, 'routine');
+  assert.ok(trainingFail.summary.includes('练功必得基础进度'));
+  assert.ok(trainingFail.penaltyHint.includes('仅耗些许气力'));
 });
 
 test('evaluateChaosOracle 滞后因果优先兑现、冷却控制与剧本池隔离', () => {
@@ -157,7 +275,7 @@ test('evaluateChaosOracle 滞后因果优先兑现、冷却控制与剧本池隔
   });
   assert.equal(cooled.triggeredOracle, null);
   assert.equal(cooled.nextCooldown, 1);
-  assert.equal(cooled.nextChaosLevel, 34); // 20 + 8(reckless) + 6(failure)
+  assert.equal(cooled.nextChaosLevel, 32); // 20 + 6(reckless) + 6(failure)
 
   // 命中延迟钩子池（index 2 => 0.3）写入 pendingHooks，且池内无禁用词
   const spawned = evaluateChaosOracle({
@@ -171,7 +289,35 @@ test('evaluateChaosOracle 滞后因果优先兑现、冷却控制与剧本池隔
   assert.equal(spawned.nextPendingHooks.length, 1);
   assert.ok(spawned.nextCooldown >= 1 && spawned.nextCooldown <= 2);
 
-  // 非 jiuyin_sandbox 走通用池
+  // jiuyin_mortal 按 neili / jiuyin_pages / notoriety 自动路由三层神谕池
+  const mortalGrass = evaluateChaosOracle({
+    gameState: baseJiuyinState({ storyId: 'jiuyin_mortal', chaosLevel: 90, playerAttributes: { neili: 10, jiuyin_pages: 0, notoriety: 0 } }),
+    storyId: 'jiuyin_mortal',
+    fateResult: { requiresRoll: true, tier: 'failure', stance: 'normal' },
+    rng: makeSeqRng([0.05, 0.0, 0.2])
+  });
+  assert.equal(mortalGrass.oracleTier, 'grassroots');
+  assert.equal(mortalGrass.triggeredOracle.id, 'oracle_mortal_dojo_challenge');
+
+  const mortalJianghu = evaluateChaosOracle({
+    gameState: baseJiuyinState({ storyId: 'jiuyin_mortal', chaosLevel: 90, playerAttributes: { neili: 40, jiuyin_pages: 0, notoriety: 10 } }),
+    storyId: 'jiuyin_mortal',
+    fateResult: { requiresRoll: true, tier: 'failure', stance: 'normal' },
+    rng: makeSeqRng([0.05, 0.0, 0.2])
+  });
+  assert.equal(mortalJianghu.oracleTier, 'jianghu');
+  assert.equal(mortalJianghu.triggeredOracle.id, 'oracle_mortal_escort_ambush');
+
+  const mortalJiuyin = evaluateChaosOracle({
+    gameState: baseJiuyinState({ storyId: 'jiuyin_mortal', chaosLevel: 90, playerAttributes: { neili: 30, jiuyin_pages: 1, notoriety: 0 } }),
+    storyId: 'jiuyin_mortal',
+    fateResult: { requiresRoll: true, tier: 'failure', stance: 'normal' },
+    rng: makeSeqRng([0.05, 0.0, 0.2])
+  });
+  assert.equal(mortalJiuyin.oracleTier, 'jiuyin');
+  assert.equal(mortalJiuyin.triggeredOracle.id, 'oracle_mortal_qingyun_rumor');
+
+  // 非 jiuyin_sandbox / jiuyin_mortal 走通用池
   const generic = evaluateChaosOracle({
     gameState: baseJiuyinState({ storyId: 'cyberpunk', chaosLevel: 60 }),
     storyId: 'cyberpunk',
@@ -244,9 +390,16 @@ test('buildDirectorChaosPromptBlock 包含天命铁律与 NPC 自主反制约束
     gameState: gs
   });
   assert.ok(block.includes('【天命裁决铁律（引擎已定生死，严禁擅改结局）】'));
+  assert.ok(block.includes('难度档位：'));
   assert.ok(block.includes('【在场与暗处 NPC 自主意志铁律】'));
   assert.ok(block.includes('周铁尺[敌对]'));
   assert.ok(block.includes('宋掌柜'));
+
+  const trainFate = resolveFateRoll({ playerInput: '吐纳练功', gameState: gs, stance: 'reckless', rng: makeSeqRng([0.99, 0.99]) });
+  const trainBlock = buildDirectorChaosPromptBlock({ fateResult: trainFate, gameState: gs });
+  assert.ok(trainBlock.includes('天成异象'));
+  assert.ok(trainBlock.includes('搏命代价铁律'));
+  assert.ok(trainBlock.includes('练功底薪与顿悟铁律'));
 });
 
 test('enforceFateOutcomeGuard 剥离下签非法收益、补扣代价与非致命危殆兜底', () => {
@@ -302,9 +455,13 @@ test('enforceFateOutcomeGuard 剥离下签非法收益、补扣代价与非致�
   assert.equal(nearDeath.guardedDirector.attributeChanges.player.hp, -9); // 10 + (-9) === 1
 });
 
-test('L0/L1 禁用词红线：chaosEngine 源码及 jiuyin_sandbox 输出零命中黑名单', () => {
+test('L0/L1 禁用词红线及双端 chaosEngine.js 逐字节 SHA256 一致', () => {
   const sourceText = fs.readFileSync(CHAOS_ENGINE_PATH, 'utf8');
   assert.equal(L0_L1_BLACKLIST_RE.test(sourceText), false, 'chaosEngine.js 不得包含任何 L0/L1 禁用词');
+
+  const serverHash = crypto.createHash('sha256').update(fs.readFileSync(CHAOS_ENGINE_PATH)).digest('hex');
+  const clientHash = crypto.createHash('sha256').update(fs.readFileSync(CLIENT_CHAOS_ENGINE_PATH)).digest('hex');
+  assert.equal(serverHash, clientHash, '服务端与前端 chaosEngine.js 必须逐字节 SHA256 一致');
 
   // 逐一抽取 jiuyin_sandbox 池并检查 Prompt 组装结果
   for (let i = 0; i < 8; i += 1) {
@@ -314,5 +471,47 @@ test('L0/L1 禁用词红线：chaosEngine 源码及 jiuyin_sandbox 输出零命�
     const clocks = advanceWorldClocks({ gameState: gs, fateResult: fate, oracleResult: oracle, turnCount: 3 });
     const block = buildDirectorChaosPromptBlock({ fateResult: fate, oracleResult: oracle, clockResult: clocks, gameState: gs });
     assert.equal(L0_L1_BLACKLIST_RE.test(block), false, `jiuyin_sandbox 第 ${i} 号神谕输出不得含禁用词`);
+  }
+
+  // 抽检 jiuyin_mortal 三层神谕池零禁用词
+  const mortalConfigs = [
+    { neili: 5, count: 5 },
+    { neili: 40, count: 5 },
+    { neili: 90, count: 4 }
+  ];
+  for (const cfg of mortalConfigs) {
+    for (let i = 0; i < cfg.count; i += 1) {
+      const gs = baseJiuyinState({ storyId: 'jiuyin_mortal', chaosLevel: 90, chaosCooldown: 0, playerAttributes: { hp: 100, injury: 0, neili: cfg.neili, jiuyin_pages: 0, notoriety: 0 } });
+      const fate = resolveFateRoll({ playerInput: '拔刀迎敌', gameState: gs, rng: makeSeqRng([0.1, 0.1]) });
+      const oracle = evaluateChaosOracle({ gameState: gs, storyId: 'jiuyin_mortal', fateResult: fate, rng: makeSeqRng([0.01, (i + 0.2) / cfg.count, 0.5, 0.5]) });
+      const block = buildDirectorChaosPromptBlock({ fateResult: fate, oracleResult: oracle, gameState: gs });
+      assert.equal(L0_L1_BLACKLIST_RE.test(block), false, `jiuyin_mortal neili=${cfg.neili} 第 ${i} 号神谕不得含禁用词`);
+    }
+  }
+});
+
+test('classifyDifficultyTier 对敌对或戒备的 grandmaster 与 master 均触发 deadly DC', () => {
+  for (const tier of ['master', 'grandmaster']) {
+    for (const disposition of ['hostile', 'wary']) {
+      const gs = baseJiuyinState({
+        activeNpcs: ['npc_boss'],
+        npcs: { npc_boss: { name: '隐世高人', tier, disposition } }
+      });
+      const conflictRes = resolveFateRoll({
+        playerInput: '拔刀抢攻试招',
+        gameState: gs,
+        rng: makeSeqRng([0.5, 0.5])
+      });
+      assert.equal(conflictRes.dcTier, 'deadly', `${tier}/${disposition} conflict 应为 deadly`);
+      assert.equal(conflictRes.dc, 8);
+
+      const stealthRes = resolveFateRoll({
+        playerInput: '夜探潜入后院',
+        gameState: gs,
+        rng: makeSeqRng([0.5, 0.5])
+      });
+      assert.equal(stealthRes.dcTier, 'deadly', `${tier}/${disposition} stealth 应为 deadly`);
+      assert.equal(stealthRes.dc, 8);
+    }
   }
 });

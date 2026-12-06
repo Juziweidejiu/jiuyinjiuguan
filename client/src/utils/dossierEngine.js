@@ -14,6 +14,18 @@ const VALID_WEAPONS = new Set(['拳脚', '剑法', '刀法', '棍棒', '奇门',
 const VALID_ATTRS = new Set(['yang', 'yin', 'taiji']);
 const VALID_EQUIP_SLOTS = new Set(['weapon', 'armor', 'accessory']);
 const VALID_ITEM_CATEGORIES = new Set(['consumable', 'manual', 'curio']);
+const VALID_USE_MODES = new Set(['instant', 'combat_buff', 'study', 'curio']);
+const VALID_SECT_STATUS = new Set(['free', 'active', 'graduated', 'traitor']);
+export const VALID_GEAR_TRAITS = ['易损', '利刃', '破甲', '轻灵', '断金', '淬毒', '隐匿', '固本'];
+const VALID_GEAR_TRAIT_SET = new Set(VALID_GEAR_TRAITS);
+export const GEAR_TIER_BOUNDS = {
+  凡品: { weapon: { atk: [2, 6], rollMod: [0, 0] }, armor: { def: [1, 4], maxHpBonus: [0, 10], stealthMod: [-1, 1] }, accessory: { statMax: 5, notorietyRange: [0, 0], maxCount: 2 } },
+  良品: { weapon: { atk: [7, 14], rollMod: [0, 1] }, armor: { def: [5, 10], maxHpBonus: [10, 25], stealthMod: [-1, 1] }, accessory: { statMax: 12, notorietyRange: [-5, 5], maxCount: 2 } },
+  百炼: { weapon: { atk: [15, 26], rollMod: [1, 2] }, armor: { def: [11, 18], maxHpBonus: [25, 50], stealthMod: [-1, 2] }, accessory: { statMax: 25, notorietyRange: [-10, 10], maxCount: 2 } },
+  奇珍: { weapon: { atk: [27, 42], rollMod: [2, 2] }, armor: { def: [19, 28], maxHpBonus: [50, 90], stealthMod: [0, 2] }, accessory: { statMax: 45, notorietyRange: [-20, 20], maxCount: 2 } }
+};
+const TIER_ALIAS = { 寻常: '凡品', 精良: '良品', 传世: '奇珍' };
+const ACCESSORY_STAT_KEYS = ['neiliBonus', 'compBonus', 'karmaBonus', 'notorietyMod'];
 const MOVE_TYPE_ALIAS = { 实招: '硬招', 虚招: '虚着', 架招: '守势', 怒招: '杀着' };
 const ATTR_FORCE_ALIAS = { 阳刚: '刚猛劲力', 阴柔: '阴柔劲力', 太极: '圆转劲力' };
 
@@ -47,7 +59,8 @@ export function createEmptyPlayerDossier() {
     martialArts: [],
     neigong: { activeId: null, learned: [] },
     equipment: { weapon: null, armor: null, accessory: null },
-    bag: { gears: [], items: [] }
+    bag: { gears: [], items: [] },
+    sectProfile: { sectId: 'none', sectName: '江湖散人', rank: 'none', contribution: 0, status: 'free', formerSects: [] }
   };
 }
 
@@ -102,19 +115,50 @@ function buildNeigongEntry(raw, comp = null) {
   };
 }
 
+function sanitizeGearStats(rawStats, rawTop = null) {
+  const src = rawStats && typeof rawStats === 'object' && !Array.isArray(rawStats) ? rawStats : {};
+  const top = rawTop && typeof rawTop === 'object' && !Array.isArray(rawTop) ? rawTop : {};
+  if (!((rawStats && typeof rawStats === 'object' && !Array.isArray(rawStats)) || top.weaponType !== undefined || Array.isArray(top.traits))) return null;
+  const stats = {};
+  const wt = src.weaponType ?? top.weaponType;
+  if (typeof wt === 'string' && VALID_WEAPONS.has(wt)) stats.weaponType = wt;
+  for (const k of ['atk', 'rollMod', 'def', 'maxHpBonus', 'stealthMod', ...ACCESSORY_STAT_KEYS]) {
+    if (src[k] !== undefined && Number.isFinite(Number(src[k]))) stats[k] = Math.round(Number(src[k]));
+  }
+  const rawTraits = Array.isArray(src.traits) ? src.traits : (Array.isArray(top.traits) ? top.traits : null);
+  if (rawTraits) stats.traits = [...new Set(rawTraits.filter((t) => typeof t === 'string' && VALID_GEAR_TRAIT_SET.has(t)))];
+  return stats;
+}
+
 function sanitizeGearEntry(raw, forcedSlot = null) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const gName = stripLayerSuffix(raw.name);
   if (!gName) return null;
   const slot = forcedSlot && VALID_EQUIP_SLOTS.has(forcedSlot) ? forcedSlot : (VALID_EQUIP_SLOTS.has(raw.slot) ? raw.slot : 'weapon');
   const bonus = Math.round(Number(raw.gearBonus));
+  const stats = sanitizeGearStats(raw.stats, raw);
   return {
     id: (typeof raw.id === 'string' && raw.id.trim()) ? raw.id.trim() : `eq_${normalizeName(gName)}`,
-    name: gName, slot,
-    tier: stripLayerSuffix(raw.tier || '') || '寻常',
+    name: gName, slot, tier: stripLayerSuffix(raw.tier || '') || '寻常',
     gearBonus: Number.isFinite(bonus) ? Math.max(0, bonus) : 0,
-    summary: stripLayerSuffix(raw.summary || '')
+    ...(stats ? { stats } : {}), summary: stripLayerSuffix(raw.summary || '')
   };
+}
+
+function sanitizeItemEffects(rawEffects) {
+  if (!rawEffects || typeof rawEffects !== 'object' || Array.isArray(rawEffects)) return null;
+  const out = {};
+  if (rawEffects.attrDelta && typeof rawEffects.attrDelta === 'object' && !Array.isArray(rawEffects.attrDelta)) {
+    const ad = {};
+    for (const [k, v] of Object.entries(rawEffects.attrDelta)) if (Number.isFinite(Number(v))) ad[k] = Math.round(Number(v));
+    out.attrDelta = ad;
+  }
+  if (rawEffects.nextRollBuff && typeof rawEffects.nextRollBuff === 'object' && !Array.isArray(rawEffects.nextRollBuff)) {
+    const rm = Number(rawEffects.nextRollBuff.rollMod);
+    out.nextRollBuff = { rollMod: Number.isFinite(rm) ? Math.round(rm) : 0, tag: stripLayerSuffix(String(rawEffects.nextRollBuff.tag || '')) || '助势' };
+  }
+  if (typeof rawEffects.unlockArtId === 'string' && rawEffects.unlockArtId.trim()) out.unlockArtId = rawEffects.unlockArtId.trim();
+  return Object.keys(out).length > 0 ? out : null;
 }
 
 function buildItemEntry(raw, comp = null, maxQty = Infinity) {
@@ -125,11 +169,17 @@ function buildItemEntry(raw, comp = null, maxQty = Infinity) {
   const unique = Boolean(raw.unique ?? comp?.unique);
   const rawQty = Math.round(Number(raw.qty));
   const qty = unique ? 1 : clamp(Number.isFinite(rawQty) && rawQty > 0 ? rawQty : 1, 1, maxQty);
+  const useModeRaw = comp?.useMode ?? raw.useMode;
+  const reqRaw = comp?.req ?? raw.req;
+  const effects = sanitizeItemEffects(comp?.effects ?? raw.effects);
+  const cue = stripLayerSuffix(String(comp?.narrativeCue || raw.narrativeCue || ''));
   return {
-    id, name,
-    category: VALID_ITEM_CATEGORIES.has(comp?.category || raw.category) ? (comp?.category || raw.category) : 'consumable',
-    qty,
+    id, name, category: VALID_ITEM_CATEGORIES.has(comp?.category || raw.category) ? (comp?.category || raw.category) : 'consumable', qty,
     ...(unique ? { unique: true } : {}),
+    ...(VALID_USE_MODES.has(useModeRaw) ? { useMode: useModeRaw } : {}),
+    ...(reqRaw && typeof reqRaw === 'object' && !Array.isArray(reqRaw) ? { req: cloneJson(reqRaw) } : {}),
+    ...(effects ? { effects } : {}),
+    ...(cue ? { narrativeCue: cue } : {}),
     ...(raw.effectHint || comp?.effectHint ? { effectHint: stripLayerSuffix(String(raw.effectHint || comp?.effectHint)) } : {}),
     summary: stripLayerSuffix(raw.summary || comp?.summary || '')
   };
@@ -187,7 +237,64 @@ export function sanitizePlayerDossier(rawDossier) {
       empty.bag.items.push(entry);
     }
   }
+  empty.sectProfile = sanitizeSectProfile(rawDossier.sectProfile);
   return empty;
+}
+
+function sanitizeSectProfile(raw) {
+  const def = createEmptyPlayerDossier().sectProfile;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return def;
+  const sectId = (typeof raw.sectId === 'string' && raw.sectId.trim()) ? raw.sectId.trim() : 'none';
+  const rawName = stripLayerSuffix(raw.sectName || '');
+  const status = raw.status === 'none' ? 'free' : (raw.status === 'disciple' ? 'active' : (VALID_SECT_STATUS.has(raw.status) ? raw.status : (sectId !== 'none' ? 'active' : 'free')));
+  const formerSects = (Array.isArray(raw.formerSects) ? raw.formerSects : []).reduce((acc, fs) => {
+    const fName = fs && typeof fs === 'object' ? stripLayerSuffix(fs.sectName || '') : '';
+    if (fName) acc.push({ sectId: (typeof fs.sectId === 'string' && fs.sectId.trim()) ? fs.sectId.trim() : `sect_${normalizeName(fName)}`, sectName: fName, rank: stripLayerSuffix(fs.rank || '') || 'none', exitType: fs.exitType === 'betrayed' ? 'betrayed' : 'graduated' });
+    return acc;
+  }, []);
+  return { sectId, sectName: (sectId === 'none' && !rawName) ? '江湖散人' : (rawName || '江湖散人'), rank: stripLayerSuffix(raw.rank || '') || 'none', contribution: Math.max(0, Math.round(Number(raw.contribution ?? 0) || 0)), status, formerSects };
+}
+
+export function applySectAction(dossier, sectChange, _gameState = {}) {
+  const nextDossier = sanitizePlayerDossier(dossier);
+  const reject = (msg) => ({ nextDossier, applied: false, guardNotes: msg ? [msg] : [], penalties: null });
+  if (!sectChange || typeof sectChange !== 'object' || Array.isArray(sectChange)) return reject('');
+  const cur = nextDossier.sectProfile;
+  const action = String(sectChange.action || '').trim();
+  const inSect = cur.status === 'active' && cur.sectId !== 'none';
+
+  if (action === 'join') {
+    if (inSect) return reject('须先体面出师或叛师，方可另投新门');
+    const cleanName = stripLayerSuffix(sectChange.sectName || '');
+    if (!cleanName || hasBlacklistedTerm(cleanName)) return reject('门派名称无效或含禁词');
+    const sectId = (typeof sectChange.sectId === 'string' && sectChange.sectId.trim()) ? sectChange.sectId.trim() : `sect_${normalizeName(cleanName)}`;
+    nextDossier.sectProfile = { ...cur, sectId, sectName: cleanName, rank: stripLayerSuffix(sectChange.rank || '') || '外门弟子', contribution: Math.max(0, Math.round(Number(sectChange.contribution ?? 0) || 0)), status: 'active' };
+    return { nextDossier, applied: true, guardNotes: [], penalties: null };
+  }
+  if (!inSect && ['promote', 'contribute', 'graduate', 'betray'].includes(action)) return reject('当前未在师门中，无法执行该门派动作');
+  if (action === 'promote') {
+    const nextRank = stripLayerSuffix(sectChange.rank || '');
+    if (nextRank && !hasBlacklistedTerm(nextRank)) cur.rank = nextRank;
+    if (sectChange.contribution !== undefined) cur.contribution = Math.max(0, Math.round(Number(sectChange.contribution) || 0));
+    else if (sectChange.contributionDelta !== undefined) cur.contribution = Math.max(0, cur.contribution + Math.round(Number(sectChange.contributionDelta) || 0));
+    return { nextDossier, applied: true, guardNotes: [], penalties: null };
+  }
+  if (action === 'contribute') {
+    cur.contribution = Math.max(0, cur.contribution + Math.round(Number(sectChange.delta ?? sectChange.contributionDelta ?? sectChange.amount ?? 0) || 0));
+    return { nextDossier, applied: true, guardNotes: [], penalties: null };
+  }
+  if (action === 'graduate') {
+    cur.formerSects.push({ sectId: cur.sectId, sectName: cur.sectName, rank: cur.rank, exitType: 'graduated' });
+    cur.status = 'graduated'; cur.rank = 'graduated';
+    return { nextDossier, applied: true, guardNotes: [], penalties: null };
+  }
+  if (action === 'betray') {
+    const oldSectName = cur.sectName || '原师门';
+    cur.formerSects.push({ sectId: cur.sectId, sectName: oldSectName, rank: cur.rank, exitType: 'betrayed' });
+    Object.assign(cur, { status: 'traitor', sectId: 'none', sectName: '江湖散人', rank: 'none', contribution: 0 });
+    return { nextDossier, applied: true, guardNotes: [], penalties: { notorietyDelta: 25, clockSpec: { title: `${oldSectName}清理门户`, category: 'threat', segments: 6, delta: 1, consequence: '原师门执法长老循迹追杀' }, dcTier: 'deadly' } };
+  }
+  return reject(`未知门派动作：${action}`);
 }
 
 export function sanitizeNarrativeText(storyText) {
@@ -308,12 +415,207 @@ function mergeSlotMoves(targetMoves, incomingMoves, limit = Infinity) {
   return added;
 }
 
+function resolveTierByNeili(rawTier, playerNeili = 0) {
+  const cleaned = TIER_ALIAS[stripLayerSuffix(rawTier || '')] || stripLayerSuffix(rawTier || '');
+  const baseTier = GEAR_TIER_BOUNDS[cleaned] ? cleaned : '凡品';
+  const neili = Number(playerNeili) || 0;
+  if (neili < 20 && (baseTier === '百炼' || baseTier === '奇珍')) return '良品';
+  if (neili < 80 && baseTier === '奇珍') return '百炼';
+  return baseTier;
+}
+
+function resolveBatchDynamic(kind, raw, comp, playerNeili, compendiumLookup, guardNotes) {
+  const cleanName = stripLayerSuffix(raw.name);
+  if (comp) {
+    return kind === 'gear'
+      ? sanitizeGearEntry({ ...raw, ...comp, id: comp.id, name: comp.name })
+      : buildItemEntry(raw, comp, 5);
+  }
+  const dyn = sanitizeDynamicEntry(kind, raw, playerNeili);
+  if (!dyn) return null;
+  if (!compendiumLookup && typeof raw.id === 'string' && raw.id.trim() && !raw.id.startsWith('dyn_')) {
+    dyn.id = raw.id.trim();
+  }
+  if (hasBlacklistedTerm(cleanName)) guardNotes.push(`动态${kind === 'gear' ? '装备' : '物品'}含禁词已清洗：${cleanName}`);
+  return kind === 'gear' ? sanitizeGearEntry(dyn) : buildItemEntry(dyn, null, 5);
+}
+
+export function sanitizeDynamicEntry(kind, raw, playerNeili = 0) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const rawName = stripLayerSuffix(raw.name || '');
+  if (!rawName || !normalizeName(rawName)) return null;
+  const safeName = hasBlacklistedTerm(rawName) ? (kind === 'gear' ? '无名精铁器' : '江湖药散') : rawName;
+  const cleanText = (v) => { const s = stripLayerSuffix(String(v || '')); return hasBlacklistedTerm(s) ? '' : s; };
+
+  if (kind === 'gear') {
+    const slot = VALID_EQUIP_SLOTS.has(raw.slot) ? raw.slot : 'weapon';
+    const tier = resolveTierByNeili(raw.tier, playerNeili);
+    const bounds = GEAR_TIER_BOUNDS[tier];
+    const src = (raw.stats && typeof raw.stats === 'object' && !Array.isArray(raw.stats)) ? raw.stats : {};
+    const stats = {};
+    const traits = [...new Set((Array.isArray(src.traits) ? src.traits : (Array.isArray(raw.traits) ? raw.traits : [])).filter((t) => typeof t === 'string' && VALID_GEAR_TRAIT_SET.has(t)))];
+    if (traits.length > 0) stats.traits = traits;
+    if (slot === 'weapon') {
+      const wt = src.weaponType ?? raw.weaponType;
+      stats.weaponType = VALID_WEAPONS.has(wt) ? wt : '拳脚';
+      stats.atk = clamp(Math.round(Number(src.atk ?? raw.atk ?? bounds.weapon.atk[0]) || bounds.weapon.atk[0]), ...bounds.weapon.atk);
+      stats.rollMod = clamp(Math.round(Number(src.rollMod ?? raw.rollMod ?? bounds.weapon.rollMod[0]) || 0), ...bounds.weapon.rollMod);
+    } else if (slot === 'armor') {
+      stats.def = clamp(Math.round(Number(src.def ?? raw.def ?? bounds.armor.def[0]) || bounds.armor.def[0]), ...bounds.armor.def);
+      stats.maxHpBonus = clamp(Math.round(Number(src.maxHpBonus ?? raw.maxHpBonus ?? bounds.armor.maxHpBonus[0]) || 0), ...bounds.armor.maxHpBonus);
+      stats.stealthMod = clamp(Math.round(Number(src.stealthMod ?? raw.stealthMod ?? 0) || 0), ...bounds.armor.stealthMod);
+    } else {
+      let count = 0;
+      for (const k of ACCESSORY_STAT_KEYS) {
+        if (count >= bounds.accessory.maxCount) break;
+        const val = src[k] ?? raw[k];
+        if (val === undefined || !Number.isFinite(Number(val))) continue;
+        stats[k] = k === 'notorietyMod'
+          ? clamp(Math.round(Number(val)), ...bounds.accessory.notorietyRange)
+          : clamp(Math.round(Number(val)), 0, bounds.accessory.statMax);
+        count += 1;
+      }
+    }
+    const rawId = typeof raw.id === 'string' ? raw.id.trim() : '';
+    const id = rawId.startsWith('dyn_eq_') ? rawId : `dyn_eq_${normalizeName(safeName) || 'gear'}`;
+    const bonus = Math.round(Number(raw.gearBonus));
+    return { id, name: safeName, slot, tier, gearBonus: Number.isFinite(bonus) ? Math.max(0, bonus) : (stats.atk || stats.def || 5) * 4, stats, summary: cleanText(raw.summary) };
+  }
+
+  const category = VALID_ITEM_CATEGORIES.has(raw.category) ? raw.category : 'consumable';
+  const rawEffects = (raw.effects && typeof raw.effects === 'object' && !Array.isArray(raw.effects)) ? raw.effects : {};
+  const effects = {};
+  if (rawEffects.attrDelta && typeof rawEffects.attrDelta === 'object' && !Array.isArray(rawEffects.attrDelta)) {
+    const ad = {};
+    const caps = { neili: [-18, 18], hp: [-120, 120], injury: [-60, 60], comprehension: [-20, 20] };
+    for (const [k, v] of Object.entries(rawEffects.attrDelta)) {
+      if (Number.isFinite(Number(v))) ad[k] = clamp(Math.round(Number(v)), ...(caps[k] || [-100, 100]));
+    }
+    if (Object.keys(ad).length > 0) effects.attrDelta = ad;
+  }
+  if (rawEffects.nextRollBuff && typeof rawEffects.nextRollBuff === 'object' && !Array.isArray(rawEffects.nextRollBuff)) {
+    effects.nextRollBuff = { rollMod: clamp(Math.round(Number(rawEffects.nextRollBuff.rollMod) || 0), -2, 2), tag: cleanText(rawEffects.nextRollBuff.tag) || '器物助势' };
+  }
+  if (typeof rawEffects.unlockArtId === 'string' && rawEffects.unlockArtId.trim()) effects.unlockArtId = rawEffects.unlockArtId.trim();
+  const rawId = typeof raw.id === 'string' ? raw.id.trim() : '';
+  const id = rawId.startsWith('dyn_item_') ? rawId : `dyn_item_${normalizeName(safeName) || 'item'}`;
+  const useMode = VALID_USE_MODES.has(raw.useMode) ? raw.useMode : (category === 'manual' ? 'study' : (category === 'curio' ? 'curio' : (effects.nextRollBuff ? 'combat_buff' : 'instant')));
+  const cue = cleanText(raw.narrativeCue), hint = cleanText(raw.effectHint);
+  return {
+    id, name: safeName, category,
+    qty: Boolean(raw.unique) ? 1 : clamp(Math.round(Number(raw.qty) || 1), 1, 99),
+    ...(raw.unique ? { unique: true } : {}), useMode,
+    ...(raw.req && typeof raw.req === 'object' && !Array.isArray(raw.req) ? { req: cloneJson(raw.req) } : {}),
+    ...(Object.keys(effects).length > 0 ? { effects } : {}),
+    ...(cue ? { narrativeCue: cue } : {}), ...(hint ? { effectHint: hint } : {}), summary: cleanText(raw.summary)
+  };
+}
+
+export function computeDerivedStats(dossier) {
+  const out = { totalAtk: 0, totalDef: 0, maxHpBonus: 0, combatRollMod: 0, stealthRollMod: 0, neiliBonus: 0, compBonus: 0, karmaBonus: 0, notorietyMod: 0 };
+  const eq = dossier?.equipment;
+  if (!eq || typeof eq !== 'object') return out;
+  for (const slot of VALID_EQUIP_SLOTS) {
+    const s = eq[slot]?.stats;
+    if (!s || typeof s !== 'object') continue;
+    out.totalAtk += Number(s.atk) || 0;
+    out.totalDef += Number(s.def) || 0;
+    out.maxHpBonus += Number(s.maxHpBonus) || 0;
+    out.combatRollMod += Number(s.rollMod) || 0;
+    out.stealthRollMod += Number(s.stealthMod) || 0;
+    out.neiliBonus += Number(s.neiliBonus) || 0;
+    out.compBonus += Number(s.compBonus) || 0;
+    out.karmaBonus += Number(s.karmaBonus) || 0;
+    out.notorietyMod += Number(s.notorietyMod) || 0;
+  }
+  out.combatRollMod = clamp(out.combatRollMod, -2, 2);
+  out.stealthRollMod = clamp(out.stealthRollMod, -1, 2);
+  return out;
+}
+
+const ATTR_ZH_LABEL = { hp: '气血', injury: '内伤', neili: '内力', comprehension: '悟性', silver: '银两', reputation: '声望', karma: '善恶', notoriety: '恶名' };
+
+export function useDossierItem(dossier, itemId, gameState = {}, compendiumLookup = null) {
+  const nextDossier = sanitizePlayerDossier(dossier);
+  const nextAttributes = cloneJson(gameState?.playerAttributes || {});
+  const lookup = compendiumLookup || gameState?.compendiumLookup || null;
+  const fail = (reason) => ({ ok: false, reason, nextDossier, nextAttributes, activeBuffsDelta: null, unlockedArt: null, itemEvent: '', guardNotes: [reason] });
+
+  const idx = nextDossier.bag.items.findIndex((i) => i.id === itemId || normalizeName(i.name) === normalizeName(itemId || ''));
+  if (idx === -1 || (nextDossier.bag.items[idx].qty || 0) < 1) return fail('行囊中未找到可用物品');
+
+  const item = nextDossier.bag.items[idx];
+  const req = item.req && typeof item.req === 'object' ? item.req : {};
+  const reqNeili = Number(req.minNeili ?? req.neili ?? 0) || 0;
+  const reqComp = Number(req.minComp ?? req.comprehension ?? 0) || 0;
+  if ((Number(nextAttributes.neili ?? 0) || 0) < reqNeili) return fail(`内力不足（需 ${reqNeili}）`);
+  if ((Number(nextAttributes.comprehension ?? 0) || 0) < reqComp) return fail(`悟性不足（需 ${reqComp}）`);
+
+  const guardNotes = [];
+  const summaryParts = [];
+  if (!(item.category === 'curio' && item.useMode === 'curio')) {
+    item.qty -= 1;
+    if (item.qty <= 0) nextDossier.bag.items.splice(idx, 1);
+  }
+
+  const effects = item.effects && typeof item.effects === 'object' ? item.effects : {};
+  const effectiveHpMax = (Number(gameState?.playerAttributeMax?.hp ?? 100) || 100) + computeDerivedStats(nextDossier).maxHpBonus;
+  if (effects.attrDelta && typeof effects.attrDelta === 'object') {
+    for (const [k, rawDelta] of Object.entries(effects.attrDelta)) {
+      const delta = Math.round(Number(rawDelta) || 0);
+      if (!delta) continue;
+      const cur = Number(nextAttributes[k] ?? 0) || 0;
+      const capMax = k === 'hp' ? effectiveHpMax : Number(gameState?.playerAttributeMax?.[k]);
+      nextAttributes[k] = Number.isFinite(capMax) ? clamp(cur + delta, 0, capMax) : Math.max(0, cur + delta);
+      summaryParts.push(`${ATTR_ZH_LABEL[k] || k}${delta > 0 ? `+${delta}` : delta}`);
+    }
+  }
+
+  let activeBuffsDelta = null;
+  if (effects.nextRollBuff && typeof effects.nextRollBuff === 'object') {
+    const rollMod = clamp(Math.round(Number(effects.nextRollBuff.rollMod) || 0), -2, 3);
+    const tag = stripLayerSuffix(effects.nextRollBuff.tag || '') || item.name;
+    activeBuffsDelta = { rollMod, tag, sourceItemId: item.id, sourceItemName: item.name };
+    summaryParts.push(`下次检定${rollMod >= 0 ? `+${rollMod}` : rollMod}`);
+  }
+
+  let unlockedArt = null;
+  if (effects.unlockArtId) {
+    const compM = lookupCompendium(lookup, 'martial', effects.unlockArtId);
+    const compN = compM ? null : lookupCompendium(lookup, 'neigong', effects.unlockArtId);
+    if (compM) {
+      const entry = buildMartialEntry({ ...compM, layer: 1 }, compM);
+      if (entry && !nextDossier.martialArts.some((a) => a.id === entry.id || normalizeName(a.name) === normalizeName(entry.name))) {
+        nextDossier.martialArts.push(entry);
+        unlockedArt = { kind: 'martial', entry };
+        summaryParts.push(`领悟「${entry.name}」`);
+      } else if (entry) guardNotes.push(`已习得「${entry.name}」`);
+    } else if (compN) {
+      const entry = buildNeigongEntry({ ...compN, layer: 1 }, compN);
+      if (entry && !nextDossier.neigong.learned.some((n) => n.id === entry.id || normalizeName(n.name) === normalizeName(entry.name))) {
+        nextDossier.neigong.learned.push(entry);
+        if (!nextDossier.neigong.activeId) nextDossier.neigong.activeId = entry.id;
+        unlockedArt = { kind: 'neigong', entry };
+        summaryParts.push(`领悟「${entry.name}」`);
+      } else if (entry) guardNotes.push(`已习得「${entry.name}」`);
+    } else {
+      guardNotes.push(`未在典籍库找到武学「${effects.unlockArtId}」`);
+    }
+  }
+
+  const head = summaryParts.length > 0 ? `使用「${item.name}」（${summaryParts.join('，')}）` : `使用「${item.name}」`;
+  const itemEvent = item.narrativeCue ? `${head}：${item.narrativeCue}` : head;
+  return { ok: true, reason: '', nextDossier, nextAttributes, activeBuffsDelta, unlockedArt, itemEvent, guardNotes };
+}
+
 export function applyDossierChanges({ gameState, dossierChanges, triggerGrants = [], fateResult = null, story = null, compendiumLookup = null }) {
   const prevDossier = sanitizePlayerDossier(gameState?.playerDossier);
-  const nextDossier = cloneJson(prevDossier);
+  let nextDossier = cloneJson(prevDossier);
   const prevEquipment = cloneJson(prevDossier.equipment);
   const guardNotes = [];
+  let sectPenalties = null;
   const isFailure = fateResult?.tier === 'failure';
+  const playerNeili = Number(gameState?.playerAttributes?.neili ?? 0) || 0;
   const caps = getGearCaps(gameState, story);
   const batches = [
     ...(Array.isArray(triggerGrants) ? triggerGrants : (triggerGrants && typeof triggerGrants === 'object' ? [triggerGrants] : [])),
@@ -323,8 +625,14 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
 
   for (const batch of batches) {
     if (!batch || typeof batch !== 'object') continue;
+    if (batch.sectChange && typeof batch.sectChange === 'object') {
+      const sectRes = applySectAction(nextDossier, batch.sectChange, gameState);
+      nextDossier = sectRes.nextDossier;
+      if (sectRes.guardNotes?.length) guardNotes.push(...sectRes.guardNotes);
+      if (sectRes.penalties) sectPenalties = sectRes.penalties;
+    }
     if (isFailure) {
-      for (const k of ['addMartialArts', 'addNeigong', 'addGears', 'addItems']) {
+      for (const k of ['addMartialArts', 'addNeigong', 'addGears', 'newEquipment', 'addItems', 'newItems']) {
         if (Array.isArray(batch[k]) && batch[k].length > 0) guardNotes.push(`下签禁获：剥离 ${k}`);
       }
       if (Array.isArray(batch.upgradeLayers) && batch.upgradeLayers.some((u) => Number(u?.delta ?? 1) > 0)) {
@@ -377,12 +685,12 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
         target.layer = clamp(target.layer + 1, 1, 9);
       }
 
-      for (const rawGear of (Array.isArray(batch.addGears) ? batch.addGears : [])) {
+      for (const rawGear of [...(Array.isArray(batch.addGears) ? batch.addGears : []), ...(Array.isArray(batch.newEquipment) ? batch.newEquipment : [])]) {
         if (!rawGear || typeof rawGear !== 'object') continue;
         const cleanName = stripLayerSuffix(rawGear.name);
-        if (!cleanName || hasBlacklistedTerm(cleanName, rawGear.summary, rawGear.tier)) { guardNotes.push(`黑名单或空名拦截器具：${rawGear.name || ''}`); continue; }
+        if (!cleanName) continue;
         const comp = lookupCompendium(compendiumLookup, 'gear', rawGear.id, cleanName);
-        const gear = sanitizeGearEntry({ ...(comp || {}), ...rawGear, id: comp?.id || rawGear.id, name: comp?.name || cleanName });
+        const gear = resolveBatchDynamic('gear', rawGear, comp, playerNeili, compendiumLookup, guardNotes);
         if (!gear) continue;
         if (Object.values(nextDossier.equipment).some((e) => e?.id === gear.id) || nextDossier.bag.gears.some((g) => g.id === gear.id)) continue;
         if (quota.newGear >= 2) { guardNotes.push(`单回合限额：超出获取器具上限，丢弃「${gear.name}」`); continue; }
@@ -396,11 +704,12 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
         quota.newGear += 1;
       }
 
-      for (const rawItem of (Array.isArray(batch.addItems) ? batch.addItems : [])) {
+      for (const rawItem of [...(Array.isArray(batch.addItems) ? batch.addItems : []), ...(Array.isArray(batch.newItems) ? batch.newItems : [])]) {
         if (!rawItem || typeof rawItem !== 'object') continue;
         const cleanName = stripLayerSuffix(rawItem.name);
-        if (!cleanName || hasBlacklistedTerm(cleanName, rawItem.summary, rawItem.effectHint)) { guardNotes.push(`黑名单或空名拦截物品：${rawItem.name || ''}`); continue; }
-        const entry = buildItemEntry(rawItem, lookupCompendium(compendiumLookup, 'item', rawItem.id, cleanName), 5);
+        if (!cleanName) continue;
+        const comp = lookupCompendium(compendiumLookup, 'item', rawItem.id, cleanName);
+        const entry = resolveBatchDynamic('item', rawItem, comp, playerNeili, compendiumLookup, guardNotes);
         if (!entry) continue;
         if (!quota.itemKeys.has(entry.id) && quota.itemKeys.size >= 2) { guardNotes.push(`单回合限额：超出物品种类上限，丢弃「${entry.name}」`); continue; }
         quota.itemKeys.add(entry.id);
@@ -436,5 +745,5 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
   const sync = computeSyncedGearAttr({ ...caps, prevEquipment, nextEquipment: nextDossier.equipment });
   const changed = JSON.stringify(prevDossier) !== JSON.stringify(nextDossier)
     || sync.nextGearAttr !== caps.currentGearVal || sync.nextGearMax !== caps.currentGearMax;
-  return { nextDossier, nextGearAttr: sync.nextGearAttr, nextGearMax: sync.nextGearMax, guardNotes, changed };
+  return { nextDossier, nextGearAttr: sync.nextGearAttr, nextGearMax: sync.nextGearMax, guardNotes, sectPenalties, changed };
 }

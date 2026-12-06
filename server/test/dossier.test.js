@@ -8,6 +8,8 @@ import {
   LAYER_LABELS,
   BRACKET_LAYER_RE,
   MECHANIC_LEAK_RE,
+  GEAR_TIER_BOUNDS,
+  VALID_GEAR_TRAITS,
   formatLayerLabel,
   stripLayerSuffix,
   createEmptyPlayerDossier,
@@ -18,6 +20,10 @@ import {
   switchActiveNeigong,
   equipDossierGear,
   unequipDossierSlot,
+  applySectAction,
+  sanitizeDynamicEntry,
+  computeDerivedStats,
+  useDossierItem,
   applyDossierChanges
 } from '../utils/dossierEngine.js';
 
@@ -105,7 +111,15 @@ test('空骨架生成与旧档兜底消毒：sanitizePlayerDossier 完备性校�
     martialArts: [],
     neigong: { activeId: null, learned: [] },
     equipment: { weapon: null, armor: null, accessory: null },
-    bag: { gears: [], items: [] }
+    bag: { gears: [], items: [] },
+    sectProfile: {
+      sectId: 'none',
+      sectName: '江湖散人',
+      rank: 'none',
+      contribution: 0,
+      status: 'free',
+      formerSects: []
+    }
   });
   assert.deepEqual(sanitizePlayerDossier(null), empty);
 
@@ -340,7 +354,9 @@ test('5 道防幻觉硬闸门：下签剥离、限额、黑名单、空壳与典
   assert.equal(okRes.nextDossier.equipment.weapon.id, 'eq_bailian_sword');
   assert.equal(okRes.nextDossier.bag.gears.length, 1);
   assert.equal(okRes.nextDossier.bag.items.find((i) => i.id === 'item_jinchuang').qty, 7);
-  assert.equal(okRes.nextDossier.bag.items.find((i) => i.id === 'item_letter').qty, 1);
+  const letterItem = okRes.nextDossier.bag.items.find((i) => i.name === '火漆密信');
+  assert.equal(letterItem.qty, 1);
+  assert.equal(letterItem.id.startsWith('dyn_item_'), true);
   assert.equal(okRes.nextGearAttr, 125); // 35 + 90
 });
 
@@ -409,5 +425,206 @@ test('已有武学追加招式限额、autoEquip 置换旧装、消耗归零移�
     story: mockStory
   });
   assert.equal(noopRes.changed, false);
+});
+
+test('门派档案与单师门硬锁：状态归一化、未出师禁再拜、出师后再拜、叛师触发惩罚', () => {
+  const legacyNone = sanitizePlayerDossier({ sectProfile: { status: 'none' } });
+  assert.equal(legacyNone.sectProfile.status, 'free');
+  const legacyDisc = sanitizePlayerDossier({ sectProfile: { sectId: 'wudang', sectName: '武当派', status: 'disciple' } });
+  assert.equal(legacyDisc.sectProfile.status, 'active');
+
+  const d0 = createEmptyPlayerDossier();
+  d0.martialArts.push({ id: 'luohan_quan', name: '罗汉拳', layer: 2, moves: { real: [{ id: 'm1', name: '罗汉伏虎' }], feint: [], parry: [], rage: [] } });
+
+  const joinRes = applySectAction(d0, { action: 'join', sectId: 'shaolin', sectName: '少林派', rank: '外门弟子' });
+  assert.equal(joinRes.applied, true);
+  assert.equal(joinRes.nextDossier.sectProfile.status, 'active');
+
+  const lockedRes = applySectAction(joinRes.nextDossier, { action: 'join', sectId: 'wudang', sectName: '武当派' });
+  assert.equal(lockedRes.applied, false);
+  assert.equal(lockedRes.nextDossier.sectProfile.sectId, 'shaolin');
+  assert.equal(lockedRes.guardNotes[0], '须先体面出师或叛师，方可另投新门');
+
+  const promRes = applySectAction(joinRes.nextDossier, { action: 'promote', rank: '内门弟子', contributionDelta: 50 });
+  assert.equal(promRes.nextDossier.sectProfile.rank, '内门弟子');
+  assert.equal(promRes.nextDossier.sectProfile.contribution, 50);
+
+  const gradRes = applySectAction(promRes.nextDossier, { action: 'graduate' });
+  assert.equal(gradRes.applied, true);
+  assert.equal(gradRes.nextDossier.sectProfile.status, 'graduated');
+  assert.equal(gradRes.nextDossier.sectProfile.rank, 'graduated');
+  assert.equal(gradRes.nextDossier.sectProfile.formerSects[0].exitType, 'graduated');
+  assert.equal(gradRes.nextDossier.martialArts.length, 1);
+
+  const rejoinRes = applySectAction(gradRes.nextDossier, { action: 'join', sectId: 'wudang', sectName: '武当派' });
+  assert.equal(rejoinRes.applied, true);
+  assert.equal(rejoinRes.nextDossier.sectProfile.sectId, 'wudang');
+
+  const betrayRes = applyDossierChanges({
+    gameState: { playerAttributes: { gear: 0 }, playerAttributeMax: { gear: 200 }, playerDossier: rejoinRes.nextDossier },
+    dossierChanges: { sectChange: { action: 'betray' } },
+    story: mockStory
+  });
+  assert.equal(betrayRes.nextDossier.sectProfile.status, 'traitor');
+  assert.equal(betrayRes.nextDossier.sectProfile.sectId, 'none');
+  assert.equal(betrayRes.nextDossier.sectProfile.sectName, '江湖散人');
+  assert.equal(betrayRes.nextDossier.sectProfile.formerSects.at(-1).exitType, 'betrayed');
+  assert.equal(betrayRes.sectPenalties.notorietyDelta, 25);
+  assert.equal(betrayRes.sectPenalties.dcTier, 'deadly');
+  assert.equal(betrayRes.sectPenalties.clockSpec.segments, 6);
+  assert.equal(betrayRes.sectPenalties.clockSpec.title, '武当派清理门户');
+});
+
+test('四档品阶边界与 LLM 动态生成四步双保险：限流、Clamp、词条白名单与命名空间隔离', () => {
+  assert.equal(VALID_GEAR_TRAITS.includes('破甲'), true);
+  assert.deepEqual(GEAR_TIER_BOUNDS.奇珍.weapon.rollMod, [2, 2]);
+
+  // neili = 10 (<20): 奇珍降为良品, atk 钳制 14, rollMod 钳制 1, 黑名单词回退安全名, 词条过滤, dyn_eq_ 隔离
+  const wLow = sanitizeDynamicEntry('gear', {
+    id: 'eq_hack',
+    name: '灵气飞剑',
+    slot: 'weapon',
+    tier: '奇珍',
+    stats: { weaponType: '剑法', atk: 99, rollMod: 5, traits: ['利刃', '仙器'] }
+  }, 10);
+  assert.equal(wLow.tier, '良品');
+  assert.equal(wLow.name, '无名精铁器');
+  assert.equal(wLow.id.startsWith('dyn_eq_'), true);
+  assert.equal(wLow.stats.atk, 14);
+  assert.equal(wLow.stats.rollMod, 1);
+  assert.deepEqual(wLow.stats.traits, ['利刃']);
+
+  // neili = 40 (20~79): 奇珍降为百炼; neili = 100 (>=80): 放行奇珍
+  const accMid = sanitizeDynamicEntry('gear', {
+    name: '墨玉扳指',
+    slot: 'accessory',
+    tier: '奇珍',
+    stats: { neiliBonus: 99, compBonus: 99, karmaBonus: 99, notorietyMod: -50 }
+  }, 40);
+  assert.equal(accMid.tier, '百炼');
+  assert.equal(Object.keys(accMid.stats).length, 2);
+  assert.equal(accMid.stats.neiliBonus, 25);
+
+  const wHigh = sanitizeDynamicEntry('gear', {
+    name: '玄铁重刀',
+    slot: 'weapon',
+    tier: '奇珍',
+    stats: { weaponType: '刀法', atk: 88, rollMod: 4 }
+  }, 100);
+  assert.equal(wHigh.tier, '奇珍');
+  assert.equal(wHigh.stats.atk, 42);
+  assert.equal(wHigh.stats.rollMod, 2);
+
+  // 动态物品 Clamp 与黑名单回退
+  const dynPill = sanitizeDynamicEntry('item', {
+    name: '筑基灵丹',
+    category: 'consumable',
+    effects: { attrDelta: { neili: 50, hp: 500, injury: -150 }, nextRollBuff: { rollMod: 6, tag: '飞升' } }
+  }, 10);
+  assert.equal(dynPill.name, '江湖药散');
+  assert.equal(dynPill.id.startsWith('dyn_item_'), true);
+  assert.equal(dynPill.effects.attrDelta.neili, 18);
+  assert.equal(dynPill.effects.attrDelta.hp, 120);
+  assert.equal(dynPill.effects.attrDelta.injury, -60);
+  assert.equal(dynPill.effects.nextRollBuff.rollMod, 2);
+
+  // applyDossierChanges 兼容 newEquipment / newItems 并按 playerNeili 限流
+  const batchRes = applyDossierChanges({
+    gameState: {
+      playerAttributes: { gear: 0, neili: 15 },
+      playerAttributeMax: { gear: 200 },
+      playerDossier: createEmptyPlayerDossier()
+    },
+    dossierChanges: {
+      newEquipment: [{ name: '赤铜宝剑', slot: 'weapon', tier: '奇珍', stats: { weaponType: '剑法', atk: 50, rollMod: 3 } }],
+      newItems: [{ name: '草莽续命散', effects: { attrDelta: { hp: 200, neili: 30 } } }]
+    },
+    compendiumLookup: mockCompendium
+  });
+  assert.equal(batchRes.nextDossier.bag.gears[0].tier, '良品');
+  assert.equal(batchRes.nextDossier.bag.gears[0].id.startsWith('dyn_eq_'), true);
+  assert.equal(batchRes.nextDossier.bag.items[0].id.startsWith('dyn_item_'), true);
+  assert.equal(batchRes.nextDossier.bag.items[0].effects.attrDelta.neili, 18);
+});
+
+test('装备数值聚合 computeDerivedStats 与物品确定性结算 useDossierItem', () => {
+  const legacyZero = computeDerivedStats({ equipment: { weapon: { id: 'old', gearBonus: 40 }, armor: null, accessory: null } });
+  assert.equal(legacyZero.totalAtk, 0);
+  assert.equal(legacyZero.combatRollMod, 0);
+
+  const derived = computeDerivedStats({
+    equipment: {
+      weapon: { stats: { atk: 36, rollMod: 3 } },
+      armor: { stats: { def: 16, maxHpBonus: 40, stealthMod: 2 } },
+      accessory: { stats: { neiliBonus: 10, compBonus: 5, karmaBonus: 8, notorietyMod: -4 } }
+    }
+  });
+  assert.equal(derived.totalAtk, 36);
+  assert.equal(derived.totalDef, 16);
+  assert.equal(derived.maxHpBonus, 40);
+  assert.equal(derived.combatRollMod, 2); // 封顶 2
+  assert.equal(derived.stealthRollMod, 2);
+  assert.equal(derived.neiliBonus, 10);
+  assert.equal(derived.notorietyMod, -4);
+
+  const dossier = createEmptyPlayerDossier();
+  dossier.equipment.armor = { id: 'arm_1', name: '软甲', slot: 'armor', gearBonus: 50, stats: { def: 12, maxHpBonus: 30, stealthMod: 0 } };
+  dossier.bag.items.push(
+    {
+      id: 'item_pill', name: '九花玉露丸', category: 'consumable', qty: 1, useMode: 'instant',
+      effects: { attrDelta: { hp: 60, injury: -40, neili: 8 } },
+      narrativeCue: '药力化开四肢百骸。'
+    },
+    {
+      id: 'item_caltrop', name: '铁蒺藜', category: 'consumable', qty: 2, useMode: 'combat_buff',
+      effects: { nextRollBuff: { rollMod: 2, tag: '暗器' } }
+    },
+    {
+      id: 'item_manual', name: '太极拳谱', category: 'manual', qty: 1, useMode: 'study',
+      req: { minComp: 10 },
+      effects: { attrDelta: { comprehension: 2 }, unlockArtId: 'taiji_quan' }
+    },
+    {
+      id: 'item_token', name: '青铜令牌', category: 'curio', qty: 1, useMode: 'curio',
+      narrativeCue: '背面刻着门派暗记。'
+    }
+  );
+
+  const gs = {
+    playerAttributes: { hp: 85, injury: 20, neili: 10, comprehension: 5 },
+    playerAttributeMax: { hp: 100 }
+  };
+
+  // 1. 吃药回血去内伤（hp 上限含装备 +30 = 130）且归 0 移除
+  const pillRes = useDossierItem(dossier, 'item_pill', gs, mockCompendium);
+  assert.equal(pillRes.ok, true);
+  assert.equal(pillRes.nextAttributes.hp, 130);
+  assert.equal(pillRes.nextAttributes.injury, 0);
+  assert.equal(pillRes.nextAttributes.neili, 18);
+  assert.equal(pillRes.nextDossier.bag.items.some((i) => i.id === 'item_pill'), false);
+  assert.equal(pillRes.itemEvent.includes('九花玉露丸'), true);
+
+  // 2. 暗器挂 Buff
+  const buffRes = useDossierItem(pillRes.nextDossier, 'item_caltrop', { ...gs, playerAttributes: pillRes.nextAttributes }, mockCompendium);
+  assert.equal(buffRes.ok, true);
+  assert.equal(buffRes.activeBuffsDelta.rollMod, 2);
+  assert.equal(buffRes.nextDossier.bag.items.find((i) => i.id === 'item_caltrop').qty, 1);
+
+  // 3. 秘籍前置条件拦截（悟性 5 < 10）
+  const reqFail = useDossierItem(buffRes.nextDossier, 'item_manual', gs, mockCompendium);
+  assert.equal(reqFail.ok, false);
+  assert.equal(reqFail.reason.includes('悟性不足'), true);
+  assert.equal(reqFail.nextDossier.bag.items.some((i) => i.id === 'item_manual'), true);
+
+  // 4. 秘籍满足条件解锁武学
+  const manualOk = useDossierItem(buffRes.nextDossier, 'item_manual', { playerAttributes: { ...gs.playerAttributes, comprehension: 12 } }, mockCompendium);
+  assert.equal(manualOk.ok, true);
+  assert.equal(manualOk.unlockedArt.kind, 'martial');
+  assert.equal(manualOk.nextDossier.martialArts.some((a) => a.id === 'taiji_quan'), true);
+
+  // 5. 奇物使用不消耗
+  const curioRes = useDossierItem(manualOk.nextDossier, 'item_token', gs, mockCompendium);
+  assert.equal(curioRes.ok, true);
+  assert.equal(curioRes.nextDossier.bag.items.find((i) => i.id === 'item_token').qty, 1);
 });
 

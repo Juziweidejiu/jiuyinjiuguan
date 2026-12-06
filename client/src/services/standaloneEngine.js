@@ -6,7 +6,8 @@ import {
   applyAttributeMaxChanges,
   VALID_DISPOSITIONS,
   resolveFallbackDisposition,
-  isDossierEnabledStory
+  isDossierEnabledStory,
+  sanitizeNpcExtensions
 } from '../utils/gameState';
 import {
   resolveFateRoll,
@@ -18,7 +19,10 @@ import {
 import {
   createEmptyPlayerDossier,
   applyDossierChanges,
-  sanitizeNarrativeText
+  sanitizeNarrativeText,
+  computeDerivedStats,
+  useDossierItem as resolveDossierItemUse,
+  normalizeName
 } from '../utils/dossierEngine';
 import {
   createCompendiumLookup,
@@ -63,6 +67,317 @@ export const getStoryDetail = (storyId) => {
   return all.find(s => s.id === storyId) || DEFAULT_STORIES[0];
 };
 
+const CODEX_OVERLAY_PREFIX = 'ltrpg_codex_overlay_';
+const VALID_CODEX_BUCKETS = new Set(['npcs', 'equipment', 'items']);
+const VALID_OVERLAY_NPC_TIERS = new Set(['mortal', 'novice', 'adept', 'master', 'grandmaster']);
+const OVERLAY_NPC_TIER_ALIASES = { grassroots: 'mortal', elite: 'adept' };
+const VALID_OVERLAY_EQUIP_SLOTS = new Set(['weapon', 'armor', 'accessory']);
+const VALID_OVERLAY_EQUIP_TIERS = new Set(['凡品', '良品', '百炼', '奇珍']);
+const VALID_OVERLAY_ITEM_CATEGORIES = new Set(['consumable', 'manual', 'curio']);
+const VALID_OVERLAY_ITEM_USE_MODES = new Set(['instant', 'combat_buff', 'study', 'curio']);
+const OVERLAY_L0_L1_BLACKLIST_RE = /灵气|灵力|灵脉|灵石|筑基|炼气|金丹|元婴|化神|渡劫|飞升|法宝|飞剑|雷劫|洞天福地|灵根|叮|宿主|系统面板|任务已发放|奖励已到账|恭喜宿主|签到|抽卡|氪金|属性点|经验值|魂穿|金币|银币|元宝|钻石|点券|魔力|法力值|血瓶|哥布林|史莱姆|超古代|远古文明|失落科技|先祖遗迹|青铜守卫|古代傀儡|瞳孔骤缩|倒吸一口凉气|桀桀|血雾弥漫|脑浆迸裂|嘴角勾起一抹弧度|恐怖如斯|气息暴涨|节节攀升|传世|走火入魔|石桥镇|六合行会|天工匠门|芦洲|漕帮|发条木甲|山魈|胶妖|箱魅/;
+
+const sanitizeOverlayStoryId = (storyId) => {
+  const cleaned = String(storyId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+  return cleaned || 'default';
+};
+
+const createEmptyOfflineOverlay = (storyId) => {
+  const resolvedId = typeof storyId === 'string' && storyId.trim()
+    ? storyId.trim()
+    : sanitizeOverlayStoryId(storyId);
+  return { storyId: resolvedId, updatedAt: '', npcs: [], equipment: [], items: [] };
+};
+
+const hashOverlayString = (str) => {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  const input = String(str || '');
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b) >>> 0;
+  }
+  return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0').slice(0, 2)}`;
+};
+
+const normalizeOfflineCodexId = (rawId, bucket, name) => {
+  const trimmed = typeof rawId === 'string' ? rawId.trim() : '';
+  if (trimmed) {
+    const cleaned = trimmed.replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]/g, '_').replace(/^_+|_+$/g, '');
+    if (cleaned.startsWith('codex_') && cleaned.length > 6) return cleaned;
+    if (cleaned) return `codex_${cleaned}`;
+    return `codex_${hashOverlayString(trimmed)}`;
+  }
+  return `codex_${hashOverlayString(`${bucket}:${name}`)}`;
+};
+
+const containsOverlayBlacklistedText = (value) => {
+  if (typeof value === 'string') return OVERLAY_L0_L1_BLACKLIST_RE.test(value);
+  if (Array.isArray(value)) return value.some((item) => containsOverlayBlacklistedText(item));
+  if (value && typeof value === 'object') {
+    return Object.values(value).some((v) => containsOverlayBlacklistedText(v));
+  }
+  return false;
+};
+
+const cleanOverlayStringList = (rawList, maxLen = Infinity) => {
+  if (!Array.isArray(rawList)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of rawList) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+    if (out.length >= maxLen) break;
+  }
+  return out;
+};
+
+const sanitizeOverlayStats = (rawStats) => {
+  if (!rawStats || typeof rawStats !== 'object' || Array.isArray(rawStats)) return {};
+  const stats = {};
+  for (const [k, v] of Object.entries(rawStats)) {
+    if (typeof v === 'number' && Number.isFinite(v)) stats[k] = v;
+    else if (typeof v === 'string' && v.trim()) stats[k] = v.trim();
+    else if (Array.isArray(v)) stats[k] = cleanOverlayStringList(v);
+  }
+  return stats;
+};
+
+const sanitizeOverlayReq = (rawReq) => {
+  if (!rawReq || typeof rawReq !== 'object' || Array.isArray(rawReq)) return {};
+  const req = {};
+  for (const [k, v] of Object.entries(rawReq)) {
+    const num = Number(v);
+    if (Number.isFinite(num) && num >= 0) req[k] = num;
+  }
+  return req;
+};
+
+const sanitizeOverlayEffects = (rawEffects) => {
+  if (!rawEffects || typeof rawEffects !== 'object' || Array.isArray(rawEffects)) {
+    return { attrDelta: {}, nextRollBuff: null, unlockArtId: null };
+  }
+  const attrDelta = {};
+  if (rawEffects.attrDelta && typeof rawEffects.attrDelta === 'object' && !Array.isArray(rawEffects.attrDelta)) {
+    for (const [k, v] of Object.entries(rawEffects.attrDelta)) {
+      const num = Number(v);
+      if (Number.isFinite(num)) attrDelta[k] = num;
+    }
+  }
+  let nextRollBuff = null;
+  if (rawEffects.nextRollBuff && typeof rawEffects.nextRollBuff === 'object' && !Array.isArray(rawEffects.nextRollBuff)) {
+    const rollMod = Number(rawEffects.nextRollBuff.rollMod);
+    const tag = typeof rawEffects.nextRollBuff.tag === 'string' ? rawEffects.nextRollBuff.tag.trim() : '';
+    if (Number.isFinite(rollMod)) {
+      nextRollBuff = { rollMod, ...(tag ? { tag } : {}) };
+    }
+  }
+  const unlockArtId = typeof rawEffects.unlockArtId === 'string' && rawEffects.unlockArtId.trim()
+    ? rawEffects.unlockArtId.trim()
+    : null;
+  return { attrDelta, nextRollBuff, unlockArtId };
+};
+
+const sanitizeOfflineOverlayEntry = (bucket, rawEntry, id) => {
+  const name = rawEntry.name.trim().slice(0, 40);
+  if (bucket === 'npcs') {
+    const rawTier = typeof rawEntry.tier === 'string' ? rawEntry.tier.trim().toLowerCase() : '';
+    const mappedTier = OVERLAY_NPC_TIER_ALIASES[rawTier] || rawTier;
+    const tier = VALID_OVERLAY_NPC_TIERS.has(mappedTier) ? mappedTier : 'mortal';
+    const rawSect = typeof rawEntry.sectId === 'string' ? rawEntry.sectId.trim() : '';
+    const sectId = rawSect && !['null', 'undefined', 'n/a', '无'].includes(rawSect.toLowerCase())
+      ? rawSect.slice(0, 40)
+      : 'none';
+    const bioSource = typeof rawEntry.bio === 'string'
+      ? rawEntry.bio
+      : (typeof rawEntry.description === 'string' ? rawEntry.description : '');
+    return {
+      id,
+      name,
+      title: typeof rawEntry.title === 'string' ? rawEntry.title.trim().slice(0, 40) : '',
+      sectId,
+      tier,
+      quirk: typeof rawEntry.quirk === 'string' ? rawEntry.quirk.trim().slice(0, 60) : '',
+      teachableArts: cleanOverlayStringList(rawEntry.teachableArts),
+      lootTags: cleanOverlayStringList(rawEntry.lootTags, 3),
+      bio: bioSource.trim(),
+      disposition: 'neutral',
+      status: 'alive'
+    };
+  }
+  if (bucket === 'equipment') {
+    const slot = VALID_OVERLAY_EQUIP_SLOTS.has(rawEntry.slot) ? rawEntry.slot : 'weapon';
+    const tier = VALID_OVERLAY_EQUIP_TIERS.has(rawEntry.tier) ? rawEntry.tier : '凡品';
+    return {
+      id,
+      name,
+      slot,
+      tier,
+      stats: sanitizeOverlayStats(rawEntry.stats),
+      summary: typeof rawEntry.summary === 'string' ? rawEntry.summary.trim() : ''
+    };
+  }
+  const category = VALID_OVERLAY_ITEM_CATEGORIES.has(rawEntry.category) ? rawEntry.category : 'consumable';
+  const useMode = VALID_OVERLAY_ITEM_USE_MODES.has(rawEntry.useMode) ? rawEntry.useMode : 'instant';
+  return {
+    id,
+    name,
+    category,
+    useMode,
+    req: sanitizeOverlayReq(rawEntry.req),
+    effects: sanitizeOverlayEffects(rawEntry.effects),
+    narrativeCue: typeof rawEntry.narrativeCue === 'string' ? rawEntry.narrativeCue.trim() : '',
+    summary: typeof rawEntry.summary === 'string' ? rawEntry.summary.trim() : ''
+  };
+};
+
+const getSafeLocalStorage = () => {
+  try {
+    if (typeof localStorage === 'undefined' || !localStorage) return null;
+    if (typeof localStorage.getItem !== 'function' || typeof localStorage.setItem !== 'function') return null;
+    return localStorage;
+  } catch {
+    return null;
+  }
+};
+
+export const getOfflineCodexOverlay = (storyId) => {
+  const empty = createEmptyOfflineOverlay(storyId);
+  const storage = getSafeLocalStorage();
+  if (!storage) return empty;
+  try {
+    const raw = storage.getItem(`${CODEX_OVERLAY_PREFIX}${sanitizeOverlayStoryId(storyId)}`);
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return empty;
+    return {
+      storyId: typeof parsed.storyId === 'string' && parsed.storyId.trim() ? parsed.storyId.trim() : empty.storyId,
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '',
+      npcs: Array.isArray(parsed.npcs) ? parsed.npcs : [],
+      equipment: Array.isArray(parsed.equipment) ? parsed.equipment : [],
+      items: Array.isArray(parsed.items) ? parsed.items : []
+    };
+  } catch {
+    return empty;
+  }
+};
+
+const saveOfflineCodexOverlay = (storyId, overlay) => {
+  const storage = getSafeLocalStorage();
+  if (!storage) return;
+  storage.setItem(`${CODEX_OVERLAY_PREFIX}${sanitizeOverlayStoryId(storyId)}`, JSON.stringify(overlay));
+};
+
+export const promoteOfflineCodexEntry = (storyId, bucket, rawEntry) => {
+  if (typeof storyId !== 'string' || !storyId.trim()) {
+    return { ok: false, error: '无效的剧本 ID' };
+  }
+  if (!VALID_CODEX_BUCKETS.has(bucket)) {
+    return { ok: false, error: '非法收录分类，仅支持 npcs/equipment/items' };
+  }
+  if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) {
+    return { ok: false, error: '条目数据格式非法' };
+  }
+  if (typeof rawEntry.name !== 'string' || !rawEntry.name.trim()) {
+    return { ok: false, error: '条目名称不能为空' };
+  }
+  if (containsOverlayBlacklistedText(rawEntry)) {
+    return { ok: false, error: '条目包含明代写实武侠禁用词，已被拦截' };
+  }
+
+  const normalizedId = normalizeOfflineCodexId(rawEntry.id, bucket, rawEntry.name.trim());
+  const entry = sanitizeOfflineOverlayEntry(bucket, rawEntry, normalizedId);
+  const overlay = getOfflineCodexOverlay(storyId);
+  const list = overlay[bucket].filter((item) => item && item.id !== normalizedId);
+  list.push(entry);
+  overlay[bucket] = list;
+  overlay.updatedAt = new Date().toISOString();
+  saveOfflineCodexOverlay(storyId, overlay);
+  return { ok: true, entry, overlay };
+};
+
+export const deleteOfflineCodexEntry = (storyId, bucket, entryId) => {
+  const overlay = getOfflineCodexOverlay(storyId);
+  if (!VALID_CODEX_BUCKETS.has(bucket) || typeof entryId !== 'string' || !entryId.trim()) {
+    return { ok: false, error: '非法的删除分类或条目 ID', overlay };
+  }
+  const targetId = entryId.trim();
+  const nextList = overlay[bucket].filter((item) => item && item.id !== targetId);
+  if (nextList.length !== overlay[bucket].length) {
+    overlay[bucket] = nextList;
+    overlay.updatedAt = new Date().toISOString();
+    saveOfflineCodexOverlay(storyId, overlay);
+  }
+  return { ok: true, overlay };
+};
+
+const createOfflineCompendiumLookup = (storyId) => {
+  const base = createCompendiumLookup();
+  const overlay = storyId ? getOfflineCodexOverlay(storyId) : null;
+  const findOverlay = (list, idOrName) => {
+    if (!Array.isArray(list) || typeof idOrName !== 'string' || !idOrName.trim()) return null;
+    const raw = idOrName.trim();
+    const norm = normalizeName(raw);
+    return list.find((e) => e && (e.id === raw || e.name === raw || (norm && normalizeName(e.name) === norm))) || null;
+  };
+  return {
+    findMartial: base.findMartial,
+    findNeigong: base.findNeigong,
+    findGear: (idOrName) => base.findGear(idOrName) || findOverlay(overlay?.equipment, idOrName),
+    findItem: (idOrName) => base.findItem(idOrName) || findOverlay(overlay?.items, idOrName)
+  };
+};
+
+export const useOfflineDossierItem = (gameState, itemId) => {
+  if (!gameState || typeof gameState !== 'object' || !gameState.playerDossier) {
+    return { ok: false, reason: '当前剧本未开启武学行囊档案' };
+  }
+  const lookup = createOfflineCompendiumLookup(gameState.storyId);
+  const res = resolveDossierItemUse(gameState.playerDossier, itemId, gameState, lookup);
+  if (!res.ok) {
+    return { ok: false, reason: res.reason || '物品使用失败' };
+  }
+
+  const prevBuffs = Array.isArray(gameState.activeBuffs) ? gameState.activeBuffs : [];
+  let nextActiveBuffs = [...prevBuffs];
+  if (res.activeBuffsDelta && typeof res.activeBuffsDelta === 'object') {
+    const buffId = `buff_${res.activeBuffsDelta.sourceItemId || itemId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    nextActiveBuffs.push({
+      id: buffId,
+      label: res.activeBuffsDelta.tag || res.activeBuffsDelta.sourceItemName || '临阵增益',
+      actionClass: res.activeBuffsDelta.actionClass || 'all',
+      rollMod: res.activeBuffsDelta.rollMod,
+      sourceItemId: res.activeBuffsDelta.sourceItemId,
+      sourceItemName: res.activeBuffsDelta.sourceItemName
+    });
+  }
+
+  const prevEvents = Array.isArray(gameState.pendingItemEvents) ? gameState.pendingItemEvents : [];
+  const nextPendingItemEvents = res.itemEvent
+    ? [...prevEvents, res.itemEvent].slice(-3)
+    : [...prevEvents].slice(-3);
+
+  const nextGameState = {
+    ...gameState,
+    playerDossier: res.nextDossier,
+    playerAttributes: res.nextAttributes,
+    activeBuffs: nextActiveBuffs,
+    pendingItemEvents: nextPendingItemEvents
+  };
+
+  return {
+    ok: true,
+    gameState: nextGameState,
+    itemEvent: res.itemEvent,
+    unlockedArt: res.unlockedArt,
+    guardNotes: res.guardNotes || []
+  };
+};
+
 export const initGameState = (story) => {
   const playerAttrs = {};
   const playerAttrMax = {};
@@ -96,6 +411,31 @@ export const initGameState = (story) => {
 
   const activeNpcs = Array.isArray(story.startNode?.activeNpcs) ? [...story.startNode.activeNpcs] : [];
 
+  const overlay = getOfflineCodexOverlay(story.id);
+  (overlay.npcs || []).forEach((npc) => {
+    if (!npc || typeof npc !== 'object' || !npc.id || npcs[npc.id]) return;
+    npcs[npc.id] = {
+      name: npc.name || npc.id,
+      title: npc.title || '',
+      description: npc.bio || npc.description || '',
+      bio: npc.bio || '',
+      sectId: npc.sectId || 'none',
+      tier: npc.tier || 'mortal',
+      quirk: npc.quirk || '',
+      teachableArts: Array.isArray(npc.teachableArts) ? [...npc.teachableArts] : [],
+      lootTags: Array.isArray(npc.lootTags) ? [...npc.lootTags] : [],
+      location: '江湖各处',
+      innerThought: '',
+      shortTermGoal: '',
+      longTermGoal: '',
+      disposition: 'neutral',
+      stanceIntent: '',
+      isDynamic: true,
+      isCodexOverlay: true,
+      status: {}
+    };
+  });
+
   const initialHistory = [];
   if (story.startNode?.text) {
     initialHistory.push({
@@ -126,6 +466,8 @@ export const initGameState = (story) => {
     chaosCooldown: 0,
     pendingHooks: [],
     worldClocks: [],
+    activeBuffs: [],
+    pendingItemEvents: [],
     currentChoices: choices
   };
   if (isDossierEnabledStory(story, null)) {
@@ -410,6 +752,17 @@ export const fetchLLMDirector = async ({
     : buildDirectorChaosPromptBlock({ gameState });
 
   const dossierEnabled = isDossierEnabledStory(story, gameState);
+  const derivedStats = dossierEnabled ? computeDerivedStats(gameState.playerDossier) : null;
+  const sectProfile = dossierEnabled ? gameState.playerDossier?.sectProfile : null;
+  const pendingItemEvents = Array.isArray(gameState.pendingItemEvents)
+    ? gameState.pendingItemEvents.filter(Boolean).slice(-3)
+    : [];
+  const pendingItemEventsBlock = pendingItemEvents.length > 0
+    ? `\n\n【本幕前序物品使用即时事件（须在本次正文自然呼应并消化）】：\n${pendingItemEvents.map(e => `- ${typeof e === 'string' ? e : (e.summary || e.text || JSON.stringify(e))}`).join('\n')}`
+    : '';
+  const dossierDerivedContext = dossierEnabled
+    ? `\n主角门派身份：${sectProfile?.sectName || '江湖散人'}（阶位:${sectProfile?.rank || 'none'} | 贡献:${sectProfile?.contribution ?? 0} | 状态:${sectProfile?.status || 'free'}）\n装备衍生战力：攻击+${derivedStats.totalAtk} | 防御+${derivedStats.totalDef} | 气血上限+${derivedStats.maxHpBonus} | 交手骰修正${derivedStats.combatRollMod >= 0 ? `+${derivedStats.combatRollMod}` : derivedStats.combatRollMod} | 潜踪骰修正${derivedStats.stealthRollMod >= 0 ? `+${derivedStats.stealthRollMod}` : derivedStats.stealthRollMod}`
+    : '';
   const compendiumBlock = dossierEnabled
     ? buildCompendiumContextBlock({
       gameState,
@@ -423,7 +776,11 @@ export const fetchLLMDirector = async ({
     ? `\n\n【武学行囊与叙事隔离铁律】：
 1. 交手拆招须在返回 JSON 的隐藏推演槽 "combatEval" 中暗自推演起手、变招、架挡与刚柔劲路克制（绝不写入正文与历史）。
 2. "storyText" 正文与 NPC 对白严禁出现“实招、虚招、架招、怒招、阳刚属性、阴柔属性、太极相性”及“(第X层)”等机制标签与括号层数后缀，必须写出具体武学名称与传统动作白描。
-3. 主角武学、内功、佩带器具与行囊物品变更须通过 "dossierChanges" 增量字段返回（无变化可省略或传 {}），优先选用参考典籍 ID；若名录外自创须守明代写实武侠且填齐招式结构。`
+3. 主角武学、内功、佩带器具与行囊物品变更须通过 "dossierChanges" 增量字段返回（无变化可省略或传 {}），优先选用参考典籍 ID；若名录外自创须守明代写实武侠且填齐招式结构。
+4. 【四档品阶装备/物品/动态 NPC 生成规则预算表】：
+   - 装备边界（凡品/良品/百炼/奇珍，按内力<20限良品/<80限百炼）：凡品(兵atk2~6,甲def1~4/hp+0~10,饰单项≤5)；良品(兵atk7~14/roll+0~1,甲def5~10/hp+10~25,饰单项≤12)；百炼(兵atk15~26/roll+1~2,甲def11~18/hp+25~50,饰单项≤25)；奇珍(兵atk27~42/roll+2,甲def19~28/hp+50~90,饰单项≤45)。武器带 weaponType 与 traits(易损/利刃/破甲/轻灵/断金/淬毒/隐匿/固本)，动态 ID 用 dyn_eq_。
+   - 物品规范：须含 category(consumable|manual|curio)、useMode(instant|combat_buff|study|curio)、effects({attrDelta,nextRollBuff,unlockArtId})、narrativeCue，动态 ID 用 dyn_item_。
+   - 动态 NPC：newNpc 须带 id(dyn_开头)、tier(mortal|novice|adept|master|grandmaster，新手村上限 adept)、sectId、quirk(≤60字)、teachableArts(mortal/novice限1，adept限2)、lootTags(≤3)。`
     : '';
   const dossierSchemaBlock = dossierEnabled
     ? `
@@ -436,11 +793,11 @@ export const fetchLLMDirector = async ({
 世界观背景详情：${story.description}
 全局属性规则定义：${JSON.stringify(story.globalAttributes || [])}
 主角当前全套属性数值：${JSON.stringify(gameState.playerAttributes || {})}
-主角当前属性上限：${JSON.stringify(gameState.playerAttributeMax || {})}
+主角当前属性上限：${JSON.stringify(gameState.playerAttributeMax || {})}${dossierDerivedContext}
 当前已知登场 NPC 状态、心声与态度：${JSON.stringify(npcsContext, null, 2)}
 当前剧情时间：${gameState.currentTime || '第1天 开始'}
 当前地点：${gameState.currentLocation || '未知地点'}
-当前主线核心目标：${gameState.questStatus || '探索世界'}${activeTriggersText || ''}${effectiveChaosBlock ? `\n\n${effectiveChaosBlock}` : ''}${compendiumBlock ? `\n\n${compendiumBlock}` : ''}${dossierPromptRules}
+当前主线核心目标：${gameState.questStatus || '探索世界'}${activeTriggersText || ''}${pendingItemEventsBlock}${effectiveChaosBlock ? `\n\n${effectiveChaosBlock}` : ''}${compendiumBlock ? `\n\n${compendiumBlock}` : ''}${dossierPromptRules}
 
 请注意：日常修炼/交手/历练的属性增量应循序渐进（通常 ±1~±8）；当且仅当主角达成境界突破、修习更高阶武学/内功或锻造/换装更强兵刃、威望跨阶时，可通过 attributeMaxChanges 适当提升对应拥有 hardMax 的属性上限。clockUpdates 为可选字段，仅在需要新建或推进暗流时钟时返回。nextSuggestedChoices 须返回 3 个具体可感、互不重复的行动建议（每条 22 字以内，不剧透成败，禁含出戏机制词）。
 请根据玩家的行动输入推进剧情，并必须以严格的 JSON 对象返回，不要包含 Markdown 代码块标记（如 \`\`\`json）：
@@ -649,12 +1006,21 @@ export const executeAction = async ({
   const { activePromptsText: activeTriggersText, matchedTriggers } = evaluateActiveTriggers(currentGameState, story, inputStr);
 
   const nextTurnCount = (Number.isFinite(currentGameState.turnCount) ? currentGameState.turnCount : 0) + 1;
+  const dossierEnabled = isDossierEnabledStory(story, currentGameState);
+  const derivedStats = dossierEnabled ? computeDerivedStats(currentGameState.playerDossier) : undefined;
   const fateResult = resolveFateRoll({
     playerInput: inputStr,
     gameState: currentGameState,
     story,
-    stance
+    stance,
+    derivedStats,
+    activeBuffs: currentGameState.activeBuffs
   });
+  if (Array.isArray(fateResult.consumedBuffIds) && fateResult.consumedBuffIds.length > 0) {
+    const consumedSet = new Set(fateResult.consumedBuffIds);
+    currentGameState.activeBuffs = (Array.isArray(currentGameState.activeBuffs) ? currentGameState.activeBuffs : [])
+      .filter(b => b && !consumedSet.has(b.id));
+  }
   const oracleResult = evaluateChaosOracle({
     gameState: currentGameState,
     storyId: story?.id,
@@ -719,9 +1085,43 @@ export const executeAction = async ({
     }
   };
 
-  const oracleEvent = oracleResult.triggeredOracle || null;
+  const applyGuaranteedAndReckless = ({ hpBefore, injuryBefore, nearDeathTriggered = false } = {}) => {
+    if (fateResult.guaranteedGain && typeof fateResult.guaranteedGain === 'object') {
+      const { comprehension, gritBonus } = fateResult.guaranteedGain;
+      if (Number(comprehension) > 0) {
+        applyAttributeChanges(currentGameState, story, { player: { comprehension: Number(comprehension) } });
+      }
+      if (Number(gritBonus) > 0) {
+        const hasGritAttr = Array.isArray(story?.globalAttributes) && story.globalAttributes.some(a => a?.key === 'gritBonus' || a?.key === 'grit');
+        if (hasGritAttr) {
+          const targetKey = story.globalAttributes.some(a => a?.key === 'gritBonus') ? 'gritBonus' : 'grit';
+          applyAttributeChanges(currentGameState, story, { player: { [targetKey]: Number(gritBonus) } });
+        } else {
+          currentGameState.gritBonus = (Number(currentGameState.gritBonus) || 0) + Number(gritBonus);
+        }
+      }
+    }
+    if (fateResult.recklessCost && typeof fateResult.recklessCost === 'object') {
+      const hpAfter = Number(currentGameState.playerAttributes?.hp ?? hpBefore ?? 0);
+      const appliedHpLoss = Math.max(0, (Number(hpBefore) || 0) - hpAfter);
+      const needHpLoss = Number(fateResult.recklessCost.hpLoss) || 0;
+      if (!nearDeathTriggered && needHpLoss > appliedHpLoss && currentGameState.playerAttributes?.hp !== undefined) {
+        const extraHpLoss = needHpLoss - appliedHpLoss;
+        const actualExtra = hpAfter > 0 ? Math.min(extraHpLoss, Math.max(0, hpAfter - 1)) : 0;
+        if (actualExtra > 0) {
+          applyAttributeChanges(currentGameState, story, { player: { hp: -actualExtra } });
+        }
+      }
+      const injuryAfter = Number(currentGameState.playerAttributes?.injury ?? injuryBefore ?? 0);
+      const appliedInjuryGain = Math.max(0, injuryAfter - (Number(injuryBefore) || 0));
+      const needInjury = Number(fateResult.recklessCost.injuryDelta) || 0;
+      if (needInjury > appliedInjuryGain) {
+        applyAttributeChanges(currentGameState, story, { player: { injury: needInjury - appliedInjuryGain } });
+      }
+    }
+  };
 
-  const dossierEnabled = isDossierEnabledStory(story, currentGameState);
+  const oracleEvent = oracleResult.triggeredOracle || null;
 
   if (parsed && typeof parsed.storyText === 'string' && parsed.storyText.trim().length > 0) {
     const triggerGrants = (matchedTriggers || [])
@@ -735,18 +1135,23 @@ export const executeAction = async ({
       story
     });
 
+    const hpBefore = currentGameState.playerAttributes?.hp;
+    const injuryBefore = currentGameState.playerAttributes?.injury;
     applyAttributeMaxChanges(currentGameState, story, guardedDirector.attributeMaxChanges);
     applyAttributeChanges(currentGameState, story, guardedDirector.attributeChanges);
+    applyGuaranteedAndReckless({ hpBefore, injuryBefore, nearDeathTriggered });
 
     let dossierGuardNotes = [];
+    const extraClockUpdates = [];
     if (dossierEnabled) {
       const dossierResult = applyDossierChanges({
         gameState: currentGameState,
+        playerNeili: Number(currentGameState.playerAttributes?.neili ?? 0) || 0,
         dossierChanges: guardedDirector.dossierChanges,
         triggerGrants,
         fateResult,
         story,
-        compendiumLookup: createCompendiumLookup()
+        compendiumLookup: createOfflineCompendiumLookup(story?.id || currentGameState.storyId)
       });
       currentGameState.playerDossier = dossierResult.nextDossier;
       const hasGearAttr = Array.isArray(story?.globalAttributes) && story.globalAttributes.some(a => a?.key === 'gear');
@@ -757,19 +1162,42 @@ export const executeAction = async ({
         }
         currentGameState.playerAttributeMax.gear = dossierResult.nextGearMax;
       }
+      if (dossierResult.sectPenalties && typeof dossierResult.sectPenalties === 'object') {
+        const { notorietyDelta, clockSpec } = dossierResult.sectPenalties;
+        if (Number(notorietyDelta)) {
+          const hasNotorietyAttr = Array.isArray(story?.globalAttributes) && story.globalAttributes.some(a => a?.key === 'notoriety');
+          if (hasNotorietyAttr) {
+            applyAttributeChanges(currentGameState, story, { player: { notoriety: Number(notorietyDelta) } });
+          } else if (currentGameState.playerAttributes?.notoriety !== undefined) {
+            currentGameState.playerAttributes.notoriety = Math.max(0, (Number(currentGameState.playerAttributes.notoriety) || 0) + Number(notorietyDelta));
+          }
+        }
+        if (clockSpec && typeof clockSpec === 'object') {
+          extraClockUpdates.push(clockSpec);
+        }
+      }
       dossierGuardNotes = dossierResult.guardNotes || [];
     }
 
+    const combinedClockUpdates = [
+      ...(Array.isArray(guardedDirector.clockUpdates) ? guardedDirector.clockUpdates : []),
+      ...extraClockUpdates
+    ];
     const finalClockResult = advanceWorldClocks({
       gameState: currentGameState,
       fateResult,
       oracleResult,
-      directorClockUpdates: guardedDirector.clockUpdates,
+      directorClockUpdates: combinedClockUpdates.length > 0 ? combinedClockUpdates : guardedDirector.clockUpdates,
       turnCount: nextTurnCount
     });
 
     if (guardedDirector.newNpc && typeof guardedDirector.newNpc === 'object' && guardedDirector.newNpc.id && guardedDirector.newNpc.name) {
       const { id, name, description, status, disposition, stanceIntent } = guardedDirector.newNpc;
+      const npcExt = sanitizeNpcExtensions(guardedDirector.newNpc, currentGameState.npcs[id], {
+        id,
+        currentLocation: currentGameState.currentLocation || '',
+        isNewNpc: !currentGameState.npcs[id]
+      });
       currentGameState.npcs[id] = {
         name,
         description: description || '',
@@ -780,7 +1208,8 @@ export const executeAction = async ({
         disposition: VALID_DISPOSITIONS.has(disposition) ? disposition : resolveFallbackDisposition({ status: status || {} }),
         stanceIntent: typeof stanceIntent === 'string' ? stanceIntent : '',
         isDynamic: true,
-        status: status || {}
+        status: status || {},
+        ...npcExt
       };
     }
 
@@ -797,6 +1226,7 @@ export const executeAction = async ({
     currentGameState.chaosCooldown = oracleResult.nextCooldown;
     currentGameState.pendingHooks = oracleResult.nextPendingHooks;
     currentGameState.worldClocks = finalClockResult.worldClocks;
+    currentGameState.pendingItemEvents = [];
 
     recordPlayerActionAndTriggers();
     currentGameState.history.push({
@@ -848,11 +1278,17 @@ export const executeAction = async ({
     };
   }
 
+  applyGuaranteedAndReckless({
+    hpBefore: currentGameState.playerAttributes?.hp,
+    injuryBefore: currentGameState.playerAttributes?.injury,
+    nearDeathTriggered: false
+  });
   currentGameState.turnCount = nextTurnCount;
   currentGameState.chaosLevel = oracleResult.nextChaosLevel;
   currentGameState.chaosCooldown = oracleResult.nextCooldown;
   currentGameState.pendingHooks = oracleResult.nextPendingHooks;
   currentGameState.worldClocks = preClockResult.worldClocks;
+  currentGameState.pendingItemEvents = [];
 
   const reasonSuffix = fallbackReason ? ` [调试详情: ${fallbackReason}]` : '';
   const FALLBACK_TEXT = `（你的这一步行动没有得到清晰的后续反馈${reasonSuffix}，但世界依然在前行。周围的人似乎都警惕起来。）`;

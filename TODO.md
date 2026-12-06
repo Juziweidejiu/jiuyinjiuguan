@@ -7,7 +7,7 @@
 
 ## 进行中 / 当前排期（P0 / P1）
 
-- （暂无进行中 P0/P1 任务，待从 Backlog 认领或新增。）
+_暂无进行中 P0 / P1 任务。_
 
 ---
 
@@ -21,6 +21,10 @@
 
 ## 已完成里程碑（近期摘要）
 
+- [x] **FEAT-004**：《问剑九阴：江湖草莽》独立剧本（`jiuyin_mortal.json`）与双端同构全机制重构（三档 DC/搏命/12&2 极值/3 层神谕池 + 门派锁/四档品阶数值化/动态生成四步 Clamp/`useDossierItem` + 外置只增 Codex Overlay 扩展池），经独立红队 QA 复测销单 **PASS**。
+  - [x] **FIX-006**：补齐 `server/index.js` `/api/game/action` 对动态 `newNpc` 接入 `sanitizeNpcExtensions` 与新手村/传功锁校验，附服务端回归测试。
+  - [x] **FIX-007**：双端 `normalizeCodexId`（`server/utils/codexOverlay.js` & `client/src/services/standaloneEngine.js`）保留中文字符并兜底短哈希，消除 `dyn_eq_<中文>`/`dyn_item_<中文>` 坍缩覆盖与状态丢失，附双端回归测试。
+  - [x] **FEEL-003**：`chaosEngine.js` `classifyDifficultyTier` 中 `hasHostileMaster` 已同时涵盖 `'master'` 与 `'grandmaster'`（宗师）触发 `deadly` DC，双端同步并附单测。
 - [x] **FEAT-003**：本地 TTS 旁白+对白双声线自动配音（服务端多协议代理 `/api/tts/status` & `/api/tts/speak` + `ttsSegmenter` 双声线去引号切片 + `ttsPlayer` 并发预加载/代理回落直连/`AbortController` 停播释放 + `TtsSettingsTab` 设置与试听 + `App.jsx` 顶栏静音/气泡朗读与全生命周期打断），经全新独立红队 QA 验收 **PASS**。
 - [x] **FEAT-002**：反重力式古卷 `A/B/C` 抉择卡片与末项自定义 `D`（`ActionChoicesPanel.jsx` + `App.jsx` 行动栏集成 + 双端 `nextSuggestedChoices` 生成/`currentChoices` 存档持久化 + 开局 3 选），经全新独立红队 QA 验收 **PASS**。
 - [x] **PLAN-004**：《九阴残卷》正文去出戏隔离 + 全空开局武学/内功/装备/物品账本（`playerDossier`）+ 双端精简典籍库与派生速查手册 + 左侧三页签与点招入框交互，经全新独立红队 QA 验收 **PASS**。

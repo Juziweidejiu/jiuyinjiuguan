@@ -14,7 +14,11 @@ import {
   evaluateActiveTriggers,
   fetchLLMDirector,
   fetchWorldStateTracker,
-  executeAction
+  executeAction,
+  useOfflineDossierItem,
+  getOfflineCodexOverlay,
+  promoteOfflineCodexEntry,
+  deleteOfflineCodexEntry
 } from './standaloneEngine';
 import { createEmptyPlayerDossier } from '../utils/dossierEngine';
 import * as clientChaosEngine from '../utils/chaosEngine';
@@ -25,6 +29,7 @@ const sha256File = (relPath) => crypto.createHash('sha256').update(fs.readFileSy
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('standaloneEngine', () => {
@@ -688,5 +693,338 @@ describe('standaloneEngine', () => {
       randomSpy.mockRestore();
       fetchMock.mockRestore();
     }
+  });
+
+  it('settles useOfflineDossierItem deterministically and caps pendingItemEvents to 3', () => {
+    const story = getStoryDetail('jiuyin_mortal');
+    const { gameState } = initGameState(story);
+    expect(gameState.activeBuffs).toEqual([]);
+    expect(gameState.pendingItemEvents).toEqual([]);
+
+    const missingRes = useOfflineDossierItem(gameState, 'non_existent_item');
+    expect(missingRes.ok).toBe(false);
+    expect(missingRes.reason).toContain('未找到');
+
+    gameState.playerAttributes.hp = 60;
+    gameState.playerAttributes.injury = 20;
+    gameState.playerDossier.bag.items = [
+      {
+        id: 'item_jinchuang',
+        name: '金创伤药',
+        category: 'consumable',
+        useMode: 'instant',
+        qty: 2,
+        req: {},
+        effects: { attrDelta: { hp: 25, injury: -10 }, nextRollBuff: null, unlockArtId: null },
+        narrativeCue: '敷上药粉，伤口清凉止血。'
+      },
+      {
+        id: 'item_smoke_bomb',
+        name: '石灰迷烟包',
+        category: 'consumable',
+        useMode: 'combat_buff',
+        qty: 3,
+        req: {},
+        effects: { attrDelta: {}, nextRollBuff: { rollMod: 2, tag: '迷烟掩护' }, unlockArtId: null },
+        narrativeCue: '袖中扣紧药包，随时可扬尘脱身。'
+      }
+    ];
+
+    const res1 = useOfflineDossierItem(gameState, 'item_jinchuang');
+    expect(res1.ok).toBe(true);
+    expect(res1.gameState.playerAttributes.hp).toBe(85);
+    expect(res1.gameState.playerAttributes.injury).toBe(10);
+    expect(res1.gameState.playerDossier.bag.items.find(i => i.id === 'item_jinchuang')?.qty).toBe(1);
+    expect(res1.itemEvent).toContain('金创伤药');
+    expect(res1.gameState.pendingItemEvents.length).toBe(1);
+
+    const res2 = useOfflineDossierItem(res1.gameState, 'item_smoke_bomb');
+    expect(res2.ok).toBe(true);
+    expect(res2.gameState.activeBuffs.length).toBe(1);
+    expect(res2.gameState.activeBuffs[0].rollMod).toBe(2);
+    expect(res2.gameState.activeBuffs[0].actionClass).toBe('all');
+    expect(res2.gameState.pendingItemEvents.length).toBe(2);
+
+    const res3 = useOfflineDossierItem(res2.gameState, 'item_smoke_bomb');
+    const res4 = useOfflineDossierItem(res3.gameState, 'item_smoke_bomb');
+    expect(res4.ok).toBe(true);
+    expect(res4.gameState.pendingItemEvents.length).toBe(3);
+    expect(res4.gameState.pendingItemEvents[0]).toContain('石灰迷烟包');
+  });
+
+  it('reads, promotes, deletes offline codex overlay safely and merges NPCs on initGameState', () => {
+    // 1. Safe fallback when localStorage is unavailable
+    vi.stubGlobal('localStorage', undefined);
+    const noStorageOverlay = getOfflineCodexOverlay('jiuyin_mortal');
+    expect(noStorageOverlay).toEqual({
+      storyId: 'jiuyin_mortal',
+      updatedAt: '',
+      npcs: [],
+      equipment: [],
+      items: []
+    });
+
+    // Stub clean in-memory localStorage for offline overlay persistence checks
+    const store = {};
+    vi.stubGlobal('localStorage', {
+      getItem: (k) => (k in store ? store[k] : null),
+      setItem: (k, v) => { store[k] = String(v); },
+      removeItem: (k) => { delete store[k]; },
+      clear: () => { Object.keys(store).forEach(k => delete store[k]); }
+    });
+
+    // 2. Reject invalid bucket or L0/L1 blacklisted terms
+    expect(promoteOfflineCodexEntry('jiuyin_mortal', 'bad_bucket', { name: '甲' }).ok).toBe(false);
+    expect(promoteOfflineCodexEntry('jiuyin_mortal', 'npcs', { name: '散修', bio: '灵气充盈欲筑基' }).ok).toBe(false);
+
+    // 3. Promote NPC (strips session state, forces neutral/alive, normalizes codex_ prefix)
+    const npcPromo = promoteOfflineCodexEntry('jiuyin_mortal', 'npcs', {
+      id: 'dyn_ferryman',
+      name: '渡口老陈',
+      title: '摆渡人',
+      sectId: 'none',
+      tier: 'elite',
+      quirk: '摇橹前必先吐一口浓痰试风向',
+      teachableArts: ['五虎断门刀'],
+      lootTags: ['船桨', '碎银'],
+      bio: '太湖老船夫。',
+      disposition: 'hostile',
+      status: 'dead',
+      innerThought: '不应保留',
+      location: '码头'
+    });
+    expect(npcPromo.ok).toBe(true);
+    expect(npcPromo.entry.id).toBe('codex_dyn_ferryman');
+    expect(npcPromo.entry.tier).toBe('adept');
+    expect(npcPromo.entry.disposition).toBe('neutral');
+    expect(npcPromo.entry.status).toBe('alive');
+    expect(npcPromo.entry.innerThought).toBeUndefined();
+    expect(npcPromo.entry.location).toBeUndefined();
+
+    // Promote item & equipment
+    const eqPromo = promoteOfflineCodexEntry('jiuyin_mortal', 'equipment', {
+      id: 'eq_iron_staff',
+      name: '熟铜短棍',
+      slot: 'weapon',
+      tier: '良品',
+      stats: { weaponType: '棍棒', atk: 9, rollMod: 1, traits: ['固本'] }
+    });
+    expect(eqPromo.ok).toBe(true);
+    expect(eqPromo.entry.id).toBe('codex_eq_iron_staff');
+
+    const stored = getOfflineCodexOverlay('jiuyin_mortal');
+    expect(stored.npcs.length).toBe(1);
+    expect(stored.equipment.length).toBe(1);
+
+    // 4. initGameState merges overlay NPCs off-stage without overwriting template IDs
+    const customStory = {
+      id: 'jiuyin_mortal',
+      title: '测试剧本',
+      description: '明代江湖',
+      enableDossier: true,
+      globalAttributes: [{ key: 'hp', name: '气血', default: 100, min: 0, max: 100 }],
+      npcTemplates: [
+        { id: 'codex_dyn_ferryman', name: '主剧本已有同名同ID人物', disposition: 'friendly' }
+      ],
+      startNode: { text: '开局', currentTime: '第1天', currentLocation: '苏州', questStatus: '历练', activeNpcs: [] }
+    };
+    const promoSecond = promoteOfflineCodexEntry('jiuyin_mortal', 'npcs', {
+      id: 'codex_dyn_smith',
+      name: '范铁匠',
+      bio: '隐居打铁'
+    });
+    expect(promoSecond.ok).toBe(true);
+
+    const init = initGameState(customStory);
+    expect(init.gameState.npcs.codex_dyn_ferryman.name).toBe('主剧本已有同名同ID人物');
+    expect(init.gameState.npcs.codex_dyn_smith).toBeDefined();
+    expect(init.gameState.npcs.codex_dyn_smith.disposition).toBe('neutral');
+    expect(init.gameState.activeNpcs).not.toContain('codex_dyn_smith');
+    expect(init.gameState.activeBuffs).toEqual([]);
+    expect(init.gameState.pendingItemEvents).toEqual([]);
+
+    // 5. Delete entry
+    const delRes = deleteOfflineCodexEntry('jiuyin_mortal', 'equipment', 'codex_eq_iron_staff');
+    expect(delRes.ok).toBe(true);
+    expect(getOfflineCodexOverlay('jiuyin_mortal').equipment.length).toBe(0);
+  });
+
+  it('preserves Chinese characters in offline codex dynamic IDs without collapsing or overwriting', () => {
+    const store = {};
+    vi.stubGlobal('localStorage', {
+      getItem: (k) => (k in store ? store[k] : null),
+      setItem: (k, v) => { store[k] = String(v); },
+      removeItem: (k) => { delete store[k]; },
+      clear: () => { Object.keys(store).forEach(k => delete store[k]); }
+    });
+    const eq1 = promoteOfflineCodexEntry('jiuyin_mortal', 'equipment', {
+      id: 'dyn_eq_玄铁重剑',
+      name: '玄铁重剑',
+      slot: 'weapon',
+      tier: '奇珍',
+      stats: { atk: 24, rollMod: 2 }
+    });
+    const eq2 = promoteOfflineCodexEntry('jiuyin_mortal', 'equipment', {
+      id: 'dyn_eq_青钢短刀',
+      name: '青钢短刀',
+      slot: 'weapon',
+      tier: '良品',
+      stats: { atk: 10, rollMod: 1 }
+    });
+
+    expect(eq1.ok).toBe(true);
+    expect(eq2.ok).toBe(true);
+    expect(eq1.entry.id).toBe('codex_dyn_eq_玄铁重剑');
+    expect(eq2.entry.id).toBe('codex_dyn_eq_青钢短刀');
+    expect(eq1.entry.id.slice(6)).toBe('dyn_eq_玄铁重剑');
+    expect(eq2.entry.id.slice(6)).toBe('dyn_eq_青钢短刀');
+
+    const it1 = promoteOfflineCodexEntry('jiuyin_mortal', 'items', {
+      id: 'dyn_item_玉露丸',
+      name: '玉露丸',
+      category: 'consumable',
+      useMode: 'instant'
+    });
+    const it2 = promoteOfflineCodexEntry('jiuyin_mortal', 'items', {
+      id: 'dyn_item_百草膏',
+      name: '百草膏',
+      category: 'consumable',
+      useMode: 'instant'
+    });
+
+    expect(it1.ok).toBe(true);
+    expect(it2.ok).toBe(true);
+    expect(it1.entry.id).toBe('codex_dyn_item_玉露丸');
+    expect(it2.entry.id).toBe('codex_dyn_item_百草膏');
+
+    const stored = getOfflineCodexOverlay('jiuyin_mortal');
+    expect(stored.equipment.length).toBe(2);
+    expect(stored.items.length).toBe(2);
+  });
+
+  it('executeAction consumes activeBuffs, injects/clears pendingItemEvents & budget prompt, and settles guaranteedGain/recklessCost/sectPenalties', async () => {
+    const story = {
+      id: 'jiuyin_mortal',
+      title: '江湖草莽测试',
+      description: '明代写实武侠',
+      enableDossier: true,
+      globalAttributes: [
+        { key: 'hp', name: '气血', default: 100, min: 0, max: 100, hardMax: 5000 },
+        { key: 'injury', name: '内伤', default: 0, min: 0, max: 100 },
+        { key: 'neili', name: '内力', default: 25, min: 0, max: 100, hardMax: 1000 },
+        { key: 'comprehension', name: '悟性', default: 5, min: 0, max: 200 },
+        { key: 'gear', name: '兵刃', default: 0, min: 0, max: 200, hardMax: 2000 },
+        { key: 'notoriety', name: '江湖风声', default: 0, min: 0, max: 100 }
+      ],
+      npcTemplates: [],
+      startNode: { text: '暮色沉沉。', currentTime: '第1天 戌时', currentLocation: '苏州城郊', questStatus: '求生', activeNpcs: [] }
+    };
+    const { gameState } = initGameState(story);
+    gameState.playerDossier.sectProfile = {
+      sectId: 'shaolin',
+      sectName: '少林派',
+      rank: '外门弟子',
+      contribution: 20,
+      status: 'active',
+      formerSects: []
+    };
+    gameState.playerDossier.equipment.weapon = {
+      id: 'eq_test_blade',
+      name: '精铁短刀',
+      slot: 'weapon',
+      tier: '良品',
+      gearBonus: 40,
+      stats: { weaponType: '刀法', atk: 10, rollMod: 1, traits: ['利刃'] }
+    };
+    gameState.playerDossier.bag.items = [
+      {
+        id: 'item_wine_buff',
+        name: '壮胆烧刀子',
+        category: 'consumable',
+        useMode: 'combat_buff',
+        qty: 1,
+        req: {},
+        effects: { attrDelta: {}, nextRollBuff: { rollMod: 2, tag: '烈酒壮胆' }, unlockArtId: null },
+        narrativeCue: '一口烈酒入喉，胆气陡生。'
+      }
+    ];
+
+    const used = useOfflineDossierItem(gameState, 'item_wine_buff');
+    expect(used.ok).toBe(true);
+    expect(used.gameState.activeBuffs.length).toBe(1);
+    expect(used.gameState.pendingItemEvents.length).toBe(1);
+
+    // 1. 搏命上签：验证 consumedBuffIds 剔除、derivedStats 生效、Prompt 注入、pendingItemEvents 清空、recklessCost 扣减
+    vi.spyOn(Math, 'random').mockReturnValue(0.95); // 6+6=12 crit great_success
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              storyText: '你借烈酒余劲拔刀破围，刀锋震退来敌，自身亦气血翻涌。',
+              attributeChanges: {},
+              nextSuggestedChoices: ['收刀调息']
+            })
+          }
+        }]
+      })
+    });
+
+    const res1 = await executeAction({
+      playerInput: '拔刀强攻围堵山门的恶徒',
+      gameState: used.gameState,
+      story,
+      config: { apiKey: 'test-key', baseUrl: 'https://api.example.com/v1' },
+      stance: 'reckless'
+    });
+
+    const prompt1 = JSON.parse(fetchMock.mock.calls[0][1].body).messages[0].content;
+    expect(prompt1).toContain('壮胆烧刀子');
+    expect(prompt1).toContain('少林派');
+    expect(prompt1).toContain('攻击+10');
+    expect(prompt1).toContain('四档品阶装备/物品/动态 NPC 生成规则预算表');
+
+    expect(res1.fateResult.consumedBuffIds.length).toBe(1);
+    expect(res1.fateResult.modifierBreakdown.some(m => m.label === '兵刃态势' && m.value === 1)).toBe(true);
+    expect(res1.gameState.activeBuffs).toEqual([]);
+    expect(res1.gameState.pendingItemEvents).toEqual([]);
+    // recklessCost (hp -8, injury +5) + crit guaranteedGain (comprehension +2)
+    expect(res1.gameState.playerAttributes.hp).toBe(92);
+    expect(res1.gameState.playerAttributes.injury).toBe(5);
+    expect(res1.gameState.playerAttributes.comprehension).toBe(7);
+
+    // 2. 叛师动作：验证 sectPenalties 结算 notoriety +25 与 清理门户 worldClocks
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              storyText: '你扯下僧衣转身离寺，从此与少林再无瓜葛。',
+              dossierChanges: {
+                sectChange: { action: 'betray' }
+              },
+              nextSuggestedChoices: ['连夜南下避风头']
+            })
+          }
+        }]
+      })
+    });
+
+    const res2 = await executeAction({
+      playerInput: '在山门前当众叛师离去',
+      gameState: res1.gameState,
+      story,
+      config: { apiKey: 'test-key', baseUrl: 'https://api.example.com/v1' },
+      stance: 'normal'
+    });
+
+    expect(res2.gameState.playerDossier.sectProfile.status).toBe('traitor');
+    expect(res2.gameState.playerAttributes.notoriety).toBe(25);
+    const sectClock = res2.clockEvents.worldClocks.find(c => c.title.includes('清理门户'));
+    expect(sectClock).toBeDefined();
+    expect(sectClock.segments).toBe(6);
+    expect(sectClock.progress).toBe(1);
   });
 });

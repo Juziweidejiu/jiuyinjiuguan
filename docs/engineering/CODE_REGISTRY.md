@@ -8,14 +8,16 @@
 
 | 文件路径 | 职责说明 | 关键导出 / 端点 |
 | :--- | :--- | :--- |
-| `server/index.js` | Express 主服务、LLM 导演/追踪/摘要/生图/TTS 代理端点、Basic Auth、静态托管（含 `playerDossier` 初始化、`dossierChanges` 落账与 `currentChoices` 抉择选项维护） | `/api/game/action`、`/api/tts/status`、`/api/tts/speak`、`fetchLLMDirector`、`fetchWorldStateTracker`、`compressHistory` |
-| `server/utils/gameState.js` | 服务端状态对齐、动态属性上限计算、Tracker 输出消毒与账本剧本判定 | `isDossierEnabledStory`、`reconcileGameStateWithStory`、`getEffectiveAttrMax`、`applyAttributeMaxChanges`、`sanitizeTrackerState`、`VALID_DISPOSITIONS`、`resolveFallbackDisposition` |
-| `server/utils/chaosEngine.js` | 高动荡沙盒核心纯函数（2d6 三段式裁决、分池神谕、暗流时钟、结局护栏、NPC 反制指令） | `classifyAction`、`resolveFateRoll`、`evaluateChaosOracle`、`advanceWorldClocks`、`buildDirectorChaosPromptBlock`、`enforceFateOutcomeGuard` |
-| `server/utils/jiuyinCompendium.js` | 《九阴残卷》双端同构精简典籍库（14 武学含四维招式、8 内功、10 装备、10 物品及上下文提示块生成） | `MARTIAL_SEED`、`NEIGONG_SEED`、`GEAR_SEED`、`ITEM_SEED`、`normalizeCompendiumName`、`findCompendiumEntry`、`createCompendiumLookup`、`buildCompendiumContextBlock` |
-| `server/utils/dossierEngine.js` | 双端同构武学与行囊账本引擎（增量变更结算、正名剥离层数、L0/L1 出戏词清洗、兵刃属性联动、装备穿脱与内功切换） | `createEmptyPlayerDossier`、`sanitizePlayerDossier`、`sanitizeNarrativeText`、`applyDossierChanges`、`switchActiveNeigong`、`equipDossierGear`、`unequipDossierSlot`、`calcEquippedGearFloor`、`computeSyncedGearAttr` |
+| `server/index.js` | Express 主服务、LLM 导演/追踪/摘要/生图/TTS 代理端点、Basic Auth、静态托管（含 `playerDossier` 落账、`pendingItemEvents` 注入与清空、Overlay 浅合并、`use-item` 与 `codex` 端点） | `/api/game/action`、`/api/game/use-item`、`/api/codex/:storyId`、`/api/codex/promote`、`/api/tts/status`、`/api/tts/speak`、`fetchLLMDirector`、`fetchWorldStateTracker`、`compressHistory` |
+| `server/utils/gameState.js` | 服务端状态对齐、动态属性上限计算、Tracker 输出消毒、动态 NPC 扩展字段消毒与传功阶位锁校验 | `isDossierEnabledStory`、`reconcileGameStateWithStory`、`getEffectiveAttrMax`、`applyAttributeMaxChanges`、`isValidTrackedString`、`sanitizeNpcExtensions`、`sanitizeTrackerState`、`VALID_DISPOSITIONS`、`VALID_NPC_TIERS`、`resolveFallbackDisposition` |
+| `server/utils/chaosEngine.js` | 高动荡沙盒核心纯函数（三档 DC、三姿态、`derivedStats`/`activeBuffs` 修正封顶、三层境界神谕、练功双轨与暗流时钟） | `DISPOSITION_LABELS`、`STANCE_CONFIG`、`DC_TIER_CONFIG`、`FATE_TIER_META`、`classifyAction`、`resolveFateRoll`、`evaluateChaosOracle`、`advanceWorldClocks`、`buildDirectorChaosPromptBlock`、`enforceFateOutcomeGuard` |
+| `server/utils/jiuyinCompendium.js` | 《九阴》双端同构典籍库（武学/内功/四档数值化装备/四模式物品种子、上下文提示块与动态预算表） | `MARTIAL_SEED`、`NEIGONG_SEED`、`GEAR_SEED`、`ITEM_SEED`、`normalizeCompendiumName`、`findCompendiumEntry`、`createCompendiumLookup`、`buildCompendiumContextBlock` |
+| `server/utils/dossierEngine.js` | 双端同构武学与行囊账本引擎（门派档案与叛师惩罚、四档品阶 Clamp、衍生属性聚合、确定性物品结算、`dyn_eq_`/`dyn_item_` 消毒与 L0/L1 清洗） | `createEmptyPlayerDossier`、`sanitizePlayerDossier`、`applySectAction`、`sanitizeNarrativeText`、`applyDossierChanges`、`computeDerivedStats`、`useDossierItem`、`sanitizeDynamicEntry`、`switchActiveNeigong`、`equipDossierGear`、`unequipDossierSlot`、`calcEquippedGearFloor`、`computeSyncedGearAttr` |
+| `server/utils/codexOverlay.js` | 外置只增 Overlay 扩展池持久化（黑名单过滤、原子写入、与基础典籍浅合并，不改写原始剧本 JSON） | `VALID_CODEX_BUCKETS`、`getCodexOverlayPath`、`readCodexOverlay`、`promoteCodexEntry`、`deleteCodexEntry`、`mergeOverlayWithCompendium` |
 | `server/utils/storyParser.js` | 剧本加载与解析校验 | `loadStoryFile` 等剧本解析方法 |
 | `server/utils/ttsProxy.js` | 本地/远程 TTS 服务多协议代理与连通性探测（OpenAI 兼容 / GPT-SoVITS v2 / Fish-Speech、超时与断流中止） | `VALID_TTS_PROVIDERS`、`normalizeTtsBaseUrl`、`buildTtsUpstreamSpec`、`probeTtsStatus`、`synthesizeTtsSpeech` |
 | `server/stories/jiuyin_sandbox.json` | 《九阴残卷》开放沙盒剧本定义（启用 `enableDossier`、10 项量化成长、16 条触发器含 `grantDossier`、L0/L1 文案铁律） | `enableDossier`、`globalAttributes`、`triggers`、`startNode` |
+| `server/stories/jiuyin_mortal.json` | 《问剑九阴：江湖草莽》独立草莽开局剧本（白板起家、五阶境界、门派生态、20 条四轨触发器与九阴暗线） | `enableDossier`、`globalAttributes`、`triggers`、`startNode` |
 
 ---
 
@@ -23,8 +25,8 @@
 
 | 文件路径 | 职责说明 | 关键导出 |
 | :--- | :--- | :--- |
-| `client/src/services/standaloneEngine.js` | 纯前端/离线独立跑团引擎（与服务端主循环保持规则一致，含 `playerDossier` 落账、出戏词清洗与 `currentChoices` 选项同步） | `initGameState`、`executeAction`、`fetchLLMDirector`、`fetchWorldStateTracker`、`evaluateActiveTriggers`、`applyAttributeChanges` |
-| `client/src/utils/gameState.js` | 前端状态对齐、动态属性上限、Tracker 消毒与账本剧本判定工具 | `isDossierEnabledStory`、`reconcileGameStateWithStory`、`getEffectiveAttrMax`、`applyAttributeMaxChanges`、`sanitizeTrackerState` |
+| `client/src/services/standaloneEngine.js` | 纯前端/离线独立跑团引擎（对齐服务端主循环、`pendingItemEvents`、离线 Overlay 扩展池与确定性物品结算） | `initGameState`、`executeAction`、`fetchLLMDirector`、`fetchWorldStateTracker`、`evaluateActiveTriggers`、`applyAttributeChanges`、`getOfflineCodexOverlay`、`promoteOfflineCodexEntry`、`deleteOfflineCodexEntry`、`useOfflineDossierItem` |
+| `client/src/utils/gameState.js` | 前端状态对齐、动态属性上限、Tracker 与动态 NPC 扩展字段消毒工具 | `isDossierEnabledStory`、`reconcileGameStateWithStory`、`getEffectiveAttrMax`、`applyAttributeMaxChanges`、`sanitizeNpcExtensions`、`sanitizeTrackerState` |
 | `client/src/utils/chaosEngine.js` | 服务端 `chaosEngine.js` 的浏览器零依赖同构镜像 | 与 `server/utils/chaosEngine.js` 完全一致（SHA256 同构校验） |
 | `client/src/utils/jiuyinCompendium.js` | 服务端 `jiuyinCompendium.js` 的浏览器零依赖同构镜像 | 与 `server/utils/jiuyinCompendium.js` 完全一致（SHA256 同构校验） |
 | `client/src/utils/dossierEngine.js` | 服务端 `dossierEngine.js` 的浏览器零依赖同构镜像 | 与 `server/utils/dossierEngine.js` 完全一致（SHA256 同构校验） |
@@ -39,12 +41,12 @@
 
 | 文件路径 | 职责说明 | 关键导出 |
 | :--- | :--- | :--- |
-| `client/src/App.jsx` | 主舞台、导航栏快捷字号/字体/主题/配音切换、剧情消息流、气泡朗读/打断、武学行囊/抉择面板交互回调与 `renderNarrativeContent` | `App`、`READING_FONT_MODES` |
+| `client/src/App.jsx` | 主舞台、导航栏快捷切换、剧情消息流、双端物品使用（`use-item` / `useOfflineDossierItem`）、收录入志（`codex/promote`）与状态提示横幅接线 | `App`、`READING_FONT_MODES` |
 | `client/src/components/ActionChoicesPanel.jsx` | 古卷 A/B/C + 自定义末项行动抉择面板（支持折叠收起、点选直接行事、填入输入框微调与聚焦自定义输入） | `ActionChoicesPanel` |
-| `client/src/components/StatusPanel.jsx` | 主角行迹与根骨修为展示（含 `enableDossier` 驱动的「行迹 / 武学 / 行囊」三页签、`layoutMode` 分段、`attr-cap-badge` 极境角标与组合 `WorldSituationPanel`） | `StatusPanel` |
+| `client/src/components/StatusPanel.jsx` | 主角行迹、门派身份（`sectProfile`）与衍生战力摘要展示（含三页签、`layoutMode` 分段、`attr-cap-badge` 与传透物品/收录回调） | `StatusPanel` |
 | `client/src/components/DossierMartialTab.jsx` | 左栏「武学」页签组件（已修内功切换、招式展开与直攻/破防/守御/绝杀四维徽标点按回填） | `DossierMartialTab` |
-| `client/src/components/DossierGearTab.jsx` | 左栏「行囊」页签组件（三槽位穿戴卸下、装备对比、丹药抄本奇珍一键填入或使用） | `DossierGearTab` |
-| `client/src/components/WorldSituationPanel.jsx` | 江湖暗流、世界时钟、生图进度条与可折叠江湖名录（在场置顶展开、离场折叠单行） | `WorldSituationPanel` |
+| `client/src/components/DossierGearTab.jsx` | 左栏「行囊」页签组件（三槽位穿戴卸下、四档品阶/攻防词条展示、丹药抄本【使用】结算与动态条目【收录入志】） | `DossierGearTab` |
+| `client/src/components/WorldSituationPanel.jsx` | 江湖暗流、世界时钟、生图进度条与可折叠江湖名录（在场置顶、动态 NPC 境界/门派标签展示与【收录入志】） | `WorldSituationPanel` |
 | `client/src/components/SettingsModal.jsx` | API / 追踪器 / ComfyUI / 语音配音（TTS）/ 外观排版实时预览弹窗 | `SettingsModal` |
 | `client/src/components/TtsSettingsTab.jsx` | 设置弹窗「🎙️ 语音配音」页签（3 协议预设切换、连通探测、音色填入、语速超时与双声线试听） | `TtsSettingsTab` |
 | `client/src/components/StoryCreator.jsx` | 剧本工坊可视化编辑器 | `StoryCreator` |

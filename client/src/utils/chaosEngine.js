@@ -5,9 +5,20 @@
 export const DISPOSITION_LABELS = { friendly: '友善', neutral: '中立', wary: '戒备', hostile: '敌对' };
 
 export const STANCE_CONFIG = {
-  cautious: { key: 'cautious', label: '稳妥', rollModifier: 1, chaosDelta: -2, riskNote: '稳扎稳打，收放有度' },
+  cautious: { key: 'cautious', label: '稳妥', rollModifier: 1, chaosDelta: -2, riskNote: '稳扎稳打，收放有度，保底稳妥但上签收益收敛' },
   normal: { key: 'normal', label: '寻常', rollModifier: 0, chaosDelta: 0, riskNote: '依势而行，不偏不倚' },
-  reckless: { key: 'reckless', label: '搏命', rollModifier: -1, chaosDelta: 8, riskNote: '孤注一掷，锋芒外露' }
+  reckless: { key: 'reckless', label: '搏命', rollModifier: 2, chaosDelta: 6, riskNote: '搏命强攻，以伤换胜，无论成败必付气血内伤代价', recklessCost: { hpLoss: 8, injuryDelta: 5 } }
+};
+
+export const DC_TIER_CONFIG = {
+  routine: { key: 'routine', label: '寻常', partialSuccessMin: 6, greatSuccessMin: 9, failureMax: 5 },
+  risky: { key: 'risky', label: '险事', partialSuccessMin: 7, greatSuccessMin: 10, failureMax: 6 },
+  deadly: { key: 'deadly', label: '绝险', partialSuccessMin: 8, greatSuccessMin: 11, failureMax: 7 }
+};
+
+const normalizeStance = (stance) => {
+  if (stance === 'desperate') return 'reckless';
+  return STANCE_CONFIG[stance] ? stance : 'normal';
 };
 
 export const FATE_TIER_META = {
@@ -18,14 +29,18 @@ export const FATE_TIER_META = {
 };
 
 const ACTION_RULES = [
-  { actionClass: 'conflict', reason: '涉及交手、冲突或强硬对抗', pattern: /拔刀|出剑|动手|偷袭|强攻|强行|夺路|突围|脱身|闪避|招架|还手|交手|切磋|比武|击杀|刺杀|硬闯|夺取|抢夺|反击|阻拦|暗器|放毒|格挡|破阵|拼命|搏杀|开火|射击|开枪|砍|劈|刺|砸/ },
+  { actionClass: 'conflict', reason: '涉及交手、冲突或强硬对抗', pattern: /拔刀|出剑|动手|偷袭|强攻|强行|夺路|突围|脱身|闪避|招架|还手|交手|切磋|比武|击杀|刺杀|硬闯|硬撼|单挑|挑战|夺取|抢夺|反击|阻拦|暗器|放毒|格挡|破阵|拼命|搏杀|开火|射击|开枪|砍|劈|刺|砸/ },
   { actionClass: 'stealth', reason: '涉及潜行、掩藏或暗中试探', pattern: /潜行|潜入|摸黑|跟踪|尾随|偷听|窃听|撬锁|偷窃|躲藏|隐匿|翻墙|夜探|乔装|易容|下药|迷药|潜伏|骇入|黑入/ },
-  { actionClass: 'craft', reason: '涉及练功、疗伤、铸兵或钻研破境', pattern: /练功|吐纳|打坐|运功|破境|突破|闭关|参悟|研读|残页|锻造|铸剑|修补|磨刀|配药|治伤|调息|疗伤|包扎|改装/ },
+  { actionClass: 'craft', reason: '涉及练功、疗伤、铸兵或钻研破境', pattern: /练功|吐纳|打坐|运功|习武|站桩|研习|破境|突破|闭关|参悟|强参|研读|残页|残卷|锻造|铸剑|修补|磨刀|配药|治伤|调息|疗伤|包扎|改装/ },
   { actionClass: 'explore', reason: '涉及险地搜查、解谜或探查线索', pattern: /探索|搜查|搜刮|翻找|入洞|下矿|禁地|密室|机关|陷阱|攀爬|涉水|追踪|拆解|验尸|探查/ },
   { actionClass: 'social', reason: '涉及交涉、盘问、施压或利益博弈', pattern: /威胁|勒索|套话|说服|讨价|讲价|欺瞒|威逼|贿赂|求医|赊账|结交|打听|打探|试探|谈判|质问|盘问|押镖|接单|交易/ }
 ];
 
-const ROUTINE_PATTERN = /闲聊|闲谈|寒暄|赶路|歇脚|喝茶|饮茶|喝水|吃干粮|整理行囊|收拾包袱|休息|睡觉|打盹|散步|看风景/;
+const ROUTINE_PATTERN = /闲聊|闲谈|寒暄|问路|买茶|买水|买酒|买干粮|买吃食|买寻常|购置寻常|买日用|赶路|歇脚|喝茶|饮茶|喝水|吃干粮|整理行囊|收拾包袱|休息|睡觉|打盹|散步|看风景/;
+const TRAINING_PATTERN = /练功|吐纳|打坐|运功|习武|站桩|研习|调息/;
+const DEADLY_INPUT_PATTERN = /宗师|掌门|门主|锦衣卫|厂卫|叛师|废功|清理门户|强参|高阶残卷|九阴真经|死战|硬撼/;
+const ROUTINE_INPUT_PATTERN = /打听|打探|套话|讨价|讲价|求医|结交|翻墙|练功|吐纳|打坐|运功|习武|站桩|调息|疗伤|包扎|磨刀|修补/;
+const RISKY_OVERRIDE_PATTERN = /偷袭|暗器|庄院|破境|突破|锻造|铸剑|强参|残卷|残页|威胁|勒索|威逼|欺瞒|贿赂|刺杀|硬闯|夺路|突围|拼命|搏杀/;
 
 const JIUYIN_ORACLE_POOL = [
   { id: 'oracle_cover_treasure', category: 'environment', title: '封皮藏宝', clockTitle: '荒窑藏宝草图', clockCategory: 'opportunity', consequence: '循旧话本封皮夹层抖落的草图寻去，可得荒窑陈酿竹叶青与前辈留银', prompt: '你在灯下翻检或修补旧话本时，脆裂的牛皮纸封皮夹层竟悄然抖落半张泛黄藏宝草图，墨迹标着城外荒窑一处暗窖，悄然引出一条寻宝岔路。' },
@@ -45,65 +60,188 @@ const GENERIC_ORACLE_POOL = [
   { id: 'oracle_generic_hazard', category: 'environment', title: '地势环境骤生险阻', clockTitle: '险境恶化逼近', clockCategory: 'threat', consequence: '周遭环境骤然恶化，退路收窄且行动受限', prompt: '天时地利骤变，狂风骤雨或险恶地形打乱原有节奏，稍有不慎便会陷于被动。' }
 ];
 
+const MORTAL_GRASSROOTS_ORACLES = [
+  { id: 'oracle_mortal_dojo_challenge', category: 'third_party', title: '武馆踢馆风波', clockTitle: '武馆外门踢馆', clockCategory: 'threat', consequence: '外地拳师上门踢馆折辱街坊武馆，若挺身护馆可得馆主厚谢', prompt: '临街武馆门前锣声急响，几名外乡硬手正踹碎木牌上门踢馆，馆主年迈气喘，街坊弟子连连退让。' },
+  { id: 'oracle_mortal_wounded_entrust', category: 'delayed_hook', title: '伤客临终托付', spawnsHook: true, hookLabel: '寄信寻亲之托', hookPrompt: '先前托付你半枚铜牌的伤客同门寻到此处，愿以一门粗浅外功要诀与碎银酬谢你当初义举！', prompt: '暗巷墙根一名胸口染血的走方客死死拽住你衣角，将半枚磨平的铜牌塞入你掌心，恳请你日后代送至城南老茶肆。' },
+  { id: 'oracle_mortal_black_market_manual', category: 'environment', title: '市井黑市残谱', clockTitle: '鬼市旧谱争抢', clockCategory: 'opportunity', consequence: '黑市摊角夹在旧账本中的残破拳谱引发几路混混暗盯，抢先识货可得真本', prompt: '晚市收摊前的破布摊上，一本沾满油渍的旧账册页间露出一页墨绘吐纳行气图，旁侧两名地痞也在斜眼打量。' },
+  { id: 'oracle_mortal_bailiff_extortion', category: 'betrayal', title: '官差借故盘剥', clockTitle: '县衙皂隶勒索', clockCategory: 'threat', consequence: '巡街皂隶借口路引查验强索茶水钱，不破财便要被扣押盘查', prompt: '两名提着水火棍的县衙皂隶堵住巷口，挑眉上下打量你包袱，冷笑着要查验路引与夹带违禁铁器。' },
+  { id: 'oracle_mortal_veteran_escort_tip', category: 'third_party', title: '老镖头随口点拨', clockTitle: '老镖头指点门道', clockCategory: 'opportunity', consequence: '卸甲归田的老镖头见你步履沉实，顺手点破你发力时的两处破绽', prompt: '茶棚角落独酌的独臂老镖头瞥见你起身提气的架势，淡淡开口点出你肩肘虚浮之弊，随手用茶水在桌沿画了三道发力弧线。' }
+];
+
+const MORTAL_JIANGHU_ORACLES = [
+  { id: 'oracle_mortal_escort_ambush', category: 'third_party', title: '押镖半途劫道', clockTitle: '山道响马劫镖', clockCategory: 'threat', consequence: '绿林响马掐准山坳窄道拉起绊马索，劫货伤人一触即发', prompt: '前方林梢几声响箭破空，十余名蒙面劫匪推倒断木封死官道，亮出雪亮朴刀逼住过往镖车。' },
+  { id: 'oracle_mortal_sect_trial', category: 'delayed_hook', title: '门派试炼帖至', spawnsHook: true, hookLabel: '演武台三关试炼', hookPrompt: '各大门派外事执事已摆开木桩与沙袋，邀你赴演武台连过三关，过关即可记名提拔！', prompt: '一名青衣小厮快步送来盖着朱砂印的试炼帖子，言明三日后城西演武场将考校外门好手身手。' },
+  { id: 'oracle_mortal_evil_intercept', category: 'betrayal', title: '邪派高手截杀', clockTitle: '血煞门暗桩截杀', clockCategory: 'faction', consequence: '邪派暗桩认出你身上所带物件或门路，已派两名好手在必经路口布网', prompt: '街角卖糖画的驼背汉子忽然收摊冷笑，袖口滑出一截淬蓝短刺，显然早已将你认作眼中钉。' },
+  { id: 'oracle_mortal_smith_material', category: 'environment', title: '名匠觅料之邀', clockTitle: '名匠锻兵寻材', clockCategory: 'opportunity', consequence: '隐居炉匠愿以百炼兵刃相酬，只求你替他寻来一块寒潭沉铁或上好牛筋', prompt: '铁匠铺后院炉火正旺，赤膊老匠人擦着汗水叹息手头缺一块合用的寒铁精胚，否则便能开炉打出一柄好剑。' },
+  { id: 'oracle_mortal_painted_boat', category: 'environment', title: '画舫夜宴暗流', clockTitle: '秦淮画舫暗交易', clockCategory: 'faction', consequence: '水榭画舫丝竹声下实则在暗中竞价各派密报，稍有风吹草动便引来多方试探', prompt: '灯火通明的秦淮画舫缓缓泊岸，丝竹靡靡之间，几名佩刀护卫悄然封住船桥，舱内正有人压低嗓门清点名录。' }
+];
+
+const MORTAL_JIUYIN_ORACLES = [
+  { id: 'oracle_mortal_qingyun_rumor', category: 'environment', title: '青云堡残卷风声', clockTitle: '青云堡残卷流言', clockCategory: 'faction', consequence: '江湖传言青云堡暗库现出半部梵文《九阴》残卷，各派高手正连夜赶赴姑苏', prompt: '酒楼邻桌几名佩剑客压低声线议论青云堡密室走水一事，隐约提及半页泛黄梵文秘录不知落入谁手。' },
+  { id: 'oracle_mortal_jinyiwei_watch', category: 'third_party', title: '厂卫暗哨盯梢', clockTitle: '北镇抚司暗桩合围', clockCategory: 'threat', consequence: '锦衣卫与东厂番子已盯上你近来的武学动向，随时可能亮牌拿人问话', prompt: '对面瓦檐上一名着青布短衫的汉子虽未佩绣春刀，眼神却如鹰隼般牢牢锁住你的落脚点，指节轻叩腰牌。' },
+  { id: 'oracle_mortal_ancient_tomb', category: 'delayed_hook', title: '古墓秘闻重现', spawnsHook: true, hookLabel: '终南石室暗道开启', hookPrompt: '先前提及的那名摸金后人依约送来火折与石室拓图，邀你共探古墓石壁遗刻的奇门步法！', prompt: '一名满身泥灰的老道压低笠帽凑近你身侧，低声道出终南古墓塌出一条未曾被历代掌门封死的石壁通道。' },
+  { id: 'oracle_mortal_grandmaster_duel', category: 'delayed_hook', title: '宗师帖下约战', spawnsHook: true, hookLabel: '寒山寺顶宗师论剑', hookPrompt: '那位威震江南的大宗师已立于寒山寺飞檐之上，只待你登阶一战，不论胜负皆指点一式绝学精义！', prompt: '一枚沉甸甸的玄铁剑令无声钉在你案前木柱上，力透三寸木纹，背面仅刻着“三日后子时，寒山寺钟楼一会”。' }
+];
+
 const clamp = (val, min, max) => Math.max(min, Math.min(max, val));
 
 /** 判定玩家输入所属行动类型，日常非对抗行为豁免掷骰。 */
 export function classifyAction(playerInput, gameState) {
   const text = typeof playerInput === 'string' ? playerInput.trim() : '';
-  if (!text) return { actionClass: 'routine', requiresRoll: false, reason: '空输入按日常静默处理' };
+  if (!text) return { actionClass: 'routine', requiresRoll: false, isTraining: false, reason: '空输入按日常静默处理' };
   for (const rule of ACTION_RULES) {
-    if (rule.pattern.test(text)) return { actionClass: rule.actionClass, requiresRoll: true, reason: rule.reason };
+    if (rule.pattern.test(text)) {
+      const isTraining = rule.actionClass === 'craft'
+        && TRAINING_PATTERN.test(text)
+        && !/锻造|铸剑|磨刀|修补|配药|治伤|疗伤|包扎|改装/.test(text);
+      return { actionClass: rule.actionClass, requiresRoll: true, isTraining, reason: rule.reason };
+    }
   }
   if (ROUTINE_PATTERN.test(text)) {
-    return { actionClass: 'routine', requiresRoll: false, reason: '日常行止、饮茶赶路或整理行囊，无须掷骰' };
+    return { actionClass: 'routine', requiresRoll: false, isTraining: false, reason: '日常行止、问路购杂或饮茶歇脚，无须掷骰' };
   }
   const hasHostilePresent = Array.isArray(gameState?.activeNpcs) && gameState.activeNpcs.some((id) => {
     const disp = gameState?.npcs?.[id]?.disposition;
     return disp === 'hostile' || disp === 'wary';
   });
   if (hasHostilePresent && text.length >= 6) {
-    return { actionClass: 'social', requiresRoll: true, reason: '戒备或敌对人物在场，言语举止牵动局势' };
+    return { actionClass: 'social', requiresRoll: true, isTraining: false, reason: '戒备或敌对人物在场，言语举止牵动局势' };
   }
-  return { actionClass: 'routine', requiresRoll: false, reason: '寻常叙事推进，无须掷骰' };
+  return { actionClass: 'routine', requiresRoll: false, isTraining: false, reason: '寻常叙事推进，无须掷骰' };
 }
 
-function evaluateAttributeModifier(actionClass, gameState, story) {
+function classifyDifficultyTier(actionClass, playerInput, gameState) {
+  const text = String(playerInput || '');
   const attrs = gameState?.playerAttributes || {};
+  const neili = Number(attrs.neili ?? 0);
+  const rep = Number(attrs.reputation ?? 0);
+  const injury = Number(attrs.injury ?? 0);
+  const hp = Number(attrs.hp ?? 100);
+  const activeIds = Array.isArray(gameState?.activeNpcs) ? gameState.activeNpcs : [];
+  const hasHostileMaster = activeIds.some((id) => {
+    const npc = gameState?.npcs?.[id];
+    return npc && (npc.tier === 'master' || npc.tier === 'grandmaster') && (npc.disposition === 'hostile' || npc.disposition === 'wary');
+  });
+  const hasHostileNpc = activeIds.some((id) => gameState?.npcs?.[id]?.disposition === 'hostile');
+
+  if (
+    DEADLY_INPUT_PATTERN.test(text)
+    || (injury >= 60 && (actionClass === 'conflict' || /突围|脱身/.test(text)))
+    || (hp <= 25 && actionClass === 'conflict')
+    || (hasHostileMaster && (actionClass === 'conflict' || actionClass === 'stealth'))
+    || (neili < 15 && rep <= 10 && /硬闯|挑战|刺杀|强夺|单挑|围攻/.test(text))
+  ) {
+    return 'deadly';
+  }
+
+  if (!RISKY_OVERRIDE_PATTERN.test(text)) {
+    if (actionClass === 'craft' && ROUTINE_INPUT_PATTERN.test(text)) return 'routine';
+    if (actionClass === 'social' && !hasHostileNpc && /打听|打探|套话|讨价|讲价|求医|结交|赊账|交易/.test(text)) return 'routine';
+    if (actionClass === 'stealth' && /翻墙/.test(text) && !/夜探|潜入|偷窃|窃听|下药|迷药|撬锁/.test(text)) return 'routine';
+  }
+  return 'risky';
+}
+
+function evaluateAttributeModifier(actionClass, gameState, story, dcTier = 'risky') {
+  const attrs = gameState?.playerAttributes || {};
+  let mod = 0;
   if (['neili', 'comprehension', 'gear', 'reputation', 'karma'].some((k) => k in attrs)) {
     const neili = Number(attrs.neili ?? 0);
     const comp = Number(attrs.comprehension ?? 0);
     const gear = Number(attrs.gear ?? 0);
     const rep = Number(attrs.reputation ?? 0);
     const karma = Number(attrs.karma ?? 50);
-    if (actionClass === 'conflict') return (neili >= 120 || gear >= 120) ? 2 : (neili >= 45 || gear >= 60 || comp >= 50) ? 1 : (gear <= 15 && neili < 10) ? -1 : 0;
-    if (actionClass === 'stealth') return (comp >= 80 || karma >= 75) ? 2 : (comp >= 35 || karma >= 60) ? 1 : karma <= 25 ? -1 : 0;
-    if (actionClass === 'social') return rep >= 180 ? 2 : (rep >= 50 || karma >= 65) ? 1 : (rep <= 0 && karma <= 30) ? -1 : 0;
-    if (actionClass === 'craft') return (comp >= 100 || neili >= 100) ? 2 : (comp >= 30 || neili >= 30) ? 1 : (comp <= 2 && neili <= 5) ? -1 : 0;
-    return (karma >= 80 || comp >= 80) ? 2 : (karma >= 60 || comp >= 30) ? 1 : karma <= 25 ? -1 : 0;
+    if (actionClass === 'conflict') mod = (neili >= 120 || gear >= 120) ? 2 : (neili >= 45 || gear >= 60 || comp >= 50) ? 1 : (gear <= 15 && neili < 10) ? -1 : 0;
+    else if (actionClass === 'stealth') mod = (comp >= 80 || karma >= 75) ? 2 : (comp >= 35 || karma >= 60) ? 1 : karma <= 25 ? -1 : 0;
+    else if (actionClass === 'social') mod = rep >= 180 ? 2 : (rep >= 50 || karma >= 65) ? 1 : (rep <= 0 && karma <= 30) ? -1 : 0;
+    else if (actionClass === 'craft') mod = (comp >= 100 || neili >= 100) ? 2 : (comp >= 30 || neili >= 30) ? 1 : (comp <= 2 && neili <= 5) ? -1 : 0;
+    else mod = (karma >= 80 || comp >= 80) ? 2 : (karma >= 60 || comp >= 30) ? 1 : karma <= 25 ? -1 : 0;
+  } else {
+    const defs = Array.isArray(story?.globalAttributes) ? story.globalAttributes : [];
+    const ratios = defs.filter((d) => d?.key && d.key !== 'injury' && typeof attrs[d.key] === 'number')
+      .map((d) => attrs[d.key] / Math.max(1, Number(d.max ?? 100)));
+    if (ratios.length > 0) {
+      const avg = ratios.reduce((a, b) => a + b, 0) / ratios.length;
+      mod = avg >= 0.75 ? 2 : avg >= 0.5 ? 1 : avg <= 0.15 ? -1 : 0;
+    }
   }
-  const defs = Array.isArray(story?.globalAttributes) ? story.globalAttributes : [];
-  const ratios = defs.filter((d) => d?.key && d.key !== 'injury' && typeof attrs[d.key] === 'number')
-    .map((d) => attrs[d.key] / Math.max(1, Number(d.max ?? 100)));
-  if (ratios.length === 0) return 0;
-  const avg = ratios.reduce((a, b) => a + b, 0) / ratios.length;
-  return avg >= 0.75 ? 2 : avg >= 0.5 ? 1 : avg <= 0.15 ? -1 : 0;
+  return dcTier === 'routine' ? Math.max(0, mod) : mod;
+}
+
+function collectBuffModifiers(actionClass, buffList, breakdown) {
+  const consumedBuffIds = [];
+  buffList.forEach((buff) => {
+    if (!buff || typeof buff !== 'object' || buff.consumed) return;
+    if (buff.uses != null && Number(buff.uses) <= 0) return;
+    const matchesAction = buff.actionClass === actionClass
+      || buff.actionClass === 'all'
+      || buff.scope === actionClass
+      || buff.scope === 'all'
+      || (Array.isArray(buff.actionClasses) && buff.actionClasses.includes(actionClass));
+    if (!matchesAction) return;
+    const val = Math.trunc(Number(buff.rollMod ?? buff.modifier ?? buff.value ?? 0));
+    if (val === 0) return;
+    breakdown.push({ label: buff.label || buff.name || '临阵增益', value: val });
+    if (buff.id) consumedBuffIds.push(buff.id);
+  });
+  return consumedBuffIds;
 }
 
 /** 执行 2d6 + 封顶修正 [-4, +4] 天命裁决。 */
-export function resolveFateRoll({ playerInput, gameState, story, stance = 'normal', rng = Math.random }) {
-  const normalizedStance = STANCE_CONFIG[stance] ? stance : 'normal';
+export function resolveFateRoll({ playerInput, gameState, story, stance = 'normal', derivedStats, activeBuffs, rng = Math.random }) {
+  const normalizedStance = normalizeStance(stance);
   const classification = classifyAction(playerInput, gameState);
   if (!classification.requiresRoll) {
     const m = FATE_TIER_META.routine;
-    return { requiresRoll: false, actionClass: classification.actionClass, reason: classification.reason, stance: normalizedStance, d1: null, d2: null, modifier: 0, total: null, modifierBreakdown: [], tier: 'routine', tierLabel: m.label, title: m.title, summary: m.summary, penaltyHint: '', recklessPressure: false };
+    return {
+      requiresRoll: false,
+      actionClass: classification.actionClass,
+      isTraining: false,
+      reason: classification.reason,
+      stance: normalizedStance,
+      dcTier: 'routine',
+      dc: DC_TIER_CONFIG.routine.partialSuccessMin,
+      d1: null,
+      d2: null,
+      rawRoll: null,
+      crit: false,
+      fumble: false,
+      modifier: 0,
+      total: null,
+      modifierBreakdown: [],
+      consumedBuffIds: [],
+      guaranteedGain: null,
+      recklessCost: null,
+      tier: 'routine',
+      tierLabel: m.label,
+      title: m.title,
+      summary: m.summary,
+      penaltyHint: '',
+      recklessPressure: false
+    };
   }
 
+  const dcTier = classifyDifficultyTier(classification.actionClass, playerInput, gameState);
+  const dcMeta = DC_TIER_CONFIG[dcTier];
   const rollDie = () => clamp(Math.floor(rng() * 6) + 1, 1, 6);
   const d1 = rollDie();
   const d2 = rollDie();
+  const rawRoll = d1 + d2;
   const breakdown = [];
-  const attrMod = evaluateAttributeModifier(classification.actionClass, gameState, story);
+  const attrMod = evaluateAttributeModifier(classification.actionClass, gameState, story, dcTier);
   if (attrMod !== 0) breakdown.push({ label: '功底态势', value: attrMod });
+
+  const effDerived = derivedStats || gameState?.derivedStats || {};
+  if (classification.actionClass === 'conflict') {
+    const combatMod = clamp(Math.trunc(Number(effDerived.combatRollMod ?? 0)), -2, 2);
+    if (combatMod !== 0) breakdown.push({ label: '兵刃态势', value: combatMod });
+  } else if (classification.actionClass === 'stealth') {
+    const stealthMod = clamp(Math.trunc(Number(effDerived.stealthRollMod ?? 0)), -2, 2);
+    if (stealthMod !== 0) breakdown.push({ label: '潜踪身法', value: stealthMod });
+  }
+
+  const effBuffs = Array.isArray(activeBuffs) ? activeBuffs : (Array.isArray(gameState?.activeBuffs) ? gameState.activeBuffs : []);
+  const consumedBuffIds = collectBuffModifiers(classification.actionClass, effBuffs, breakdown);
 
   const attrs = gameState?.playerAttributes || {};
   const injury = Number(attrs.injury ?? 0);
@@ -119,25 +257,94 @@ export function resolveFateRoll({ playerInput, gameState, story, stance = 'norma
   if (Number(gameState?.chaosLevel ?? 20) >= 70) breakdown.push({ label: '动荡压迫', value: -1 });
 
   const modifier = clamp(breakdown.reduce((sum, item) => sum + item.value, 0), -4, 4);
-  const total = d1 + d2 + modifier;
+  const total = rawRoll + modifier;
   const recklessPressure = (classification.actionClass === 'conflict' || classification.actionClass === 'social')
     && Number(attrs.neili ?? 0) <= 15 && Number(attrs.reputation ?? 0) <= 10
     && (normalizedStance === 'reckless' || /硬闯|挑战|宗师|门主|掌门|刺杀|强夺|单挑|锦衣卫|围攻/.test(String(playerInput || '')));
 
-  const tier = total >= 10 ? 'great_success' : total <= 6 ? 'failure' : 'partial_success';
-  const meta = FATE_TIER_META[tier];
-  const penaltyHint = tier === 'failure'
-    ? (recklessPressure ? '根基浅薄而强撼险局，此番折戟必遭重创或引动强敌反制。' : '此番失手受挫，必损气血、失财物或招致局势恶化。')
-    : tier === 'partial_success'
-      ? (recklessPressure ? '虽勉强涉险得手，但根基不足已露破绽，须防后患或内伤损耗。' : '事虽可成，然必付气血耗损、兵刃磨损或暗流推进之代价。')
-      : (recklessPressure ? '侥幸抢得先机，然名微力浅，暗处已有人盯上你的动向。' : '');
+  const crit = rawRoll === 12;
+  const fumble = rawRoll === 2;
+  const tier = crit
+    ? 'great_success'
+    : fumble
+      ? 'failure'
+      : total >= dcMeta.greatSuccessMin
+        ? 'great_success'
+        : total <= dcMeta.failureMax
+          ? 'failure'
+          : 'partial_success';
 
-  return { requiresRoll: true, actionClass: classification.actionClass, reason: classification.reason, stance: normalizedStance, d1, d2, modifier, total, modifierBreakdown: breakdown, tier, tierLabel: meta.label, title: meta.title, summary: meta.summary, penaltyHint, recklessPressure };
+  const guaranteedGain = (crit || fumble)
+    ? { comprehension: 2 }
+    : tier === 'failure'
+      ? { comprehension: 1, gritBonus: 1 }
+      : null;
+
+  const recklessCost = normalizedStance === 'reckless' ? { ...STANCE_CONFIG.reckless.recklessCost } : null;
+  const meta = FATE_TIER_META[tier];
+  let summary = meta.summary;
+  if (classification.isTraining) {
+    summary = tier === 'great_success'
+      ? '练功必得基础进度，此番上签更触发顿悟破层，内息心得进境斐然。'
+      : '练功必得基础进度，上签触发顿悟破层，下签仅耗精力且进境偏缓，绝不空转伤及根本。';
+  } else if (crit) {
+    summary = '裸骰十二天成一掷！顺势破局更生豁然顿悟。';
+  } else if (fumble) {
+    summary = '裸骰二点大拙见真章！虽遭反制受挫，生死之际却识破自身破绽。';
+  } else if (normalizedStance === 'reckless' && tier === 'great_success') {
+    summary = '搏命强攻掷得上签，触发反杀暴击加成，以小伤搏得压制胜势！';
+  }
+
+  let penaltyHint = '';
+  if (classification.isTraining) {
+    penaltyHint = tier === 'failure'
+      ? '练功下签仅耗些许气力、进境偏缓，仍保底微涨根基，绝不空转伤及根本。'
+      : tier === 'partial_success'
+        ? '练功中签稳步积累基础进度，仅微耗精力气血。'
+        : '';
+  } else {
+    penaltyHint = tier === 'failure'
+      ? (recklessPressure ? '根基浅薄而强撼险局，此番折戟必遭重创或引动强敌反制。' : '此番失手受挫，必损气血、失财物或招致局势恶化。')
+      : tier === 'partial_success'
+        ? (recklessPressure ? '虽勉强涉险得手，但根基不足已露破绽，须防后患或内伤损耗。' : '事虽可成，然必付气血耗损、兵刃磨损或暗流推进之代价。')
+        : (recklessPressure ? '侥幸抢得先机，然名微力浅，暗处已有人盯上你的动向。' : '');
+    if (recklessCost) {
+      const costPrefix = `搏命必付气血 -${recklessCost.hpLoss}、内伤 +${recklessCost.injuryDelta}`;
+      penaltyHint = penaltyHint ? `${costPrefix}；${penaltyHint}` : (tier === 'great_success' ? `${costPrefix}，换得上签反杀暴击！` : costPrefix);
+    }
+  }
+
+  return {
+    requiresRoll: true,
+    actionClass: classification.actionClass,
+    isTraining: classification.isTraining,
+    reason: classification.reason,
+    stance: normalizedStance,
+    dcTier,
+    dc: dcMeta.partialSuccessMin,
+    d1,
+    d2,
+    rawRoll,
+    crit,
+    fumble,
+    modifier,
+    total,
+    modifierBreakdown: breakdown,
+    consumedBuffIds,
+    guaranteedGain,
+    recklessCost,
+    tier,
+    tierLabel: meta.label,
+    title: meta.title,
+    summary,
+    penaltyHint,
+    recklessPressure
+  };
 }
 
 /** 评估江湖变数神谕、滞后因果队列（pendingHooks）与动荡度更新。 */
-export function evaluateChaosOracle({ gameState, storyId, fateResult, stance = 'normal', rng = Math.random }) {
-  const effectiveStance = STANCE_CONFIG[stance] ? stance : (fateResult?.stance || 'normal');
+export function evaluateChaosOracle({ gameState, storyId, fateResult, stance, neili, jiuyinPages, notoriety, rng = Math.random }) {
+  const effectiveStance = normalizeStance(stance ?? fateResult?.stance ?? 'normal');
   const nextTurnCount = (Number.isFinite(gameState?.turnCount) ? gameState.turnCount : 0) + 1;
   const prevChaos = clamp(Number.isFinite(gameState?.chaosLevel) ? gameState.chaosLevel : 20, 10, 100);
   const prevCooldown = Math.max(0, Number.isFinite(gameState?.chaosCooldown) ? gameState.chaosCooldown : 0);
@@ -162,7 +369,27 @@ export function evaluateChaosOracle({ gameState, storyId, fateResult, stance = '
     return { nextChaosLevel, nextCooldown: 0, triggeredOracle: null, spawnedHook: null, nextPendingHooks: prevHooks.slice(0, 3), oraclePromptText: '' };
   }
 
-  const pool = storyId === 'jiuyin_sandbox' ? JIUYIN_ORACLE_POOL : GENERIC_ORACLE_POOL;
+  const effNeili = Number(neili ?? gameState?.playerAttributes?.neili ?? 0);
+  const effPages = Number(jiuyinPages ?? gameState?.playerAttributes?.jiuyin_pages ?? 0);
+  const effNotoriety = Number(notoriety ?? gameState?.playerAttributes?.notoriety ?? 0);
+  let pool = GENERIC_ORACLE_POOL;
+  let oracleTier = 'generic';
+  if (storyId === 'jiuyin_sandbox') {
+    pool = JIUYIN_ORACLE_POOL;
+    oracleTier = 'sandbox';
+  } else if (storyId === 'jiuyin_mortal') {
+    if (effNeili >= 80 || effPages >= 1 || effNotoriety >= 45) {
+      pool = MORTAL_JIUYIN_ORACLES;
+      oracleTier = 'jiuyin';
+    } else if (effNeili >= 25) {
+      pool = MORTAL_JIANGHU_ORACLES;
+      oracleTier = 'jianghu';
+    } else {
+      pool = MORTAL_GRASSROOTS_ORACLES;
+      oracleTier = 'grassroots';
+    }
+  }
+
   const picked = pool[Math.min(pool.length - 1, Math.floor(rng() * pool.length))];
   const nextCooldown = 1 + Math.floor(rng() * 2);
   let spawnedHook = null;
@@ -171,7 +398,7 @@ export function evaluateChaosOracle({ gameState, storyId, fateResult, stance = '
     spawnedHook = { id: `hook_${nextTurnCount}_${Math.floor(rng() * 1000)}`, label: picked.hookLabel || picked.title, triggerAtTurn: nextTurnCount + 2 + Math.floor(rng() * 3), source: picked.id, prompt: picked.hookPrompt || picked.prompt };
     nextPendingHooks = [...nextPendingHooks, spawnedHook].slice(0, 3);
   }
-  return { nextChaosLevel, nextCooldown, triggeredOracle: { ...picked }, spawnedHook, nextPendingHooks, oraclePromptText: `【江湖变数神谕·${picked.title}】：${picked.prompt}` };
+  return { nextChaosLevel, nextCooldown, oracleTier, triggeredOracle: { ...picked }, spawnedHook, nextPendingHooks, oraclePromptText: `【江湖变数神谕·${picked.title}】：${picked.prompt}` };
 }
 
 /** 推进、合并并引爆江湖暗流时钟（活跃上限 3 条，格数为 4 或 6）。 */
@@ -247,12 +474,28 @@ export function buildDirectorChaosPromptBlock({ fateResult, oracleResult, clockR
   const parts = [];
   if (fateResult?.requiresRoll) {
     const modStr = fateResult.modifier >= 0 ? `+${fateResult.modifier}` : `${fateResult.modifier}`;
+    const dcMeta = DC_TIER_CONFIG[fateResult.dcTier] || DC_TIER_CONFIG.risky;
+    const extraRules = [];
+    if (fateResult.crit) extraRules.push('- 天成异象：裸骰 12 天成，无视阻力强制上签，额外触发顿悟(comprehension +2)！');
+    if (fateResult.fumble) extraRules.push('- 大拙见真章：裸骰 2 大拙，强制下签受挫，然生死关头悟出破绽(comprehension +2)！');
+    if (!fateResult.crit && !fateResult.fumble && fateResult.guaranteedGain) {
+      extraRules.push('- 吃亏长记性保底：引擎已记入保底心得(comprehension +1, gritBonus +1)，叙事须写出吃亏后的警醒，但不得擅自额外赏赐钱财或内力。');
+    }
+    if (fateResult.recklessCost) {
+      extraRules.push(`- 搏命代价铁律：本次以搏命姿态行事，无论成败必付气血 -${fateResult.recklessCost.hpLoss}、内伤 +${fateResult.recklessCost.injuryDelta}；${fateResult.tier === 'great_success' ? '因掷得上签，触发反杀暴击加成，可重创压制对手！' : ''}`);
+    }
+    if (fateResult.isTraining) {
+      extraRules.push('- 练功底薪与顿悟铁律：练功必得基础进度，上签触发顿悟破层；下签仅耗气力、进境偏缓，绝不空转伤及根本。');
+    }
     const tierRule = fateResult.tier === 'failure'
-      ? '- 铁律：本轮必败或遭明显反制，严禁让主角顺利达成意图，严禁给予威望、心得、碎银或内力正向增长！'
+      ? (fateResult.isTraining
+        ? '- 铁律：本次练功偏缓耗力，不可凭空大进，但允许给予微幅基础进度与切磋磨砺感，绝不空转伤及根本。'
+        : '- 铁律：本轮必败或遭明显反制，严禁让主角顺利达成意图，严禁给予威望、心得、碎银或内力正向增长！')
       : fateResult.tier === 'partial_success'
         ? '- 铁律：本轮虽可勉力成事，但必须在叙事与 attributeChanges 中体现真实代价（损气血、耗财物、磨兵刃或招惹是非）。'
         : '- 铁律：顺水行舟，可自然给予合理推进或微幅正反馈，仍须守住武侠克制白描。';
-    parts.push(`【天命裁决铁律（引擎已定生死，严禁擅改结局）】：\n- 行动类别：${fateResult.actionClass} | 行事分寸：${STANCE_CONFIG[fateResult.stance]?.label || '寻常'}\n- 算筹裁决：2d6(${fateResult.d1}+${fateResult.d2}) + 修正(${modStr}) = ${fateResult.total} → 【${fateResult.title}】\n- 裁决要旨：${fateResult.summary}${fateResult.penaltyHint ? `\n- 硬性代价要求：${fateResult.penaltyHint}` : ''}\n${tierRule}`);
+    const extraBlock = extraRules.length > 0 ? `\n${extraRules.join('\n')}` : '';
+    parts.push(`【天命裁决铁律（引擎已定生死，严禁擅改结局）】：\n- 行动类别：${fateResult.actionClass} | 难度档位：${dcMeta.label}(${dcMeta.key}, 成事>=${dcMeta.partialSuccessMin}/上签>=${dcMeta.greatSuccessMin}) | 行事分寸：${STANCE_CONFIG[fateResult.stance]?.label || '寻常'}\n- 算筹裁决：2d6(${fateResult.d1}+${fateResult.d2}) + 修正(${modStr}) = ${fateResult.total} → 【${fateResult.title}】\n- 裁决要旨：${fateResult.summary}${fateResult.penaltyHint ? `\n- 硬性代价要求：${fateResult.penaltyHint}` : ''}${extraBlock}\n${tierRule}`);
   }
   if (oracleResult?.oraclePromptText) parts.push(oracleResult.oraclePromptText);
   if (clockResult?.clockPromptText) parts.push(clockResult.clockPromptText);

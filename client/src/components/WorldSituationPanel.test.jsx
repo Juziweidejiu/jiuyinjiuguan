@@ -1,8 +1,8 @@
 /* @vitest-environment jsdom */
 
 import React from 'react';
-import { cleanup, fireEvent, render } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import WorldSituationPanelDefault, { WorldSituationPanel } from './WorldSituationPanel';
 
 afterEach(() => {
@@ -212,5 +212,76 @@ describe('WorldSituationPanel', () => {
     expect(getToggle(0).getAttribute('aria-expanded')).toBe('true');
     expect(getCard(1).classList.contains('npc-card-collapsed')).toBe(true);
     expect(getToggle(1).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('renders NPC tier, sectId (when not none), quirk, and promote-to-codex button for dynamic NPCs', () => {
+    const onPromoteCodex = vi.fn();
+    const npcs = {
+      dyn_ferryman: {
+        name: '渡口老船夫',
+        tier: 'adept',
+        sectId: '漕帮',
+        quirk: '嗜酒如命，逢人必问旧闻',
+        disposition: 'neutral'
+      },
+      'npc-grandmaster': {
+        name: '无崖子',
+        tier: 'grandmaster',
+        sectId: 'none',
+        quirk: '深不可测',
+        disposition: 'friendly'
+      },
+      'npc-dyn-flag': {
+        name: '黑衣刀客',
+        isDynamic: true,
+        tier: 'master',
+        disposition: 'wary'
+      }
+    };
+
+    const { container, rerender } = render(
+      <WorldSituationPanel
+        npcs={npcs}
+        activeNpcs={['dyn_ferryman', 'npc-grandmaster', 'npc-dyn-flag']}
+        onPromoteCodex={onPromoteCodex}
+        promotedCodexIds={['codex_npc-dyn-flag']}
+      />
+    );
+
+    expect(screen.getByText('好手')).toBeDefined();
+    expect(screen.getByText('宗师')).toBeDefined();
+    expect(screen.getByText('名宿')).toBeDefined();
+    expect(screen.getByText('漕帮')).toBeDefined();
+    expect(screen.queryByText('none')).toBeNull();
+    expect(container.textContent).toContain('嗜酒如命，逢人必问旧闻');
+    expect(container.textContent).toContain('深不可测');
+
+    // Dynamic NPC promote callback
+    fireEvent.click(screen.getByRole('button', { name: '将「渡口老船夫」收录入志' }));
+    expect(onPromoteCodex).toHaveBeenCalledWith('npcs', expect.objectContaining({
+      id: 'dyn_ferryman',
+      name: '渡口老船夫',
+      tier: 'adept',
+      sectId: '漕帮'
+    }));
+
+    // Already promoted dynamic NPC is disabled
+    const promotedBtn = screen.getByRole('button', { name: '「黑衣刀客」已入志' });
+    expect(promotedBtn.disabled).toBe(true);
+
+    // Non-dynamic NPC has no promote button
+    expect(screen.queryByRole('button', { name: /无崖子.*入志/ })).toBeNull();
+
+    // Also verifies mortal & novice tier labels
+    rerender(
+      <WorldSituationPanel
+        npcs={{
+          a: { name: '村童', tier: 'mortal' },
+          b: { name: '外门弟子', tier: 'novice' }
+        }}
+      />
+    );
+    expect(screen.getByText('凡夫')).toBeDefined();
+    expect(screen.getByText('初窥')).toBeDefined();
   });
 });

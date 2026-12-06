@@ -13,8 +13,28 @@ import {
   getStoryDetail as getStandaloneStoryDetail,
   initGameState as initStandaloneGame,
   executeAction as executeStandaloneAction,
-  fetchWorldStateTracker as fetchStandaloneWorldStateTracker
+  fetchWorldStateTracker as fetchStandaloneWorldStateTracker,
+  useOfflineDossierItem as applyOfflineDossierItem,
+  promoteOfflineCodexEntry,
+  getOfflineCodexOverlay
 } from './services/standaloneEngine';
+
+const extractCodexOverlayIds = (overlay) => {
+  if (!overlay || typeof overlay !== 'object') return [];
+  const ids = [];
+  for (const bucket of ['npcs', 'equipment', 'items']) {
+    const list = Array.isArray(overlay[bucket]) ? overlay[bucket] : [];
+    for (const item of list) {
+      const id = typeof item?.id === 'string' ? item.id.trim() : '';
+      if (!id) continue;
+      ids.push(id);
+      if (id.startsWith('codex_') && id.length > 6) {
+        ids.push(id.slice(6));
+      }
+    }
+  }
+  return Array.from(new Set(ids));
+};
 
 const READING_FONT_MODES = [
   { key: 'sans', label: '雅黑', title: '清朗雅黑（最清晰省眼）' },
@@ -184,6 +204,28 @@ function App() {
   const [expandedFateMap, setExpandedFateMap] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [standaloneMode, setStandaloneMode] = useState(false);
+  const [promotedCodexIds, setPromotedCodexIds] = useState([]);
+  const [statusBanner, setStatusBanner] = useState(null);
+  const statusBannerTimerRef = useRef(null);
+
+  const showStatusBanner = useCallback((type, text) => {
+    if (!text) return;
+    if (statusBannerTimerRef.current) {
+      clearTimeout(statusBannerTimerRef.current);
+    }
+    setStatusBanner({ type, text });
+    statusBannerTimerRef.current = setTimeout(() => {
+      setStatusBanner(null);
+      statusBannerTimerRef.current = null;
+    }, 4000);
+  }, []);
+
+  useEffect(() => () => {
+    if (statusBannerTimerRef.current) {
+      clearTimeout(statusBannerTimerRef.current);
+    }
+  }, []);
 
   useEffect(() => {
     const handleStanceShortcut = (e) => {
@@ -441,11 +483,13 @@ function App() {
       const res = await fetch('/api/stories');
       if (!res.ok) throw new Error('获取故事列表失败');
       const stories = await res.json();
+      setStandaloneMode(false);
       setAvailableStories(stories);
       setSelectedStoryId(prev => (prev || (stories.length > 0 ? stories[0].id : null)));
       return stories;
     } catch (err) {
       console.warn('Fetch server stories failed, falling back to standalone stories:', err);
+      setStandaloneMode(true);
       const standalone = getStandaloneStories();
       setAvailableStories(standalone);
       setSelectedStoryId(prev => (prev || (standalone.length > 0 ? standalone[0].id : null)));
@@ -468,12 +512,14 @@ function App() {
       });
       if (!res.ok) throw new Error('初始化游戏失败');
       const data = await res.json();
+      setStandaloneMode(false);
       setGameState(data.gameState);
       setActiveStoryTitle(data.title || storyId);
       setSelectedStoryId(storyId);
       setGlobalAttributes(data.globalAttributes || []);
     } catch (err) {
       console.warn('Server init failed, falling back to standalone engine:', err);
+      setStandaloneMode(true);
       const targetStory = availableStories.find(s => s.id === storyId) || getStandaloneStoryDetail(storyId);
       const data = initStandaloneGame(targetStory);
       setGameState(data.gameState);
@@ -697,8 +743,10 @@ function App() {
 
         if (!res.ok) throw new Error('行动请求处理失败');
         data = await res.json();
+        setStandaloneMode(false);
       } catch (backendErr) {
         console.warn('Backend server unreachable, executing via standalone engine:', backendErr);
+        setStandaloneMode(true);
         const story = availableStories.find(s => s.id === targetBaseState.storyId) || getStandaloneStoryDetail(targetBaseState.storyId);
         data = await executeStandaloneAction({
           playerInput: trimmed,
@@ -926,6 +974,145 @@ function App() {
     setGameState(nextState);
     persistGameState(nextState.storyId, nextState);
   }, [isSubmitting, gameState, activeStoryDetail, persistGameState]);
+
+  const activeStoryKey = gameState?.storyId || '';
+  useEffect(() => {
+    if (!activeStoryKey) {
+      setPromotedCodexIds([]);
+      return undefined;
+    }
+    let cancelled = false;
+    const loadPromotedCodex = async () => {
+      if (standaloneMode) {
+        if (!cancelled) {
+          setPromotedCodexIds(extractCodexOverlayIds(getOfflineCodexOverlay(activeStoryKey)));
+        }
+        return;
+      }
+      try {
+        const res = await fetch(`/api/codex/${encodeURIComponent(activeStoryKey)}`);
+        if (!res.ok) throw new Error('获取收录志失败');
+        const data = await res.json();
+        if (!cancelled) {
+          setPromotedCodexIds(extractCodexOverlayIds(data?.overlay));
+        }
+      } catch {
+        if (!cancelled) {
+          setPromotedCodexIds(extractCodexOverlayIds(getOfflineCodexOverlay(activeStoryKey)));
+        }
+      }
+    };
+    loadPromotedCodex();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeStoryKey, standaloneMode]);
+
+  const handleUseItem = useCallback(async (itemId) => {
+    if (isSubmitting || !gameState || !itemId) return;
+    const storyId = gameState.storyId || selectedStoryId || '';
+
+    const runOfflineUse = () => {
+      const res = applyOfflineDossierItem(gameState, itemId);
+      if (!res.ok) {
+        showStatusBanner('error', res.reason || '物品使用失败');
+        return;
+      }
+      setGameState(res.gameState);
+      persistGameState(res.gameState.storyId || storyId, res.gameState);
+      showStatusBanner('success', res.itemEvent || '已使用行囊物品');
+    };
+
+    if (standaloneMode) {
+      runOfflineUse();
+      return;
+    }
+
+    try {
+      const postUseItem = () => fetch('/api/game/use-item', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ storyId, itemId })
+      });
+
+      let res = await postUseItem();
+      if (res.status === 404 && storyId) {
+        await fetch('/api/game/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            storyId,
+            savePayload: {
+              storyId,
+              storyTitle: activeStoryTitle || storyId,
+              gameState,
+              savedAt: new Date().toISOString()
+            }
+          })
+        });
+        res = await postUseItem();
+      }
+
+      const data = await res.json();
+      if (!res.ok || !data?.ok || !data?.gameState) {
+        showStatusBanner('error', data?.error || '物品使用失败');
+        return;
+      }
+      setGameState(data.gameState);
+      persistGameState(data.gameState.storyId || storyId, data.gameState);
+      showStatusBanner('success', data.itemEvent || '已使用行囊物品');
+    } catch {
+      setStandaloneMode(true);
+      runOfflineUse();
+    }
+  }, [isSubmitting, gameState, selectedStoryId, standaloneMode, activeStoryTitle, persistGameState, showStatusBanner]);
+
+  const handlePromoteCodex = useCallback(async (bucket, entry) => {
+    if (!gameState?.storyId || !bucket || !entry) return;
+    const storyId = gameState.storyId;
+
+    const recordSuccess = (promotedEntry) => {
+      setPromotedCodexIds((prev) => {
+        const next = new Set(prev);
+        if (typeof entry?.id === 'string' && entry.id.trim()) next.add(entry.id.trim());
+        if (typeof promotedEntry?.id === 'string' && promotedEntry.id.trim()) next.add(promotedEntry.id.trim());
+        return Array.from(next);
+      });
+      const displayName = promotedEntry?.name || entry?.name || '条目';
+      showStatusBanner('success', `「${displayName}」已收录入志，新开档可复用`);
+    };
+
+    const runOfflinePromote = () => {
+      const res = promoteOfflineCodexEntry(storyId, bucket, entry);
+      if (!res?.ok) {
+        showStatusBanner('error', res?.error || '收录失败');
+        return;
+      }
+      recordSuccess(res.entry);
+    };
+
+    if (standaloneMode) {
+      runOfflinePromote();
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/codex/promote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ storyId, bucket, entry })
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        showStatusBanner('error', data?.error || '收录失败');
+        return;
+      }
+      recordSuccess(data.entry);
+    } catch {
+      setStandaloneMode(true);
+      runOfflinePromote();
+    }
+  }, [gameState?.storyId, standaloneMode, showStatusBanner]);
 
   const handleQuickInsert = useCallback((payload) => {
     if (!payload || typeof payload !== 'object') return;
@@ -1186,6 +1373,38 @@ function App() {
       }}
     >
       {/* Top Navigation */}
+      {statusBanner && (
+        <div
+          role="status"
+          aria-live="polite"
+          onClick={() => setStatusBanner(null)}
+          title="点击关闭提示"
+          style={{
+            position: 'fixed',
+            top: '64px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 1200,
+            maxWidth: 'min(92vw, 520px)',
+            padding: '0.55rem 1rem',
+            borderRadius: '6px',
+            cursor: 'pointer',
+            fontSize: '0.88rem',
+            fontWeight: 500,
+            background: 'var(--jy-bg-paper, var(--bg-panel, #1e2430))',
+            color: statusBanner.type === 'error'
+              ? 'var(--jy-crimson, var(--hud-red, #ef4444))'
+              : 'var(--jy-jade, var(--hud-cyan, #10b981))',
+            border: `1px solid ${statusBanner.type === 'error'
+              ? 'var(--jy-crimson, var(--hud-red, #ef4444))'
+              : 'var(--jy-jade, var(--hud-cyan, #10b981))'}`,
+            boxShadow: 'var(--jy-shadow-modal, 0 8px 24px rgba(0, 0, 0, 0.28))'
+          }}
+        >
+          {statusBanner.type === 'error' ? '⚠ ' : '✦ '}
+          {statusBanner.text}
+        </div>
+      )}
       <header className="top-navbar">
         <div className="top-navbar-left">
           <button
@@ -1386,6 +1605,9 @@ function App() {
             onEquipGear={handleEquipGear}
             onUnequipSlot={handleUnequipSlot}
             onQuickInsert={handleQuickInsert}
+            onUseItem={handleUseItem}
+            onPromoteCodex={handlePromoteCodex}
+            promotedCodexIds={promotedCodexIds}
           />
         </aside>
 
@@ -1677,6 +1899,9 @@ function App() {
               worldClocks={gameState?.worldClocks || []}
               storyKey={storyKey}
               drawingStatus={drawingStatus}
+              onUseItem={handleUseItem}
+              onPromoteCodex={handlePromoteCodex}
+              promotedCodexIds={promotedCodexIds}
             />
           </aside>
         )}

@@ -20,6 +20,26 @@ const DISPOSITION_LABELS = {
   hostile: '敌意'
 };
 
+const NPC_TIER_LABELS = {
+  mortal: '凡夫',
+  novice: '初窥',
+  adept: '好手',
+  master: '名宿',
+  grandmaster: '宗师'
+};
+
+const isIdPromoted = (id, promotedCodexIds) => {
+  if (!id || !promotedCodexIds) return false;
+  const normalizedCodexId = id.startsWith('codex_') ? id : `codex_${id}`;
+  if (promotedCodexIds instanceof Set) {
+    return promotedCodexIds.has(id) || promotedCodexIds.has(normalizedCodexId);
+  }
+  if (Array.isArray(promotedCodexIds)) {
+    return promotedCodexIds.includes(id) || promotedCodexIds.includes(normalizedCodexId);
+  }
+  return false;
+};
+
 const RESOLVED_CLOCK_STATUSES = new Set([
   'completed',
   'resolved',
@@ -48,7 +68,9 @@ export function WorldSituationPanel({
   chaosLevel = 20,
   worldClocks = [],
   storyKey = '',
-  drawingStatus = null
+  drawingStatus = null,
+  onPromoteCodex,
+  promotedCodexIds
 }) {
   const [overrideExpandedMap, setOverrideExpandedMap] = useState({});
 
@@ -162,12 +184,21 @@ export function WorldSituationPanel({
               const safeNpc = npc && typeof npc === 'object' ? npc : {};
               const isTemp = Boolean(safeNpc.isDynamic)
                 || npcId.startsWith('npc-temp')
-                || npcId.startsWith('temp_');
+                || npcId.startsWith('temp_')
+                || npcId.startsWith('dyn_');
+              const isDynamicNpc = Boolean(safeNpc.isDynamic) || npcId.startsWith('dyn_');
               const isActive = activeNpcList.includes(npcId);
               const isExpanded = overrideExpandedMap[npcId] ?? isActive;
               const dispositionLabel = safeNpc.disposition
                 ? DISPOSITION_LABELS[safeNpc.disposition]
                 : '';
+              const tierLabel = safeNpc.tier ? (NPC_TIER_LABELS[safeNpc.tier] || safeNpc.tier) : '';
+              const sectLabel = (typeof safeNpc.sectId === 'string' && safeNpc.sectId.trim() && safeNpc.sectId.trim() !== 'none')
+                ? (safeNpc.sectName || safeNpc.sectId.trim())
+                : '';
+              const quirkText = typeof safeNpc.quirk === 'string' ? safeNpc.quirk.trim() : '';
+              const canPromote = isDynamicNpc && typeof onPromoteCodex === 'function';
+              const promoted = canPromote && isIdPromoted(npcId, promotedCodexIds);
 
               return (
                 <div
@@ -183,6 +214,16 @@ export function WorldSituationPanel({
                     <span className="npc-title-row">
                       <span className="npc-name">{safeNpc.name || npcId}</span>
                       <span style={{ display: 'flex', gap: '0.35rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                        {tierLabel && (
+                          <span className="npc-badge npc-tier-tag" data-tier={safeNpc.tier}>
+                            {tierLabel}
+                          </span>
+                        )}
+                        {sectLabel && (
+                          <span className="npc-badge npc-sect-tag">
+                            {sectLabel}
+                          </span>
+                        )}
                         {dispositionLabel && (
                           <span className="npc-disposition-tag" data-disposition={safeNpc.disposition}>
                             {dispositionLabel}
@@ -211,6 +252,14 @@ export function WorldSituationPanel({
                       {/* Stance Intent */}
                       {safeNpc.stanceIntent && (
                         <div className="npc-stance-intent">盘算：{safeNpc.stanceIntent}</div>
+                      )}
+
+                      {/* Quirk / Trait */}
+                      {quirkText && (
+                        <div className="npc-meta-row npc-quirk-row">
+                          <span className="npc-meta-label">特质:</span>
+                          <span className="npc-quirk-val">{quirkText}</span>
+                        </div>
                       )}
 
                       {/* Location tracking */}
@@ -260,6 +309,21 @@ export function WorldSituationPanel({
                               {k}: {typeof v === 'boolean' ? (v ? '是' : '否') : String(v)}
                             </span>
                           ))}
+                        </div>
+                      )}
+
+                      {/* Promote dynamic NPC to Codex */}
+                      {canPromote && (
+                        <div className="npc-actions-row" style={{ marginTop: '0.45rem', display: 'flex', justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            className="jy-dossier-mini-btn jy-dossier-mini-btn-accent"
+                            disabled={promoted}
+                            aria-label={promoted ? `「${safeNpc.name || npcId}」已入志` : `将「${safeNpc.name || npcId}」收录入志`}
+                            onClick={() => onPromoteCodex('npcs', { id: npcId, ...safeNpc })}
+                          >
+                            {promoted ? '已入志' : '收录入志'}
+                          </button>
                         </div>
                       )}
                     </>
