@@ -231,13 +231,66 @@ export function reconcileGameStateWithStory(currentGameState, story) {
 
   // 5. Reconcile playerDossier for dossier-enabled / jiuyin_sandbox / fanren_xiuxian stories (or legacy saves carrying playerDossier)
   if (isDossierEnabledStory(story, currentGameState)) {
-    currentGameState.playerDossier = sanitizePlayerDossier(currentGameState.playerDossier, {
+    const dossierOpts = {
       storyId: story?.id || currentGameState.storyId,
       genre: story?.genre || currentGameState.genre
-    });
+    };
+    currentGameState.playerDossier = sanitizePlayerDossier(currentGameState.playerDossier, dossierOpts);
+    if (dossierOpts.storyId === 'fanren_xiuxian' || dossierOpts.genre === 'xianxia') {
+      backfillXianxiaStarterArts(currentGameState, story, dossierOpts);
+    }
   }
 
   return currentGameState;
+}
+
+const XIANXIA_STARTER_HINTS = [
+  { id: 'T01_herb_apprentice', re: /青木长春诀|木火双灵根|药庐学徒/ },
+  { id: 'T02_wandering_sword', re: /庚金养剑录|金水双灵根|游剑门徒/ },
+  { id: 'T03_talisman_heir', re: /玄水吐纳经|金土水三灵根|画符世家/ }
+];
+
+function backfillXianxiaStarterArts(currentGameState, story, dossierOpts) {
+  const dossier = currentGameState?.playerDossier;
+  if (!dossier || !Array.isArray(story?.triggers)) return;
+  const needNeigong = !Array.isArray(dossier.neigong?.learned) || dossier.neigong.learned.length === 0;
+  const needSpells = !Array.isArray(dossier.martialArts) || dossier.martialArts.length === 0;
+  if (!needNeigong && !needSpells) return;
+
+  const triggered = Array.isArray(currentGameState.triggeredEvents) ? currentGameState.triggeredEvents : [];
+  let starterId = XIANXIA_STARTER_HINTS.find((h) => triggered.includes(h.id))?.id || null;
+  if (!starterId) {
+    const textParts = [
+      currentGameState.playerInnerThought || '',
+      currentGameState.questStatus || '',
+      ...(Array.isArray(currentGameState.history)
+        ? currentGameState.history.slice(0, 6).map((m) => (typeof m?.content === 'string' ? m.content : ''))
+        : [])
+    ];
+    const probeText = textParts.join(' ');
+    starterId = XIANXIA_STARTER_HINTS.find((h) => h.re.test(probeText))?.id || null;
+  }
+  if (!starterId) return;
+
+  const trigger = story.triggers.find((t) => t && t.id === starterId);
+  const grant = trigger?.grantDossier;
+  if (!grant || typeof grant !== 'object') return;
+
+  let changed = false;
+  if (needNeigong && Array.isArray(grant.addNeigong) && grant.addNeigong.length > 0) {
+    dossier.neigong.learned = grant.addNeigong.map((item) => ({ ...item }));
+    if (!dossier.neigong.activeId && dossier.neigong.learned[0]?.id) {
+      dossier.neigong.activeId = dossier.neigong.learned[0].id;
+    }
+    changed = true;
+  }
+  if (needSpells && Array.isArray(grant.addMartialArts) && grant.addMartialArts.length > 0) {
+    dossier.martialArts = grant.addMartialArts.map((item) => JSON.parse(JSON.stringify(item)));
+    changed = true;
+  }
+  if (changed) {
+    currentGameState.playerDossier = sanitizePlayerDossier(dossier, dossierOpts);
+  }
 }
 
 /**

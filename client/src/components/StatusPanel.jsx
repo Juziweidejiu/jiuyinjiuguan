@@ -357,6 +357,7 @@ export function StatusPanel({
               neigong={safeDossier.neigong}
               onSwitchNeigong={onSwitchNeigong}
               onQuickInsert={onQuickInsert}
+              isXianxia={isXianxia}
             />
           )}
 

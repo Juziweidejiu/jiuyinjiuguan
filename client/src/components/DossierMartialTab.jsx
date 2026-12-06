@@ -8,11 +8,24 @@ const ATTR_BADGE = {
   taiji: { label: '太', tone: 'taiji' }
 };
 
+const XIANXIA_ATTR_BADGE = {
+  yang: { label: '刚', tone: 'yang' },
+  yin: { label: '柔', tone: 'yin' },
+  taiji: { label: '和', tone: 'taiji' }
+};
+
 const SLOT_META = [
   { key: 'real', label: '实', hint: '直攻 · 多招并蓄' },
   { key: 'feint', label: '虚', hint: '破防 · 撩隙变招' },
   { key: 'parry', label: '架', hint: '守御 · 沉桩卸力' },
   { key: 'rage', label: '怒', hint: '绝杀 · 蓄势爆发' }
+];
+
+const XIANXIA_SLOT_META = [
+  { key: 'real', label: '攻', hint: '直攻术法 · 御器攻伐' },
+  { key: 'feint', label: '破', hint: '牵制破禁 · 寻隙扰敌' },
+  { key: 'parry', label: '护', hint: '护体灵盾 · 御敌卸力' },
+  { key: 'rage', label: '绝', hint: '秘术绝杀 · 蓄灵一击' }
 ];
 
 const getLayerLabel = (layer) => {
@@ -31,9 +44,12 @@ export function DossierMartialTab({
   martialArts = [],
   neigong = { activeId: null, learned: [] },
   onSwitchNeigong,
-  onQuickInsert
+  onQuickInsert,
+  isXianxia = false
 }) {
   const [expandedMap, setExpandedMap] = useState({});
+  const attrBadgeMap = isXianxia ? XIANXIA_ATTR_BADGE : ATTR_BADGE;
+  const slotMetaList = isXianxia ? XIANXIA_SLOT_META : SLOT_META;
 
   const safeNeigong = neigong && typeof neigong === 'object' ? neigong : { activeId: null, learned: [] };
   const learnedNeigong = Array.isArray(safeNeigong.learned) ? safeNeigong.learned : [];
@@ -49,24 +65,29 @@ export function DossierMartialTab({
 
   return (
     <div className="jy-dossier-pane">
-      {/* 内功心法区块 */}
+      {/* 内功心法 / 主修功法区块 */}
       <div className="status-section jy-dossier-section">
         <div className="jy-section-heading">
           <span className="jy-heading-bar jy-heading-bar-jade" aria-hidden="true" />
-          <h3 className="jy-heading-text">内功心法</h3>
+          <h3 className="jy-heading-text">{isXianxia ? '主修功法' : '内功心法'}</h3>
         </div>
 
         {learnedNeigong.length === 0 ? (
-          <p className="jy-dossier-empty">尚未习得任何内功心法，入世寻缘可破初阶。</p>
+          <p className="jy-dossier-empty">
+            {isXianxia
+              ? '尚未习得任何主修功法，研读入门玉简或拜宗可得真传。'
+              : '尚未习得任何内功心法，入世寻缘可破初阶。'}
+          </p>
         ) : (
           <div className="jy-dossier-list">
             {learnedNeigong.map((ng, idx) => {
               if (!ng || typeof ng !== 'object') return null;
               const ngKey = ng.id || ng.name || `ng-${idx}`;
               const isActive = Boolean(activeNeigongId && ng.id === activeNeigongId);
-              const attrMeta = ATTR_BADGE[ng.attr] || ATTR_BADGE.taiji;
+              const attrMeta = attrBadgeMap[ng.attr] || attrBadgeMap.taiji;
               const layerLabel = getLayerLabel(ng.layer);
               const ngTooltip = ng.summary ? `${ng.name}：${ng.summary}` : `${ng.name}（${layerLabel}）`;
+              const meditateLabel = isXianxia ? '吐纳' : '调息';
 
               return (
                 <div
@@ -77,8 +98,8 @@ export function DossierMartialTab({
                     <button
                       type="button"
                       className="jy-dossier-name-btn"
-                      title={`点按填入「${ng.name}」调息句式${ng.summary ? ` · ${ng.summary}` : ''}`}
-                      aria-label={`填入内功「${ng.name}」调息`}
+                      title={`点按填入「${ng.name}」${meditateLabel}句式${ng.summary ? ` · ${ng.summary}` : ''}`}
+                      aria-label={`填入${isXianxia ? '功法' : '内功'}「${ng.name}」${meditateLabel}`}
                       onClick={() => onQuickInsert?.({ kind: 'neigong', neigong: ng })}
                     >
                       <span className="jy-dossier-name">{ng.name}</span>
@@ -93,7 +114,7 @@ export function DossierMartialTab({
 
                   <div className="jy-dossier-subrow">
                     <span className="jy-dossier-meta-note" title={ng.summary || undefined}>
-                      {ng.sect ? `${ng.sect}心法` : '内功修持'}
+                      {ng.sect ? `${ng.sect}${isXianxia ? '功法' : '心法'}` : (isXianxia ? '散修功法' : '内功修持')}
                     </span>
                     <div className="jy-dossier-actions">
                       {isActive ? (
@@ -102,8 +123,8 @@ export function DossierMartialTab({
                         <button
                           type="button"
                           className="jy-dossier-mini-btn"
-                          title={`切换「${ng.name}」为主修内功`}
-                          aria-label={`运转「${ng.name}」为主修内功`}
+                          title={`切换「${ng.name}」为主修${isXianxia ? '功法' : '内功'}`}
+                          aria-label={`运转「${ng.name}」为主修${isXianxia ? '功法' : '内功'}`}
                           onClick={() => onSwitchNeigong?.(ng.id)}
                         >
                           运转
@@ -112,14 +133,17 @@ export function DossierMartialTab({
                       <button
                         type="button"
                         className="jy-dossier-mini-btn jy-dossier-mini-btn-accent"
-                        title={`将运转「${ng.name}」调息填入输入框`}
-                        aria-label={`以「${ng.name}」调息`}
+                        title={`将运转「${ng.name}」${meditateLabel}填入输入框`}
+                        aria-label={`以「${ng.name}」${meditateLabel}`}
                         onClick={() => onQuickInsert?.({ kind: 'neigong', neigong: ng })}
                       >
-                        调息
+                        {meditateLabel}
                       </button>
                     </div>
                   </div>
+                  {ng.summary && (
+                    <div className="jy-dossier-item-desc">{ng.summary}</div>
+                  )}
                 </div>
               );
             })}
@@ -127,22 +151,26 @@ export function DossierMartialTab({
         )}
       </div>
 
-      {/* 外功武学区块 */}
+      {/* 外功武学 / 术法神通区块 */}
       <div className="status-section">
         <div className="jy-section-heading">
           <span className="jy-heading-bar" aria-hidden="true" />
-          <h3 className="jy-heading-text">外功武学</h3>
+          <h3 className="jy-heading-text">{isXianxia ? '术法神通' : '外功武学'}</h3>
         </div>
 
         {artsList.length === 0 ? (
-          <p className="jy-dossier-empty">尚未习得任何外功招式，切磋或翻阅残谱可得传授。</p>
+          <p className="jy-dossier-empty">
+            {isXianxia
+              ? '尚未习得任何术法神通，参悟玉简、坊市请教或拜宗可得传授。'
+              : '尚未习得任何外功招式，切磋或翻阅残谱可得传授。'}
+          </p>
         ) : (
           <div className="jy-dossier-list">
             {artsList.map((art, idx) => {
               if (!art || typeof art !== 'object') return null;
               const artKey = art.id || art.name || `art-${idx}`;
               const isExpanded = expandedMap[artKey] ?? (idx === 0);
-              const attrMeta = ATTR_BADGE[art.attr] || ATTR_BADGE.taiji;
+              const attrMeta = attrBadgeMap[art.attr] || attrBadgeMap.taiji;
               const layerLabel = getLayerLabel(art.layer);
               const totalMoves = countArtMoves(art.moves);
 
@@ -155,7 +183,7 @@ export function DossierMartialTab({
                     type="button"
                     className="jy-dossier-art-toggle"
                     aria-expanded={isExpanded}
-                    aria-label={`${isExpanded ? '收起' : '展开'}武学「${art.name}」招式`}
+                    aria-label={`${isExpanded ? '收起' : '展开'}${isXianxia ? '术法' : '武学'}「${art.name}」${isXianxia ? '法诀' : '招式'}`}
                     title={art.summary || `${art.name}（${layerLabel}）`}
                     onClick={() => toggleArt(artKey, isExpanded)}
                   >
@@ -166,14 +194,19 @@ export function DossierMartialTab({
                       <span className="jy-dossier-attr" data-tone={attrMeta.tone}>{attrMeta.label}</span>
                     </span>
                     <span className="jy-dossier-art-right">
-                      <span className="jy-dossier-count">{totalMoves}招</span>
+                      <span className="jy-dossier-count">{totalMoves}{isXianxia ? '式' : '招'}</span>
                       <span className="jy-dossier-chevron" aria-hidden="true">{isExpanded ? '▾' : '▸'}</span>
                     </span>
                   </button>
 
                   {isExpanded && (
                     <div className="jy-dossier-slots">
-                      {SLOT_META.map((slotMeta) => {
+                      {art.summary && (
+                        <div className="jy-dossier-item-desc" style={{ marginTop: 0, borderTop: 'none', paddingTop: 0 }}>
+                          {art.summary}
+                        </div>
+                      )}
+                      {slotMetaList.map((slotMeta) => {
                         const moves = Array.isArray(art.moves?.[slotMeta.key]) ? art.moves[slotMeta.key] : [];
 
                         return (
@@ -181,7 +214,7 @@ export function DossierMartialTab({
                             <span
                               className="jy-dossier-slot-badge"
                               data-slot={slotMeta.key}
-                              title={`${slotMeta.label}招 · ${slotMeta.hint}`}
+                              title={`${slotMeta.label}${isXianxia ? '法' : '招'} · ${slotMeta.hint}`}
                             >
                               {slotMeta.label}
                             </span>
@@ -210,7 +243,7 @@ export function DossierMartialTab({
                               </div>
                             ) : (
                               <span className="jy-dossier-slot-placeholder">
-                                [{slotMeta.label}] 尚未领悟 · 观战或请教可补齐
+                                [{slotMeta.label}] 尚未领悟 · {isXianxia ? '参悟玉简或请教道友可补齐' : '观战或请教可补齐'}
                               </span>
                             )}
                           </div>

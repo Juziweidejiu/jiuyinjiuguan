@@ -1836,6 +1836,7 @@ const buildDossierRuleBudgetBlock = (gameState, story = null) => {
       '- 夺宝残存印记：来历不明的储物袋/法器若未经隔绝抹印或鬼市销赃便直接佩戴露面，数回合后必招原主同门循迹追杀。',
       '- 文案红线：放行古典修仙词（灵气、灵石、筑基、结丹、符宝、阵盘、寿元、心魔等），严禁系统面板/签到/抽卡/网文油腻词与顾/陆/裴/墨/楚/季/洛/慕容/南宫/沈姓氏。',
       '- 动态人物(newNpc)须定性 tier(mortal/novice/adept/master/grandmaster)、disposition 与 sectId；坊市起步期忌空降元婴大佬强行入队。',
+      '- 功法与术法落账：主修吐纳功法通过 dossierChanges.addNeigong 落账（带 summary）；御剑/控火/灵盾/敛息等术法神通通过 dossierChanges.addMartialArts 落账（含 summary 与 moves.real[攻]/feint[破]/parry[护]/rage[绝] 法诀）。',
       '- 宗门变动通过 dossierChanges.sectChange (action: join/promote/contribute/graduate/betray) 落账。'
     ].join('\n');
   }

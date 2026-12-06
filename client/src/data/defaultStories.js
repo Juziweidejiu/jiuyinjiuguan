@@ -395,6 +395,7 @@ export const DEFAULT_STORIES = [
         prompt: "主角选定「木火双灵根·药庐学徒」入驻青松小院，在院中摆好基础药鼎、十五块灵石与三张轻木护盾符。请用朴实古典的凡人修仙笔触描写打坐入静、灵草清香与散修老邻陈青石（npc_chen_qingshi）端着粗茶上门闲聊灵草行情的温馨慢热氛围。提示木火灵根在炼丹与灵植检定+1、丹毒累积减缓。",
         grantDossier: {
           addNeigong: [{ id: "art_qingmu_changchun", name: "青木长春诀", sect: "青霜谷", attr: "taiji", layer: 1, summary: "打坐保底进境加一成五，寿元大限增十年；木火灵根修炼可略减丹毒。" }],
+          addMartialArts: [{ id: "spell_lingmu_konghuo", name: "灵木控火术", sect: "散修", weapon: "法器", attr: "taiji", layer: 1, summary: "木火双灵根入门小术，兼顾炼丹控火与低阶斗法牵制。", moves: { real: [{ id: "mv_linghuo_zhi", name: "灵火指", summary: "指尖凝出赤青小火苗，炼丹引火与近身御敌皆宜。" }], feint: [{ id: "mv_chanrao_shu", name: "缠绕术", summary: "催生草木藤蔓缠绕对手双足，寻隙脱身或破防。" }] } }],
           addItems: [{ id: "tal_qingmu_hudun", name: "轻木护盾符", qty: 3 }, { id: "mat_qingye_ninglu", name: "青叶草与凝露花", qty: 2 }],
           craftDelta: { alchemy: 15, formation: 3 }
         }
@@ -405,6 +406,7 @@ export const DEFAULT_STORIES = [
         prompt: "主角选定「金水双灵根·游剑门徒」安顿青松小院，清点磨剑石、青竹飞剑与十五块灵石家底。请写出御剑试锋的克制实感，并可顺势引出坊市铁铺赤焰门锻师马山河（npc_ma_shanhe）提着烈酒打招呼结交。提示金水灵根在御剑攻伐、炼器与水盾检定+1。",
         grantDossier: {
           addNeigong: [{ id: "art_gengjin_yangjian", name: "庚金养剑录", sect: "赤焰门", attr: "yang", layer: 1, summary: "法力精纯锐利，御使飞剑与金系法器攻伐检定+1。" }],
+          addMartialArts: [{ id: "spell_jichu_yujian", name: "基础御剑术", sect: "散修", weapon: "飞剑", attr: "yang", layer: 1, summary: "金水双灵根入门剑诀，以神识御使飞剑并凝水幕护身。", moves: { real: [{ id: "mv_yujian_jici", name: "御剑疾刺", summary: "催动庚金法力御剑破空，直刺敌手破绽。" }], parry: [{ id: "mv_shuimu_xiaodun", name: "水幕小盾", summary: "凝水灵气化作薄幕，格挡低阶飞刃与火弹。" }] } }],
           addGears: [{ id: "eq_qingzhu_feijian", name: "青竹飞剑", slot: "weapon", tier: "1档·下品", gearBonus: 12, autoEquip: true, stats: { atk: 2, rollMod: 1 }, summary: "青竹灵木配寒铁剑脊炼成，耗法力极低，木金灵根御使尤顺手。" }],
           craftDelta: { forging: 15, talisman: 3 }
         }
@@ -415,6 +417,7 @@ export const DEFAULT_STORIES = [
         prompt: "主角选定「金土水三灵根·画符世家」入住青松小院，摊开基础符笔、三套黄灵纸朱砂与十五块灵石。请写出研墨净手、试画灵纹的从容专注，并顺势引出散修盟孙老道（npc_sun_laodao）路过早市吆喝引路。提示三灵根在画符、阵法与神识探查检定+1。",
         grantDossier: {
           addNeigong: [{ id: "art_xuanshui_tuna", name: "玄水吐纳经", sect: "散修盟", attr: "yin", layer: 1, summary: "法力回复绵长，催动水盾与画符时法力损耗明显减轻。" }],
+          addMartialArts: [{ id: "spell_xiaowuxing", name: "散修小五行术", sect: "散修盟", weapon: "符箓", attr: "yin", layer: 1, summary: "坊市散修广为流传的低阶五行小术，攻守均衡耗灵少。", moves: { real: [{ id: "mv_shuijian_shu", name: "水箭术", summary: "凝结数道锐利水箭远程试探与牵制。" }], parry: [{ id: "mv_houtu_lingdun", name: "厚土灵盾", summary: "借土行灵气凝成方寸灵盾，护住周身要害。" }] } }],
           addItems: [{ id: "mat_huangzhi_zhusha", name: "黄灵纸与妖兽朱砂", qty: 3 }, { id: "tal_jingang", name: "金刚符", qty: 2 }],
           craftDelta: { talisman: 15, formation: 12 }
         }

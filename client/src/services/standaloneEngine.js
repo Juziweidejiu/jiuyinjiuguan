@@ -885,7 +885,7 @@ export const fetchLLMDirector = async ({
       ? `\n\n【修仙行囊与叙事隔离铁律】：
 1. 斗法拆招须在返回 JSON 的隐藏推演槽 "combatEval" 中暗自推演起手、御器、护罩与相生相克（绝不写入正文与历史）。
 2. 文案红线：放行古典修仙词（灵气、灵石、筑基、结丹、符宝、阵盘、寿元、心魔等），严禁系统面板/签到/抽卡/网文油腻词与顾/陆/裴/墨/楚/季/洛/慕容/南宫/沈姓氏，亦严禁“实招、虚招、架招、怒招、(第X层)”等机械术语。
-3. 主角功法、法器、丹药、符箓与百艺熟练度变更须通过 "dossierChanges" 增量字段返回（无变化可省略或传 {}），优先选用百宝图录 ID；凡自创 addItems 必须填写 category（consumable/manual/curio）与简洁 summary（10~25字直白说明具体效果或用途，丹药符箓尽量附带 effects）；宗门变动通过 sectChange 落账，炼丹/炼器/画符/布阵实践后通过 craftDelta({alchemy,forging,talisman,formation}) 记录火候进境（初窥0~14/入门15~44/熟练45~99/精通100~179/宗师180+ 严守对应品阶门槛，下签损炉亦可悟火候 +1~+3），严守单宗门锁、大境界瓶颈与夺宝残存印记规则。
+3. 主角功法、法器、丹药、符箓与百艺熟练度变更须通过 "dossierChanges" 增量字段返回（无变化可省略或传 {}），优先选用百宝图录 ID；主修功法用 addNeigong 落账、术法神通（含 moves.real[攻]/feint[破]/parry[护]/rage[绝]）用 addMartialArts 落账；凡自创 addItems 必须填写 category（consumable/manual/curio）与简洁 summary（10~25字直白说明具体效果或用途，丹药符箓尽量附带 effects）；宗门变动通过 sectChange 落账，炼丹/炼器/画符/布阵实践后通过 craftDelta({alchemy,forging,talisman,formation}) 记录火候进境（初窥0~14/入门15~44/熟练45~99/精通100~179/宗师180+ 严守对应品阶门槛，下签损炉亦可悟火候 +1~+3），严守单宗门锁、大境界瓶颈与夺宝残存印记规则。
 4. 【四档法器/丹符/动态 NPC 生成规则预算表】：
    - 法器边界（下品法器/上品法器/符宝/法宝，按法力<80限上品法器/<200限符宝）：下品法器(兵atk2~6,甲def1~4/hp+0~10,饰单项≤5)；上品法器(兵atk7~14/roll+0~1,甲def5~10/hp+10~25,饰单项≤12)；符宝(兵atk15~26/roll+1~2,甲def11~18/hp+25~50,饰单项≤25)；法宝(兵atk27~42/roll+2,甲def19~28/hp+50~90,饰单项≤45)。动态 ID 用 dyn_eq_。
    - 丹药符箓奇物规范：须含 category(consumable|manual|curio)、useMode(instant|combat_buff|study|curio)、effects({attrDelta,nextRollBuff,unlockArtId})、narrativeCue，动态 ID 用 dyn_item_。

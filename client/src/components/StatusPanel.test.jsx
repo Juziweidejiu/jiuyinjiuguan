@@ -1014,4 +1014,95 @@ describe('StatusPanel & NPC Inner OS', () => {
     expect(promoteBtn.textContent).toBe('入志');
     expect(promoteBtn.getAttribute('title')).toContain('永久记入本剧本图鉴');
   });
+
+  it('adapts martial tab to xianxia terminology (主修功法/术法神通/攻破护绝) and renders summaries', () => {
+    const { container } = render(
+      <StatusPanel
+        enableDossier={true}
+        storyKey="fanren_xiuxian"
+        playerDossier={{
+          martialArts: [
+            {
+              id: 'spell_lingmu_konghuo',
+              name: '灵木控火术',
+              sect: '散修',
+              weapon: '法器',
+              attr: 'taiji',
+              layer: 1,
+              summary: '木火双灵根入门小术，兼顾炼丹控火与低阶斗法牵制。',
+              moves: {
+                real: [{ id: 'mv_linghuo_zhi', name: '灵火指', summary: '指尖凝出赤青小火苗' }],
+                feint: [{ id: 'mv_chanrao_shu', name: '缠绕术', summary: '催生草木藤蔓绊敌' }],
+                parry: [],
+                rage: []
+              }
+            }
+          ],
+          neigong: {
+            activeId: 'art_qingmu_changchun',
+            learned: [
+              {
+                id: 'art_qingmu_changchun',
+                name: '青木长春诀',
+                sect: '青霜谷',
+                attr: 'taiji',
+                layer: 1,
+                summary: '打坐保底进境加一成五，寿元大限增十年。'
+              }
+            ]
+          },
+          equipment: { weapon: null, armor: null, accessory: null },
+          bag: { gears: [], items: [] },
+          sectProfile: { sectId: 'none', sectName: '散修', rank: 'none', contribution: 0, status: 'free' }
+        }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: '功法' }));
+    expect(screen.getByText('主修功法')).toBeDefined();
+    expect(screen.getByText('术法神通')).toBeDefined();
+    expect(screen.getByText('青霜谷功法')).toBeDefined();
+    expect(screen.getByText('打坐保底进境加一成五，寿元大限增十年。')).toBeDefined();
+    expect(screen.getByText('灵木控火术')).toBeDefined();
+    expect(screen.getByText('2式')).toBeDefined();
+    expect(screen.getByText('灵火指')).toBeDefined();
+    expect(screen.getByText('缠绕术')).toBeDefined();
+    expect(container.textContent).toContain('[护] 尚未领悟');
+    expect(container.textContent).not.toContain('内功心法');
+    expect(container.textContent).not.toContain('外功武学');
+  });
+
+  it('reconcileGameStateWithStory backfills missing xianxia starter neigong and spell on legacy saves', () => {
+    const story = {
+      id: 'fanren_xiuxian',
+      genre: 'xianxia',
+      enableDossier: true,
+      globalAttributes: [{ key: 'neili', name: '法力修为', default: 10, min: 0, max: 300 }],
+      triggers: [
+        {
+          id: 'T01_herb_apprentice',
+          grantDossier: {
+            addNeigong: [{ id: 'art_qingmu_changchun', name: '青木长春诀', sect: '青霜谷', attr: 'taiji', layer: 1, summary: '打坐进境加一成五' }],
+            addMartialArts: [{ id: 'spell_lingmu_konghuo', name: '灵木控火术', sect: '散修', weapon: '法器', attr: 'taiji', layer: 1, moves: { real: [{ id: 'mv_1', name: '灵火指' }] } }]
+          }
+        }
+      ]
+    };
+    const legacySave = {
+      storyId: 'fanren_xiuxian',
+      playerInnerThought: '青木长春诀果真妙用无穷',
+      triggeredEvents: ['T01_herb_apprentice'],
+      playerDossier: {
+        martialArts: [],
+        neigong: { activeId: null, learned: [] },
+        equipment: { weapon: null, armor: null, accessory: null },
+        bag: { gears: [], items: [] },
+        sectProfile: { sectId: 'none', sectName: '散修', rank: 'none', contribution: 0, status: 'free' }
+      }
+    };
+    const reconciled = reconcileGameStateWithStory(legacySave, story);
+    expect(reconciled.playerDossier.neigong.activeId).toBe('art_qingmu_changchun');
+    expect(reconciled.playerDossier.neigong.learned[0].name).toBe('青木长春诀');
+    expect(reconciled.playerDossier.martialArts[0].name).toBe('灵木控火术');
+  });
 });
