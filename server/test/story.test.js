@@ -368,5 +368,58 @@ test('fanren_xiuxian story meets FEAT-005 schema, 9-attr, 14-NPC, 20-trigger, wo
   assert.deepStrictEqual(offlineFanren.worldClocks, fanren.worldClocks);
 });
 
+test('POST /api/stories/save preserves genre, enableDossier, worldClocks, hardMax, grantDossier and NPC extensions', async () => {
+  const { default: app } = await import('../index.js');
+  const server = app.listen(0);
+  const port = server.address().port;
+  const tempId = 'temp_preserve_ext_test';
+  try {
+    const payload = {
+      id: tempId,
+      title: '扩展字段保留测试',
+      genre: 'xianxia',
+      artProfile: 'jiuyin_3d',
+      enableDossier: true,
+      author: 'QA',
+      description: '测试剧本工坊保存时不丢失扩展字段',
+      globalAttributes: [
+        { key: 'hp', name: '气血', default: 100, min: 0, max: 100, hardMax: 5000, growthSource: '破境' },
+        { key: 'secret', name: '暗线', default: 0, min: 0, max: 9, hiddenUntilPositive: true }
+      ],
+      npcTemplates: [
+        { id: 'npc_t1', name: '陈青石', description: '邻居', tier: 'novice', sectId: 'qingshuanggu', quirk: '晒药', teachableArts: ['炼丹'], lootTags: ['黄龙丹'], disposition: 'friendly', status: { '好感度': 65 } }
+      ],
+      worldClocks: [
+        { id: 'clock_test_8', title: '血雾禁地', category: 'opportunity', segments: 8, progress: 0, status: 'active', consequence: '开启禁地' }
+      ],
+      startNode: { text: '开局', currentTime: '元年', currentLocation: '青松坊市', questStatus: '发育', activeNpcs: [], choices: [{ text: '打坐' }] },
+      triggers: [
+        { id: 't1', name: '开局', once: true, conditions: { contains: ['打坐'] }, prompt: '开始打坐', grantDossier: { addItems: [{ id: 'tal_1', name: '神行符', qty: 2 }] } }
+      ]
+    };
+    const res = await fetch(`http://127.0.0.1:${port}/api/stories/save`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    assert.strictEqual(res.status, 200);
+    const data = await res.json();
+    assert.strictEqual(data.story.genre, 'xianxia');
+    assert.strictEqual(data.story.enableDossier, true);
+    assert.strictEqual(data.story.artProfile, 'jiuyin_3d');
+    assert.strictEqual(data.story.globalAttributes[0].hardMax, 5000);
+    assert.strictEqual(data.story.globalAttributes[0].growthSource, '破境');
+    assert.strictEqual(data.story.globalAttributes[1].hiddenUntilPositive, true);
+    assert.strictEqual(data.story.npcTemplates[0].tier, 'novice');
+    assert.strictEqual(data.story.npcTemplates[0].sectId, 'qingshuanggu');
+    assert.strictEqual(data.story.worldClocks.length, 1);
+    assert.strictEqual(data.story.worldClocks[0].segments, 8);
+    assert.deepStrictEqual(data.story.triggers[0].grantDossier, payload.triggers[0].grantDossier);
+  } finally {
+    await fetch(`http://127.0.0.1:${port}/api/stories/${tempId}`, { method: 'DELETE' }).catch(() => {});
+    server.close();
+  }
+});
+
 
 

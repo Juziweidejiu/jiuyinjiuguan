@@ -449,7 +449,8 @@ export function advanceWorldClocks({ gameState, fateResult, oracleResult, direct
   const safeTurn = Number.isFinite(turnCount) ? turnCount : (Number(gameState?.turnCount ?? 0) + 1);
   const validCategories = new Set(['threat', 'faction', 'injury', 'opportunity']);
   const clocks = (Array.isArray(gameState?.worldClocks) ? gameState.worldClocks : []).map((c) => {
-    const segments = c?.segments === 6 ? 6 : 4;
+    const rawSeg = Number(c?.segments);
+    const segments = Number.isFinite(rawSeg) && rawSeg >= 2 ? clamp(Math.round(rawSeg), 2, 12) : 4;
     return { ...c, category: validCategories.has(c?.category) ? c.category : 'threat', segments, progress: clamp(Number(c?.progress ?? 0), 0, segments), status: ['active', 'triggered', 'resolved'].includes(c?.status) ? c.status : 'active' };
   });
 
@@ -464,7 +465,8 @@ export function advanceWorldClocks({ gameState, fateResult, oracleResult, direct
       return;
     }
     if (clocks.filter((c) => c.status === 'active').length >= 3 || !spec.title) return;
-    const segments = spec.segments === 6 ? 6 : 4;
+    const rawSpecSeg = Number(spec.segments);
+    const segments = Number.isFinite(rawSpecSeg) && rawSpecSeg >= 2 ? clamp(Math.round(rawSpecSeg), 2, 12) : 4;
     clocks.push({ id: spec.id || `clock_${safeTurn}_${clocks.length + 1}`, title: String(spec.title).slice(0, 14), category: cat, segments, progress: clamp(Number(spec.delta ?? 1), 0, segments), consequence: spec.consequence || '暗流合围，局面骤然失控', status: 'active', ...(spec.sourceNpcId ? { sourceNpcId: spec.sourceNpcId } : {}), updatedTurn: safeTurn });
   };
 

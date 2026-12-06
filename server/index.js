@@ -138,19 +138,28 @@ app.post('/api/stories/save', (req, res) => {
       return res.status(400).json({ error: '剧本世界观描述 (description) 不能为空！' });
     }
 
-    // Normalize and clean story structure
+    // Normalize and clean story structure while preserving dossier/sandbox extensions
     const cleanedStory = {
       id: storyId,
       title: story.title.trim(),
+      ...(typeof story.genre === 'string' && story.genre.trim() ? { genre: story.genre.trim() } : {}),
+      ...(typeof story.artProfile === 'string' && story.artProfile.trim() ? { artProfile: story.artProfile.trim() } : {}),
+      ...(typeof story.enableDossier === 'boolean' ? { enableDossier: story.enableDossier } : {}),
+      ...(typeof story.author === 'string' && story.author.trim() ? { author: story.author.trim() } : {}),
       description: story.description.trim(),
       globalAttributes: Array.isArray(story.globalAttributes) ? story.globalAttributes.map(attr => ({
+        ...attr,
         key: (attr.key || '').trim(),
         name: (attr.name || attr.key || '').trim(),
-        default: Number.isFinite(attr.default) ? attr.default : 100,
-        min: Number.isFinite(attr.min) ? attr.min : 0,
-        max: Number.isFinite(attr.max) ? attr.max : 100
+        default: Number.isFinite(Number(attr.default)) ? Number(attr.default) : 100,
+        min: Number.isFinite(Number(attr.min)) ? Number(attr.min) : 0,
+        max: Number.isFinite(Number(attr.max)) ? Number(attr.max) : 100,
+        ...(Number.isFinite(Number(attr.hardMax)) ? { hardMax: Number(attr.hardMax) } : {}),
+        ...(typeof attr.growthSource === 'string' && attr.growthSource.trim() ? { growthSource: attr.growthSource.trim() } : {}),
+        ...(attr.hiddenUntilPositive ? { hiddenUntilPositive: true } : {})
       })).filter(a => a.key) : [],
       npcTemplates: Array.isArray(story.npcTemplates) ? story.npcTemplates.map(npc => ({
+        ...npc,
         id: (npc.id || '').trim(),
         name: (npc.name || '').trim(),
         description: (npc.description || '').trim(),
@@ -169,12 +178,19 @@ app.post('/api/stories/save', (req, res) => {
           ...(c.nextNodeId ? { nextNodeId: c.nextNodeId.trim() } : {})
         })).filter(c => c.text) : []
       },
+      ...(Array.isArray(story.worldClocks) ? {
+        worldClocks: story.worldClocks
+          .filter(c => c && typeof c === 'object' && !Array.isArray(c))
+          .map(c => ({ ...c }))
+      } : {}),
       triggers: Array.isArray(story.triggers) ? story.triggers.map(t => ({
+        ...t,
         id: (t.id || `trig_${Date.now()}`).trim(),
         name: t.name ? t.name.trim() : undefined,
         once: Boolean(t.once),
         conditions: (t.conditions && typeof t.conditions === 'object') ? t.conditions : {},
-        prompt: (t.prompt || '').trim()
+        prompt: (t.prompt || '').trim(),
+        ...(t.grantDossier && typeof t.grantDossier === 'object' ? { grantDossier: t.grantDossier } : {})
       })).filter(t => t.id && t.prompt) : [],
       storyNodes: (story.storyNodes && typeof story.storyNodes === 'object') ? story.storyNodes : {}
     };
