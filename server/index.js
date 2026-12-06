@@ -6,7 +6,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { parseMarkdownStory } from './utils/storyParser.js';
 import { reconcileGameStateWithStory, sanitizeTrackerState, getEffectiveAttrMax, applyAttributeMaxChanges, VALID_DISPOSITIONS, resolveFallbackDisposition, isDossierEnabledStory, sanitizeNpcExtensions } from './utils/gameState.js';
-import { sanitizePlayerDossier, applyDossierChanges, sanitizeNarrativeText, formatLayerLabel, computeDerivedStats, useDossierItem, XIANXIA_CRAFT_KEYS, XIANXIA_CRAFT_META, getCraftTierInfo, getXianxiaRealmInfo } from './utils/dossierEngine.js';
+import { sanitizePlayerDossier, applyDossierChanges, sanitizeNarrativeText, formatLayerLabel, computeDerivedStats, useDossierItem, autoUseMentionedCombatItems, XIANXIA_CRAFT_KEYS, XIANXIA_CRAFT_META, getCraftTierInfo, getXianxiaRealmInfo } from './utils/dossierEngine.js';
 import { createCompendiumLookup, buildCompendiumContextBlock, GEAR_SEED, ITEM_SEED, normalizeCompendiumName } from './utils/jiuyinCompendium.js';
 import {
   buildFanrenCompendiumPrompt,
@@ -1889,7 +1889,7 @@ const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl
     ? gameState.pendingItemEvents.filter((e) => typeof e === 'string' && e.trim())
     : [];
   const pendingItemNotice = pendingEvents.length > 0
-    ? `\n【本回合前已生效的物件/研习事件（请自然顺笔融入开篇叙事，勿生硬播报数值）】：\n${pendingEvents.map((e) => `- ${e}`).join('\n')}\n`
+    ? `\n【本回合前已生效的物件/研习事件（请自然顺笔融入开篇叙事，勿生硬播报数值；若标注已自动扣除，切勿在 dossierChanges.consumeItems 中重复扣除）】：\n${pendingEvents.map((e) => `- ${e}`).join('\n')}\n`
     : '';
   const currentTime = gameState?.currentTime || '第1天 开始';
   const currentLocation = gameState?.currentLocation || '未知地点';
@@ -2322,6 +2322,19 @@ app.post('/api/game/action', async (req, res) => {
       .map((t) => t.grantDossier);
 
     const nextTurnCount = (Number.isFinite(currentGameState.turnCount) ? currentGameState.turnCount : 0) + 1;
+    const autoUseResult = autoUseMentionedCombatItems(
+      currentGameState,
+      inputStr,
+      buildMergedCompendiumLookup(story.id || currentGameState.storyId, story),
+      { storyId: story.id || currentGameState.storyId, genre: story?.genre || currentGameState?.genre }
+    );
+    if (autoUseResult.usedItems.length > 0) {
+      currentGameState.playerDossier = autoUseResult.nextDossier;
+      currentGameState.playerAttributes = autoUseResult.nextAttributes;
+      currentGameState.playerAttributeMax = autoUseResult.nextAttributeMax;
+      currentGameState.activeBuffs = autoUseResult.nextActiveBuffs;
+      currentGameState.pendingItemEvents = autoUseResult.nextPendingItemEvents;
+    }
     const derivedStats = computeDerivedStats(currentGameState.playerDossier);
     const fateResult = resolveFateRoll({
       playerInput: inputStr,

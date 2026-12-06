@@ -1891,6 +1891,24 @@ function App() {
 
           {/* Bottom Action Bar */}
           <div className="action-bar-container">
+            {Array.isArray(gameState?.activeBuffs) && gameState.activeBuffs.length > 0 && (
+              <div className="jy-active-buffs-bar" role="status" aria-label="当前临阵增益">
+                <span className="jy-active-buffs-label">临阵增益</span>
+                {gameState.activeBuffs.map((buff, idx) => {
+                  const mod = Number(buff.rollMod || 0);
+                  const modText = mod >= 0 ? `+${mod}` : `${mod}`;
+                  return (
+                    <span
+                      key={buff.id || idx}
+                      className="jy-active-buff-pill"
+                      title={`下次检定自动生效 · 来源：${buff.sourceItemName || buff.label || '行囊物品'}`}
+                    >
+                      {`${buff.label || buff.sourceItemName || '增益'} ${modText}`}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
             <form onSubmit={handleActionSubmit} className="action-bar-form">
               <div className="jy-stance-switch" role="group" aria-label="行事分寸">
                 {STANCE_OPTIONS.map((opt) => (

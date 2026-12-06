@@ -653,3 +653,26 @@ test('修仙百艺熟练度精准挂钩 craft 判定且不跨艺串台', () => {
   });
   assert.equal(talismanRoll.modifierBreakdown.some((b) => /丹道|器道|符箓|阵法/.test(b.label)), false);
 });
+
+test('FIX-011: 激发小聚灵阵打坐吐纳仍判 craft，斗法双符判 conflict 且不误触 T05_alchemy_talisman_craft', () => {
+  const gs = { storyId: 'fanren_xiuxian', genre: 'xianxia', activeNpcs: [], npcs: {} };
+
+  const cultClass = classifyAction('激发小聚灵阵打坐吐纳', gs);
+  assert.equal(cultClass.actionClass, 'craft');
+  assert.equal(cultClass.requiresRoll, true);
+  assert.equal(cultClass.isTraining, true);
+
+  const combatInput = '激发轻木护盾符硬抗反打火弹符';
+  const combatClass = classifyAction(combatInput, gs);
+  assert.equal(combatClass.actionClass, 'conflict');
+  assert.equal(combatClass.requiresRoll, true);
+
+  const fanrenStory = JSON.parse(fs.readFileSync(path.join(__dirname, '../stories/fanren_xiuxian.json'), 'utf8'));
+  const t05 = (fanrenStory.triggers || []).find((t) => t.id === 'T05_alchemy_talisman_craft');
+  assert.ok(t05 && Array.isArray(t05.conditions?.contains));
+  assert.equal(
+    t05.conditions.contains.some((kw) => combatInput.includes(kw)),
+    false,
+    '斗法激发护盾符/火弹符不应触发 T05_alchemy_talisman_craft'
+  );
+});

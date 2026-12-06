@@ -26,6 +26,7 @@ import {
   sanitizeNarrativeText,
   computeDerivedStats,
   useDossierItem as resolveDossierItemUse,
+  autoUseMentionedCombatItems,
   normalizeName,
   hasBlacklistedTerm
 } from '../utils/dossierEngine';
@@ -851,7 +852,7 @@ export const fetchLLMDirector = async ({
     ? gameState.pendingItemEvents.filter(Boolean).slice(-3)
     : [];
   const pendingItemEventsBlock = pendingItemEvents.length > 0
-    ? `\n\n【本幕前序物品使用即时事件（须在本次正文自然呼应并消化）】：\n${pendingItemEvents.map(e => `- ${typeof e === 'string' ? e : (e.summary || e.text || JSON.stringify(e))}`).join('\n')}`
+    ? `\n\n【本幕前序物品使用即时事件（须在本次正文自然呼应并消化；若标注已自动扣除，切勿在 dossierChanges.consumeItems 中重复扣除）】：\n${pendingItemEvents.map(e => `- ${typeof e === 'string' ? e : (e.summary || e.text || JSON.stringify(e))}`).join('\n')}`
     : '';
   const realmSummaryLine = isXianxia
     ? (() => {
@@ -1140,6 +1141,21 @@ export const executeAction = async ({
 
   const nextTurnCount = (Number.isFinite(currentGameState.turnCount) ? currentGameState.turnCount : 0) + 1;
   const dossierEnabled = isDossierEnabledStory(story, currentGameState);
+  if (dossierEnabled) {
+    const autoUseResult = autoUseMentionedCombatItems(
+      currentGameState,
+      inputStr,
+      createOfflineCompendiumLookup(story?.id || currentGameState.storyId, story),
+      { storyId: story?.id || currentGameState.storyId, genre: story?.genre || currentGameState?.genre }
+    );
+    if (autoUseResult.usedItems.length > 0) {
+      currentGameState.playerDossier = autoUseResult.nextDossier;
+      currentGameState.playerAttributes = autoUseResult.nextAttributes;
+      currentGameState.playerAttributeMax = autoUseResult.nextAttributeMax;
+      currentGameState.activeBuffs = autoUseResult.nextActiveBuffs;
+      currentGameState.pendingItemEvents = autoUseResult.nextPendingItemEvents;
+    }
+  }
   const derivedStats = dossierEnabled ? computeDerivedStats(currentGameState.playerDossier) : undefined;
   const fateResult = resolveFateRoll({
     playerInput: inputStr,

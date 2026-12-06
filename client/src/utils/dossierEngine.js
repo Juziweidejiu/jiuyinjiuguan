@@ -823,7 +823,7 @@ export function computeDerivedStats(dossier) {
 const ATTR_ZH_LABEL = { hp: '气血', injury: '内伤', neili: '内力', lingli: '灵力', comprehension: '悟性', silver: '银两', lifespan: '寿元', reputation: '声望', karma: '善恶', notoriety: '恶名' };
 const XIANXIA_ATTR_ZH_LABEL = { hp: '气血', injury: '丹毒', neili: '法力', lingli: '灵力', comprehension: '神识', silver: '灵石', lifespan: '寿元', reputation: '道号声望', karma: '煞气', notoriety: '追杀风声' };
 
-export function useDossierItem(dossier, itemId, gameState = {}, compendiumLookup = null, options = {}) {
+function applyDossierItemUse(dossier, itemId, gameState = {}, compendiumLookup = null, options = {}) {
   const effOptions = (options && Object.keys(options).length > 0) ? options : { storyId: gameState?.storyId, genre: gameState?.genre };
   const xianxia = isXianxiaContext(effOptions);
   const attrLabels = xianxia ? XIANXIA_ATTR_ZH_LABEL : ATTR_ZH_LABEL;
@@ -908,6 +908,124 @@ export function useDossierItem(dossier, itemId, gameState = {}, compendiumLookup
   const head = summaryParts.length > 0 ? `使用「${item.name}」（${summaryParts.join('，')}）` : `使用「${item.name}」`;
   const itemEvent = item.narrativeCue ? `${head}：${item.narrativeCue}` : head;
   return { ok: true, reason: '', nextDossier, nextAttributes, nextAttributeMax, activeBuffsDelta, unlockedArt, itemEvent, guardNotes };
+}
+
+export function useDossierItem(...args) {
+  return applyDossierItemUse(...args);
+}
+
+const COMBAT_ITEM_USE_INTENT_RE = /使用|激发|催动|祭出|祭起|拍出|掷出|打出|扔出|引爆|贴上|捏碎|吞服|服下|饮下|用出|甩出|亮出|施展|反打|硬抗/;
+const COMBAT_ITEM_NON_USE_PREFIX_RE = /画|制|炼|买|购|卖|售|换|收购|打听|询问|研究|查看|清点|收起|收入|放进|藏|丢弃|弃置/;
+const COMBAT_ITEM_FORCE_USE_PREFIX_RE = /激发|催动|祭出|祭起|拍出|掷出|打出|扔出|引爆|反打|硬抗|使用|用出|甩出/;
+
+export function autoUseMentionedCombatItems(gameState, playerInput, compendiumLookup = null, options = null) {
+  const baseActiveBuffs = Array.isArray(gameState?.activeBuffs) ? gameState.activeBuffs : [];
+  const basePendingItemEvents = Array.isArray(gameState?.pendingItemEvents) ? gameState.pendingItemEvents : [];
+  const noopResult = () => ({
+    usedItems: [],
+    nextDossier: gameState?.playerDossier,
+    nextAttributes: gameState?.playerAttributes,
+    nextAttributeMax: gameState?.playerAttributeMax,
+    nextActiveBuffs: baseActiveBuffs,
+    nextPendingItemEvents: basePendingItemEvents
+  });
+
+  if (typeof playerInput !== 'string' || !playerInput.trim() || !Array.isArray(gameState?.playerDossier?.bag?.items)) {
+    return noopResult();
+  }
+  if (!COMBAT_ITEM_USE_INTENT_RE.test(playerInput)) {
+    return noopResult();
+  }
+
+  const effOptions = options || { storyId: gameState?.storyId, genre: gameState?.genre };
+  const bagSnapshot = gameState.playerDossier.bag.items.slice();
+  let curDossier = gameState.playerDossier;
+  let curAttributes = gameState.playerAttributes;
+  let curAttributeMax = gameState.playerAttributeMax;
+  const nextActiveBuffs = baseActiveBuffs.slice();
+  let nextPendingItemEvents = basePendingItemEvents.slice();
+  const usedItems = [];
+  const usedIds = new Set();
+
+  for (const item of bagSnapshot) {
+    if (!item || (Number(item.qty) || 0) <= 0) continue;
+    const itemName = typeof item.name === 'string' ? item.name.trim() : '';
+    if (itemName.length < 2) continue;
+
+    const ownEffects = item.effects && typeof item.effects === 'object' ? item.effects : null;
+    const hasOwnBuff = Boolean(
+      (ownEffects?.nextRollBuff && typeof ownEffects.nextRollBuff === 'object')
+      || (ownEffects?.combatBuff && typeof ownEffects.combatBuff === 'object')
+    );
+    const compItem = !hasOwnBuff ? lookupCompendium(compendiumLookup, 'item', item.id, itemName) : null;
+    const compEffects = compItem?.effects && typeof compItem.effects === 'object' ? compItem.effects : null;
+    const hasCompBuff = Boolean(
+      (compEffects?.nextRollBuff && typeof compEffects.nextRollBuff === 'object')
+      || (compEffects?.combatBuff && typeof compEffects.combatBuff === 'object')
+    );
+    if (!hasOwnBuff && !hasCompBuff) continue;
+
+    const pos = playerInput.indexOf(itemName);
+    if (pos === -1) continue;
+
+    const prefix = playerInput.slice(Math.max(0, pos - 6), pos);
+    if (COMBAT_ITEM_NON_USE_PREFIX_RE.test(prefix) && !COMBAT_ITEM_FORCE_USE_PREFIX_RE.test(prefix)) {
+      continue;
+    }
+
+    const dedupKey = item.id || itemName;
+    if (usedIds.has(dedupKey)) continue;
+
+    let dossierForUse = curDossier;
+    if (!hasOwnBuff && hasCompBuff) {
+      dossierForUse = cloneJson(curDossier);
+      const targetIdx = dossierForUse?.bag?.items?.findIndex(
+        (b) => b && (b.id === item.id || normalizeName(b.name) === normalizeName(itemName))
+      );
+      if (targetIdx >= 0) {
+        dossierForUse.bag.items[targetIdx].effects = {
+          ...compEffects,
+          ...(ownEffects || {})
+        };
+      }
+    }
+
+    const curState = {
+      ...gameState,
+      playerAttributes: curAttributes,
+      playerAttributeMax: curAttributeMax
+    };
+    const useRes = applyDossierItemUse(dossierForUse, item.id || itemName, curState, compendiumLookup, effOptions);
+    if (useRes.ok && useRes.activeBuffsDelta) {
+      usedIds.add(dedupKey);
+      curDossier = useRes.nextDossier;
+      curAttributes = useRes.nextAttributes;
+      curAttributeMax = useRes.nextAttributeMax;
+      nextActiveBuffs.push({
+        id: `buff_auto_${Date.now()}_${usedItems.length}_${Math.random().toString(16).slice(2, 6)}`,
+        actionClass: useRes.activeBuffsDelta.actionClass || 'all',
+        label: useRes.activeBuffsDelta.tag || useRes.activeBuffsDelta.sourceItemName || itemName,
+        ...useRes.activeBuffsDelta
+      });
+      nextPendingItemEvents.push(`${useRes.itemEvent}（已自动扣除并计入本轮检定，切勿在 dossierChanges.consumeItems 中重复扣除）`);
+      if (nextPendingItemEvents.length > 5) nextPendingItemEvents = nextPendingItemEvents.slice(-5);
+      usedItems.push({
+        id: item.id,
+        name: item.name,
+        rollMod: useRes.activeBuffsDelta.rollMod,
+        tag: useRes.activeBuffsDelta.tag
+      });
+    }
+  }
+
+  return {
+    usedItems,
+    nextDossier: curDossier,
+    nextAttributes: curAttributes,
+    nextAttributeMax: curAttributeMax,
+    nextActiveBuffs,
+    nextPendingItemEvents
+  };
 }
 
 export function applyDossierChanges({ gameState, dossierChanges, triggerGrants = [], fateResult = null, story = null, compendiumLookup = null, options = null, playerInput = '' }) {

@@ -2979,3 +2979,54 @@ html[data-theme="xuantan"] .jy-choice-custom .jy-choice-key {
   color: var(--jy-crimson);
   font-weight: 700;
 }
+
+/* FIX-011：底部临阵增益提示条（古风青玉配色） */
+.jy-active-buffs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.36rem 0.45rem;
+  width: 100%;
+  max-width: 740px;
+  margin: 0 auto 0.5rem;
+  padding: 0.3rem 0.56rem;
+  box-sizing: border-box;
+  background: var(--jy-bg-slot);
+  border: 1px solid var(--jy-border-outer);
+  border-left: 3px solid var(--jy-jade);
+  border-radius: 3px;
+}
+
+.jy-active-buffs-label {
+  flex-shrink: 0;
+  font-family: var(--font-serif-cn);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--jy-jade);
+  white-space: nowrap;
+}
+
+.jy-active-buff-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 0.08rem 0.44rem;
+  border-radius: 2px;
+  background: var(--jy-jade-soft);
+  border: 1px solid var(--jy-jade);
+  color: var(--jy-jade);
+  font-family: var(--font-serif-cn);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+  cursor: help;
+}
+
+@media (min-width: 1280px) {
+  .jy-active-buffs-bar {
+    max-width: 780px;
+  }
+}

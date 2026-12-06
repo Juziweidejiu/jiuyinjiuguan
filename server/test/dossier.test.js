@@ -27,11 +27,13 @@ import {
   sanitizeDynamicEntry,
   computeDerivedStats,
   useDossierItem,
+  autoUseMentionedCombatItems,
   applyDossierChanges,
   getXianxiaRealmInfo,
   inferFallbackItemCategory,
   discardDossierItem
 } from '../utils/dossierEngine.js';
+import { resolveFateRoll } from '../utils/chaosEngine.js';
 import { lookupFanrenEntry } from '../utils/fanrenCompendium.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1093,6 +1095,74 @@ test('FIX-010: 单回合 addItems 上限放宽至 6 种，传入 7 种不同物�
     true,
     '应记录第 7 种物品被单回合限额拦截的 guardNotes'
   );
+});
+
+test('FIX-011: autoUseMentionedCombatItems 斗法联动双符扣减并注入 resolveFateRoll，且画符/购买不误扣', () => {
+  const xianxiaStory = { id: 'fanren_xiuxian', genre: 'xianxia', globalAttributes: [{ key: 'hp', max: 100 }] };
+  const compendiumLookup = { findItem: (query) => lookupFanrenEntry(query) };
+  const makeState = () => ({
+    storyId: 'fanren_xiuxian',
+    genre: 'xianxia',
+    chaosLevel: 20,
+    playerAttributes: { hp: 100, neili: 30, comprehension: 20, injury: 0, reputation: 10, karma: 0 },
+    playerAttributeMax: { hp: 100, neili: 50 },
+    activeBuffs: [],
+    pendingItemEvents: [],
+    playerDossier: sanitizePlayerDossier({
+      bag: {
+        items: [
+          { id: 'tal_qingmu_hudun', name: '轻木护盾符', category: 'consumable', qty: 2 },
+          { id: 'tal_huodan', name: '火弹符', category: 'consumable', qty: 2 }
+        ]
+      }
+    }, { storyId: 'fanren_xiuxian', genre: 'xianxia' })
+  });
+
+  // 1. 斗法同时激发两张符：各扣 1 张并注入 2 条 rollMod=1 的 buff，进 resolveFateRoll 生效并消费
+  const combatState = makeState();
+  const combatInput = '激发轻木护盾符硬抗反打火弹符';
+  const autoRes = autoUseMentionedCombatItems(combatState, combatInput, compendiumLookup, { storyId: 'fanren_xiuxian', genre: 'xianxia' });
+  assert.equal(autoRes.usedItems.length, 2);
+  assert.deepEqual(
+    autoRes.usedItems.map((u) => ({ name: u.name, rollMod: u.rollMod })),
+    [
+      { name: '轻木护盾符', rollMod: 1 },
+      { name: '火弹符', rollMod: 1 }
+    ]
+  );
+  assert.equal(autoRes.nextDossier.bag.items.find((i) => i.id === 'tal_qingmu_hudun')?.qty, 1);
+  assert.equal(autoRes.nextDossier.bag.items.find((i) => i.id === 'tal_huodan')?.qty, 1);
+  assert.equal(autoRes.nextActiveBuffs.length, 2);
+  assert.equal(autoRes.nextActiveBuffs.every((b) => b.rollMod === 1 && b.actionClass === 'all'), true);
+  assert.equal(autoRes.nextPendingItemEvents.length, 2);
+  assert.equal(autoRes.nextPendingItemEvents.every((e) => e.includes('切勿在 dossierChanges.consumeItems 中重复扣除')), true);
+
+  const fate = resolveFateRoll({
+    playerInput: combatInput,
+    gameState: { ...combatState, playerDossier: autoRes.nextDossier },
+    story: xianxiaStory,
+    activeBuffs: autoRes.nextActiveBuffs,
+    rng: () => 0.5
+  });
+  assert.equal(fate.actionClass, 'conflict');
+  assert.equal(fate.consumedBuffIds.length, 2);
+  assert.equal(fate.modifierBreakdown.some((b) => b.label === '轻木护盾' && b.value === 1), true);
+  assert.equal(fate.modifierBreakdown.some((b) => b.label === '火弹符攻伐' && b.value === 1), true);
+
+  // 2. 画符与购买（含带干扰动词的边界句）绝不误扣行囊中已有的火弹符
+  const nonUseInputs = [
+    '在院内执笔画一张火弹符',
+    '去百宝阁买一张火弹符',
+    '使用朱砂在院内执笔画一张火弹符',
+    '硬抗困意去百宝阁买一张火弹符'
+  ];
+  for (const input of nonUseInputs) {
+    const s = makeState();
+    const res = autoUseMentionedCombatItems(s, input, compendiumLookup, { storyId: 'fanren_xiuxian', genre: 'xianxia' });
+    assert.equal(res.usedItems.length, 0, `输入「${input}」不应误扣行囊符箓`);
+    assert.equal(res.nextDossier.bag.items.find((i) => i.id === 'tal_huodan')?.qty, 2);
+    assert.equal(res.nextActiveBuffs.length, 0);
+  }
 });
 
 

@@ -1186,4 +1186,84 @@ describe('standaloneEngine', () => {
     expect(talUse.gameState.activeBuffs.some(b => b.sourceItemId === 'tal_huodan' && b.rollMod === 1)).toBe(true);
     expect(talUse.gameState.pendingItemEvents.length).toBe(2);
   });
+
+  it('FIX-011: auto-uses mentioned combat talismans without false positives or T05 trigger misfire', async () => {
+    const story = getStoryDetail('fanren_xiuxian');
+    expect(story).toBeTruthy();
+
+    const makeMockFetch = () => vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              storyText: '青松巷口灵光一闪，护盾与火弹先后激射。',
+              attributeChanges: {},
+              nextSuggestedChoices: ['观察敌情', '收拢战利品']
+            })
+          }
+        }]
+      })
+    });
+
+    const buildReadyState = () => {
+      const { gameState } = initGameState(story);
+      gameState.playerDossier.bag.items = [
+        { id: 'tal_qingmu_hudun', name: '轻木护盾符', category: 'consumable', qty: 2 },
+        { id: 'tal_huodan', name: '火弹符', category: 'consumable', qty: 2 }
+      ];
+      return gameState;
+    };
+
+    // 1. 斗法激发双符：自动扣减各 1 张、2 条 buff 生效并被本轮检定消费，且不误触 T05
+    const combatInput = '激发轻木护盾符硬抗反打火弹符';
+    const combatState = buildReadyState();
+    const triggerCheck = evaluateActiveTriggers(combatState, story, combatInput);
+    expect(triggerCheck.matchedTriggers.some(t => t.id === 'T05_alchemy_talisman_craft')).toBe(false);
+
+    const combatFetch = makeMockFetch();
+    vi.stubGlobal('fetch', combatFetch);
+    const combatRes = await executeAction({
+      playerInput: combatInput,
+      gameState: combatState,
+      story,
+      config: { apiKey: 'test-key', baseUrl: 'https://api.example.com/v1' }
+    });
+    expect(combatRes.isFallback).toBe(false);
+    expect(combatRes.fateResult.actionClass).toBe('conflict');
+    expect(combatRes.fateResult.consumedBuffIds.length).toBe(2);
+    expect(combatRes.fateResult.modifierBreakdown.some(b => b.label === '轻木护盾' && b.value === 1)).toBe(true);
+    expect(combatRes.fateResult.modifierBreakdown.some(b => b.label === '火弹符攻伐' && b.value === 1)).toBe(true);
+    expect(combatRes.gameState.playerDossier.bag.items.find(i => i.id === 'tal_qingmu_hudun')?.qty).toBe(1);
+    expect(combatRes.gameState.playerDossier.bag.items.find(i => i.id === 'tal_huodan')?.qty).toBe(1);
+    expect(combatRes.gameState.activeBuffs).toEqual([]);
+    const combatPrompt = JSON.parse(combatFetch.mock.calls[0][1].body).messages[0].content;
+    expect(combatPrompt).toContain('切勿在 dossierChanges.consumeItems 中重复扣除');
+    expect(combatPrompt).not.toContain('T05_百艺开炉画符');
+
+    // 2. 画符与购买场景绝不误扣行囊中已有火弹符
+    for (const nonUseInput of ['在院内执笔画一张火弹符', '去百宝阁买一张火弹符']) {
+      vi.stubGlobal('fetch', makeMockFetch());
+      const nonUseState = buildReadyState();
+      const res = await executeAction({
+        playerInput: nonUseInput,
+        gameState: nonUseState,
+        story,
+        config: { apiKey: 'test-key', baseUrl: 'https://api.example.com/v1' }
+      });
+      expect(res.gameState.playerDossier.bag.items.find(i => i.id === 'tal_huodan')?.qty).toBe(2);
+      expect(res.fateResult.consumedBuffIds).toEqual([]);
+    }
+
+    // 3. 激发小聚灵阵打坐吐纳仍判 craft，不被误判为 conflict
+    vi.stubGlobal('fetch', makeMockFetch());
+    const cultRes = await executeAction({
+      playerInput: '激发小聚灵阵打坐吐纳',
+      gameState: buildReadyState(),
+      story,
+      config: { apiKey: 'test-key', baseUrl: 'https://api.example.com/v1' }
+    });
+    expect(cultRes.fateResult.actionClass).toBe('craft');
+    expect(cultRes.fateResult.isTraining).toBe(true);
+  });
 });
