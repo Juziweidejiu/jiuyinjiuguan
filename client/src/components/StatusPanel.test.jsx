@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StatusPanel } from './StatusPanel';
 import { reconcileGameStateWithStory, sanitizeTrackerState } from '../utils/gameState';
 
@@ -364,5 +364,162 @@ describe('StatusPanel & NPC Inner OS', () => {
     expect(screen.getByText('江湖名录')).toBeDefined();
     expect(container.querySelector('.world-situation-panel')).not.toBeNull();
     expect(container.querySelector('.jy-drawing-pill')).not.toBeNull();
+  });
+
+  it('does not render dossier tabs when enableDossier is false', () => {
+    const { container } = render(
+      <StatusPanel
+        enableDossier={false}
+        currentTime="第1天 卯时"
+        currentLocation="夜之城诊所"
+      />
+    );
+
+    expect(container.querySelector('.jy-dossier-tabs')).toBeNull();
+    expect(screen.queryByRole('tab', { name: '武学' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: '行囊' })).toBeNull();
+    expect(screen.getByText('行迹与志向')).toBeDefined();
+  });
+
+  it('switches to martial and gear tabs with empty-state prompts and resets on storyKey change', () => {
+    const { container, rerender } = render(
+      <StatusPanel
+        enableDossier={true}
+        storyKey="jiuyin_sandbox"
+        currentTime="第1天 辰时"
+      />
+    );
+
+    expect(container.querySelector('.jy-dossier-tabs')).not.toBeNull();
+    expect(screen.getByRole('tab', { name: '行迹' }).getAttribute('aria-selected')).toBe('true');
+
+    fireEvent.click(screen.getByRole('tab', { name: '武学' }));
+    expect(screen.getByRole('tab', { name: '武学' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('尚未习得任何内功心法，入世寻缘可破初阶。')).toBeDefined();
+    expect(screen.getByText('尚未习得任何外功招式，切磋或翻阅残谱可得传授。')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('tab', { name: '行囊' }));
+    expect(screen.getByRole('tab', { name: '行囊' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getAllByText('空悬未佩').length).toBe(3);
+    expect(screen.getByText('行囊内无备用兵刃护具')).toBeDefined();
+    expect(screen.getByText('随身空空，未携丹药秘札')).toBeDefined();
+
+    rerender(
+      <StatusPanel
+        enableDossier={true}
+        storyKey="another_story"
+        currentTime="第1天 巳时"
+      />
+    );
+    expect(screen.getByRole('tab', { name: '行迹' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('行迹与志向')).toBeDefined();
+  });
+
+  it('renders neigong, multi-real martial moves, parry placeholder, and triggers callbacks', () => {
+    const onSwitchNeigong = vi.fn();
+    const onQuickInsert = vi.fn();
+    const playerDossier = {
+      neigong: {
+        activeId: 'ng_zuowang',
+        learned: [
+          { id: 'ng_zuowang', name: '坐忘功', sect: '武当', attr: 'taiji', layer: 2, summary: '吐纳绵长' },
+          { id: 'ng_hanbing', name: '寒冰真气', sect: '嵩山', attr: 'yin', layer: 1, summary: '劲力阴寒' }
+        ]
+      },
+      martialArts: [
+        {
+          id: 'ma_taizu',
+          name: '太祖长拳',
+          weapon: '拳脚',
+          attr: 'yang',
+          layer: 3,
+          moves: {
+            real: [
+              { id: 'mv_1', name: '冲拳', summary: '直击面门' },
+              { id: 'mv_2', name: '劈掌', summary: '沉肩下劈' }
+            ],
+            feint: [{ id: 'mv_3', name: '虚晃步' }],
+            parry: [],
+            rage: [{ id: 'mv_4', name: '双龙出海' }]
+          }
+        }
+      ],
+      equipment: { weapon: null, armor: null, accessory: null },
+      bag: { gears: [], items: [] }
+    };
+
+    render(
+      <StatusPanel
+        enableDossier={true}
+        playerDossier={playerDossier}
+        onSwitchNeigong={onSwitchNeigong}
+        onQuickInsert={onQuickInsert}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: '武学' }));
+    expect(screen.getByText('主修')).toBeDefined();
+    expect(screen.getByText('冲拳')).toBeDefined();
+    expect(screen.getByText('劈掌')).toBeDefined();
+    expect(screen.getByText('[架] 尚未领悟 · 观战或请教可补齐')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: '施展太祖长拳「冲拳」（实）' }));
+    expect(onQuickInsert).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'move',
+      slot: 'real',
+      move: expect.objectContaining({ id: 'mv_1', name: '冲拳' }),
+      art: expect.objectContaining({ id: 'ma_taizu', name: '太祖长拳' })
+    }));
+
+    fireEvent.click(screen.getByRole('button', { name: '运转「寒冰真气」为主修内功' }));
+    expect(onSwitchNeigong).toHaveBeenCalledWith('ng_hanbing');
+  });
+
+  it('triggers onEquipGear, onUnequipSlot, and onQuickInsert from gear tab', () => {
+    const onEquipGear = vi.fn();
+    const onUnequipSlot = vi.fn();
+    const onQuickInsert = vi.fn();
+    const playerDossier = {
+      martialArts: [],
+      neigong: { activeId: null, learned: [] },
+      equipment: {
+        weapon: { id: 'eq_iron_sword', name: '青钢剑', slot: 'weapon', tier: '精良', gearBonus: 18 },
+        armor: null,
+        accessory: null
+      },
+      bag: {
+        gears: [
+          { id: 'eq_cloth', name: '软猬轻甲', slot: 'armor', tier: '上乘', gearBonus: 25 }
+        ],
+        items: [
+          { id: 'it_pill', name: '九花玉露丸', category: 'consumable', qty: 2, effectHint: '回气疗伤' },
+          { id: 'it_manual', name: '残破剑谱', category: 'manual', qty: 1, unique: true }
+        ]
+      }
+    };
+
+    render(
+      <StatusPanel
+        enableDossier={true}
+        playerDossier={playerDossier}
+        onEquipGear={onEquipGear}
+        onUnequipSlot={onUnequipSlot}
+        onQuickInsert={onQuickInsert}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: '行囊' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '佩带「软猬轻甲」' }));
+    expect(onEquipGear).toHaveBeenCalledWith('eq_cloth');
+
+    fireEvent.click(screen.getByRole('button', { name: '卸下兵刃「青钢剑」' }));
+    expect(onUnequipSlot).toHaveBeenCalledWith('weapon');
+
+    fireEvent.click(screen.getByRole('button', { name: '使用「九花玉露丸」' }));
+    expect(onQuickInsert).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'item',
+      item: expect.objectContaining({ id: 'it_pill', name: '九花玉露丸' })
+    }));
   });
 });

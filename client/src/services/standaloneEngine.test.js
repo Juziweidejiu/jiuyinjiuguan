@@ -1,5 +1,9 @@
 /* @vitest-environment jsdom */
 
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   getAvailableStories,
@@ -12,8 +16,12 @@ import {
   fetchWorldStateTracker,
   executeAction
 } from './standaloneEngine';
+import { createEmptyPlayerDossier } from '../utils/dossierEngine';
 import * as clientChaosEngine from '../utils/chaosEngine';
 import * as serverChaosEngine from '../../../server/utils/chaosEngine';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const sha256File = (relPath) => crypto.createHash('sha256').update(fs.readFileSync(path.resolve(__dirname, relPath))).digest('hex');
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -395,5 +403,196 @@ describe('standaloneEngine', () => {
     const lastDirector = result.gameState.history[result.gameState.history.length - 1];
     expect(lastDirector.role).toBe('director');
     expect(lastDirector.content).toBe(result.storyText);
+  });
+
+  it('verifies byte-for-byte SHA256 isomorphism for jiuyinCompendium.js and dossierEngine.js', () => {
+    expect(sha256File('../utils/jiuyinCompendium.js')).toBe(sha256File('../../../server/utils/jiuyinCompendium.js'));
+    expect(sha256File('../utils/dossierEngine.js')).toBe(sha256File('../../../server/utils/dossierEngine.js'));
+  });
+
+  it('initializes empty playerDossier only for enableDossier / jiuyin_sandbox stories', () => {
+    const normalInit = initGameState(getStoryDetail('cyberpunk'));
+    expect(normalInit.gameState.playerDossier).toBeUndefined();
+
+    const dossierStory = {
+      id: 'custom_wuxia_dossier',
+      title: '自定义卷宗剧本',
+      description: '江湖试炼',
+      enableDossier: true,
+      globalAttributes: [{ key: 'hp', name: '气血', default: 100, min: 0, max: 100 }],
+      npcTemplates: [],
+      startNode: { text: '开局。', currentTime: '第1天', currentLocation: '金陵', questStatus: '历练', activeNpcs: [] }
+    };
+    const dossierInit = initGameState(dossierStory);
+    expect(dossierInit.gameState.playerDossier).toEqual(createEmptyPlayerDossier());
+  });
+
+  it('injects compendium block, sanitizes mechanic leaks, merges dossierChanges + triggerGrants, and hides combatEval', async () => {
+    const story = {
+      id: 'custom_jiuyin_test',
+      title: '九阴测试',
+      description: '明代武侠',
+      enableDossier: true,
+      globalAttributes: [
+        { key: 'hp', name: '气血', default: 100, min: 0, max: 100 },
+        { key: 'gear', name: '兵刃', default: 35, min: 0, max: 200, hardMax: 2000 }
+      ],
+      npcTemplates: [],
+      triggers: [
+        {
+          id: 'beggar_gift',
+          name: '破庙赠招',
+          once: true,
+          conditions: { contains: ['破庙'] },
+          prompt: '丐帮老者赠予降龙掌起手与老酒。',
+          grantDossier: {
+            addMartialArts: [{ id: 'xianglong_zhang', name: '降龙十八掌' }],
+            addItems: [{ id: 'item_zhuyeqing', name: '竹叶青老酒', qty: 1 }]
+          }
+        }
+      ],
+      startNode: { text: '细雨微凉。', currentTime: '春分 午后', currentLocation: '城外破庙', questStatus: '历练', activeNpcs: [] }
+    };
+    const { gameState } = initGameState(story);
+
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.9);
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              storyText: '你施展【实招】「云手推波」，以【架招】卸开来力，借太极拳的实招「揽雀尾」(第1层)震退恶徒，掌风阳刚却不显阳刚属性。',
+              combatEval: { playerMoveType: 'real', enemyMoveType: 'parry', attrMatch: 'counter', note: '以实破架' },
+              dossierChanges: {
+                addMartialArts: [{ id: 'taiji_quan', name: '太极拳' }],
+                addGears: [{ id: 'eq_bailian_sword', name: '百炼钢剑', slot: 'weapon', gearBonus: 90, autoEquip: true }]
+              },
+              attributeChanges: { player: { hp: -2 } },
+              nextSuggestedChoices: ['收势调息']
+            })
+          }
+        }]
+      })
+    });
+
+    try {
+      const result = await executeAction({
+        playerInput: '走进破庙与武当弟子切磋太极拳',
+        gameState,
+        story,
+        config: { apiKey: 'test-key', baseUrl: 'https://api.example.com/v1' },
+        stance: 'normal'
+      });
+
+      expect(result.fateResult.tier).toBe('great_success');
+
+      const directorPrompt = JSON.parse(fetchMock.mock.calls[0][1].body).messages[0].content;
+      expect(directorPrompt).toContain('【主角当前行囊与已学摘要】');
+      expect(directorPrompt).toContain('【当前机缘关联参考典籍】');
+      expect(directorPrompt).toContain('combatEval');
+      expect(directorPrompt).toContain('dossierChanges');
+      expect(directorPrompt).toContain('实招、虚招、架招、怒招');
+
+      expect(result.storyText).not.toMatch(/【实招】|【架招】|的实招|\(第1层\)|阳刚属性/);
+      expect(result.storyText).toContain('太极拳');
+      expect(result.storyText).toContain('掌风阳刚');
+      expect(result.combatEval).toBeUndefined();
+      const lastDirector = result.gameState.history[result.gameState.history.length - 1];
+      expect(lastDirector.combatEval).toBeUndefined();
+
+      // triggerGrants (降龙十八掌 + 竹叶青老酒) 与 dossierChanges (太极拳受单回合新学1门上限拦截，百炼钢剑自动装备) 合并生效
+      expect(result.gameState.playerDossier.martialArts.map(a => a.id)).toEqual(['xianglong_zhang']);
+      expect(result.gameState.playerDossier.bag.items.some(i => i.id === 'item_zhuyeqing' && i.qty === 1)).toBe(true);
+      expect(result.gameState.playerDossier.equipment.weapon?.id).toBe('eq_bailian_sword');
+      expect(result.gameState.playerAttributes.gear).toBe(125);
+      expect(result.dossierGuardNotes.some(n => n.includes('单回合限额'))).toBe(true);
+
+      // Tracker 仅附带一行只读账本摘要且不修改 playerDossier
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          choices: [{ message: { content: JSON.stringify({ currentLocation: '城外破庙', activeNpcs: [] }) } }]
+        })
+      });
+      const tracked = await fetchWorldStateTracker({
+        playerInput: '收势调息',
+        storyText: result.storyText,
+        currentGameState: result.gameState,
+        trackerConfig: {},
+        mainConfig: { apiKey: 'test-key', baseUrl: 'https://api.example.com/v1' }
+      });
+      const trackerPrompt = JSON.parse(fetchMock.mock.calls[1][1].body).messages[0].content;
+      expect(trackerPrompt).toContain('主角只读武学行囊摘要');
+      expect(trackerPrompt).toContain('降龙十八掌');
+      expect(trackerPrompt).toContain('百炼钢剑');
+      expect(tracked.playerDossier).toBeUndefined();
+    } finally {
+      randomSpy.mockRestore();
+      fetchMock.mockRestore();
+    }
+  });
+
+  it('strips newly acquired martial arts and gear rewards on failure fate roll', async () => {
+    const story = {
+      id: 'jiuyin_sandbox',
+      title: '九阴残卷',
+      description: '明代武侠',
+      enableDossier: true,
+      globalAttributes: [
+        { key: 'hp', name: '气血', default: 100, min: 0, max: 100 },
+        { key: 'gear', name: '兵刃', default: 35, min: 0, max: 200, hardMax: 2000 }
+      ],
+      npcTemplates: [],
+      triggers: [
+        {
+          id: 'fail_grant',
+          name: '险地奇遇',
+          once: true,
+          conditions: { contains: ['硬闯'] },
+          prompt: '强闯禁地。',
+          grantDossier: { addItems: [{ id: 'item_jinchuang', name: '金创伤药', qty: 1 }] }
+        }
+      ],
+      startNode: { text: '夜色沉沉。', currentTime: '子时', currentLocation: '破庙', questStatus: '历练', activeNpcs: [] }
+    };
+    const { gameState } = initGameState(story);
+
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0);
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              storyText: '你硬闯失手，反被震退。',
+              dossierChanges: {
+                addMartialArts: [{ id: 'luohan_quan', name: '罗汉拳' }],
+                addGears: [{ id: 'eq_bailian_sword', name: '百炼钢剑', slot: 'weapon', gearBonus: 90, autoEquip: true }]
+              },
+              nextSuggestedChoices: ['撤退']
+            })
+          }
+        }]
+      })
+    });
+
+    try {
+      const result = await executeAction({
+        playerInput: '拔刀硬闯禁地',
+        gameState,
+        story,
+        config: { apiKey: 'test-key', baseUrl: 'https://api.example.com/v1' },
+        stance: 'reckless'
+      });
+
+      expect(result.fateResult.tier).toBe('failure');
+      expect(result.gameState.playerDossier).toEqual(createEmptyPlayerDossier());
+      expect(result.gameState.playerAttributes.gear).toBe(35);
+      expect(result.dossierGuardNotes.some(n => n.includes('下签禁获'))).toBe(true);
+    } finally {
+      randomSpy.mockRestore();
+      fetchMock.mockRestore();
+    }
   });
 });

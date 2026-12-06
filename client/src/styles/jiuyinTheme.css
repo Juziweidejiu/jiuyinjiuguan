@@ -1873,3 +1873,552 @@ html[data-theme="xuantan"] .jy-drawing-pill {
     font-size: 0.8rem;
   }
 }
+
+/* ==========================================================================
+   PLAN-004：左侧卷宗三页签（行迹 / 武学 / 行囊）与点招交互样式
+   兼容默认古卷苍黄（:root）与玄檀泥金（html[data-theme="xuantan"]）
+   ========================================================================== */
+.jy-dossier-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 0.32rem;
+  margin-bottom: 0.72rem;
+  padding: 0.22rem;
+  background: var(--jy-bg-slot);
+  border: 1px solid var(--jy-border-outer);
+  border-radius: 3px;
+}
+
+.jy-dossier-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0.34rem 0.4rem;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--jy-text-muted);
+  font-family: var(--font-serif-cn);
+  font-size: 0.83rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.jy-dossier-tab:hover {
+  color: var(--jy-text-primary);
+  background: var(--jy-bg-paper-soft);
+}
+
+.jy-dossier-tab.active {
+  background: var(--jy-bg-paper);
+  border-color: var(--jy-gold);
+  color: var(--jy-crimson);
+  box-shadow: 0 1px 3px rgba(42, 26, 14, 0.12);
+}
+
+.jy-dossier-tab:focus-visible,
+.jy-dossier-name-btn:focus-visible,
+.jy-dossier-mini-btn:focus-visible,
+.jy-dossier-art-toggle:focus-visible,
+.jy-dossier-move-btn:focus-visible {
+  outline: 2px solid var(--jy-gold);
+  outline-offset: 1px;
+}
+
+.jy-dossier-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.jy-dossier-empty {
+  margin: 0;
+  padding: 0.5rem 0.56rem;
+  background: var(--jy-bg-slot);
+  border: 1px dashed var(--jy-border-outer);
+  border-radius: 2px;
+  color: var(--jy-text-muted);
+  font-size: 0.79rem;
+  line-height: 1.5;
+  font-style: italic;
+}
+
+.jy-dossier-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.46rem;
+  min-width: 0;
+}
+
+.jy-dossier-card {
+  min-width: 0;
+  padding: 0.48rem 0.56rem;
+  background: var(--jy-bg-paper);
+  border: 1px solid var(--jy-border-outer);
+  border-left: 3px solid var(--jy-gold);
+  border-radius: 2px;
+  box-shadow: 0 1px 4px rgba(42, 26, 14, 0.06);
+}
+
+.jy-dossier-ng-card.is-active {
+  border-color: var(--jy-jade);
+  border-left-color: var(--jy-jade);
+  background: var(--jy-jade-soft);
+}
+
+.jy-dossier-art-card {
+  border-left-color: var(--jy-crimson);
+  padding: 0.44rem 0.52rem;
+}
+
+.jy-dossier-gear-card {
+  border-left-color: var(--jy-jade);
+}
+
+.jy-dossier-item-card {
+  border-left-color: var(--jy-indigo);
+}
+
+.jy-dossier-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.36rem;
+  min-width: 0;
+}
+
+.jy-dossier-subrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.36rem;
+  margin-top: 0.32rem;
+  padding-top: 0.28rem;
+  border-top: 1px dashed var(--jy-border-inner);
+  min-width: 0;
+}
+
+.jy-dossier-name-btn {
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.jy-dossier-name-btn:hover .jy-dossier-name {
+  color: var(--jy-crimson);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.jy-dossier-name {
+  font-family: var(--font-serif-cn);
+  font-size: 0.87rem;
+  font-weight: 700;
+  color: var(--jy-text-primary);
+  word-break: break-word;
+}
+
+.jy-dossier-badges,
+.jy-dossier-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.26rem;
+  flex-shrink: 0;
+}
+
+.jy-dossier-layer {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.04rem 0.32rem;
+  border-radius: 2px;
+  background: var(--jy-gold-soft);
+  border: 1px solid var(--jy-border-inner);
+  color: var(--jy-gold);
+  font-family: var(--font-serif-cn);
+  font-size: 0.71rem;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.jy-dossier-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.04rem 0.3rem;
+  border-radius: 2px;
+  background: var(--jy-bg-slot);
+  border: 1px solid var(--jy-border-outer);
+  color: var(--jy-text-secondary);
+  font-size: 0.7rem;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.jy-dossier-attr {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.18rem;
+  height: 1.18rem;
+  border-radius: 2px;
+  font-family: var(--font-serif-cn);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+  flex-shrink: 0;
+  border: 1px solid currentColor;
+}
+
+.jy-dossier-attr[data-tone="yang"] {
+  color: var(--jy-crimson);
+  background: var(--jy-crimson-soft);
+}
+
+.jy-dossier-attr[data-tone="yin"] {
+  color: var(--jy-indigo);
+  background: var(--jy-indigo-soft);
+}
+
+.jy-dossier-attr[data-tone="taiji"] {
+  color: var(--jy-jade);
+  background: var(--jy-jade-soft);
+}
+
+.jy-dossier-meta-note {
+  font-size: 0.74rem;
+  color: var(--jy-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jy-dossier-active-seal {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.38rem;
+  border-radius: 2px;
+  background: var(--jy-jade);
+  color: #f8f2e4;
+  font-family: var(--font-serif-cn);
+  font-size: 0.71rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.jy-dossier-mini-btn {
+  flex-shrink: 0;
+  padding: 0.12rem 0.42rem;
+  border-radius: 2px;
+  background: var(--jy-bg-slot);
+  border: 1px solid var(--jy-border-outer);
+  color: var(--jy-text-secondary);
+  font-family: var(--font-serif-cn);
+  font-size: 0.73rem;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.jy-dossier-mini-btn:hover {
+  background: var(--jy-gold-soft);
+  border-color: var(--jy-gold);
+  color: var(--jy-text-primary);
+}
+
+.jy-dossier-mini-btn-accent {
+  background: var(--jy-gold-soft);
+  border-color: var(--jy-border-inner);
+  color: var(--jy-gold);
+}
+
+.jy-dossier-mini-btn-accent:hover {
+  background: var(--jy-gold);
+  border-color: var(--jy-gold);
+  color: #fdf8ee;
+}
+
+.jy-dossier-art-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.jy-dossier-art-title-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.26rem;
+  min-width: 0;
+}
+
+.jy-dossier-art-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.24rem;
+  flex-shrink: 0;
+}
+
+.jy-dossier-count {
+  font-size: 0.72rem;
+  color: var(--jy-text-muted);
+  white-space: nowrap;
+}
+
+.jy-dossier-chevron {
+  font-size: 0.78rem;
+  color: var(--jy-text-muted);
+  line-height: 1;
+}
+
+.jy-dossier-art-toggle:hover .jy-dossier-chevron {
+  color: var(--jy-gold);
+}
+
+.jy-dossier-slots {
+  margin-top: 0.42rem;
+  padding-top: 0.38rem;
+  border-top: 1px dashed var(--jy-border-inner);
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+}
+
+.jy-dossier-slot-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.36rem;
+  min-width: 0;
+}
+
+.jy-dossier-slot-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.28rem;
+  height: 1.28rem;
+  margin-top: 0.06rem;
+  border-radius: 2px;
+  font-family: var(--font-serif-cn);
+  font-size: 0.72rem;
+  font-weight: 700;
+  flex-shrink: 0;
+  border: 1px solid var(--jy-border-outer);
+  background: var(--jy-bg-slot);
+  color: var(--jy-text-secondary);
+}
+
+.jy-dossier-slot-badge[data-slot="real"] {
+  color: var(--jy-gold);
+  border-color: var(--jy-border-inner);
+  background: var(--jy-gold-soft);
+}
+
+.jy-dossier-slot-badge[data-slot="feint"] {
+  color: var(--jy-indigo);
+  border-color: rgba(48, 79, 128, 0.36);
+  background: var(--jy-indigo-soft);
+}
+
+.jy-dossier-slot-badge[data-slot="parry"] {
+  color: var(--jy-jade);
+  border-color: rgba(33, 110, 94, 0.36);
+  background: var(--jy-jade-soft);
+}
+
+.jy-dossier-slot-badge[data-slot="rage"] {
+  color: var(--jy-crimson);
+  border-color: rgba(158, 51, 38, 0.4);
+  background: var(--jy-crimson-soft);
+}
+
+.jy-dossier-move-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.26rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.jy-dossier-move-btn {
+  padding: 0.16rem 0.44rem;
+  border-radius: 2px;
+  border: 1px solid var(--jy-border-outer);
+  background: var(--jy-bg-paper-soft);
+  color: var(--jy-text-primary);
+  font-family: var(--font-serif-cn);
+  font-size: 0.77rem;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  max-width: 100%;
+  word-break: break-word;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.jy-dossier-move-btn:hover {
+  background: var(--jy-gold-soft);
+  border-color: var(--jy-gold);
+  color: var(--jy-gold);
+}
+
+.jy-dossier-move-btn[data-slot="rage"]:hover {
+  background: var(--jy-crimson-soft);
+  border-color: var(--jy-crimson);
+  color: var(--jy-crimson);
+}
+
+.jy-dossier-slot-placeholder {
+  flex: 1;
+  min-width: 0;
+  padding: 0.14rem 0.38rem;
+  border: 1px dashed var(--jy-border-outer);
+  border-radius: 2px;
+  color: var(--jy-text-muted);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+/* 行囊页签：佩身三槽与器具物品 */
+.jy-dossier-equip-slot {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.42rem 0.52rem;
+  background: var(--jy-bg-paper);
+  border: 1px solid var(--jy-border-outer);
+  border-radius: 2px;
+  min-width: 0;
+}
+
+.jy-dossier-equip-slot.is-empty {
+  background: var(--jy-bg-slot);
+  border-style: dashed;
+}
+
+.jy-dossier-slot-label {
+  flex-shrink: 0;
+  padding: 0.08rem 0.34rem;
+  border-radius: 2px;
+  background: var(--jy-gold-soft);
+  border: 1px solid var(--jy-border-inner);
+  color: var(--jy-gold);
+  font-family: var(--font-serif-cn);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.jy-dossier-equip-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.34rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.jy-dossier-equip-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.26rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.jy-dossier-empty-slot {
+  font-size: 0.78rem;
+  color: var(--jy-text-muted);
+  font-style: italic;
+}
+
+.jy-dossier-bonus {
+  font-family: var(--font-mono-cn);
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: var(--jy-jade);
+  white-space: nowrap;
+}
+
+.jy-dossier-qty {
+  font-family: var(--font-mono-cn);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--jy-gold);
+  white-space: nowrap;
+}
+
+.jy-dossier-cat-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.04rem 0.3rem;
+  border-radius: 2px;
+  font-size: 0.7rem;
+  line-height: 1.25;
+  white-space: nowrap;
+  border: 1px solid var(--jy-border-outer);
+  background: var(--jy-bg-slot);
+  color: var(--jy-text-secondary);
+}
+
+.jy-dossier-cat-tag[data-category="consumable"] {
+  color: var(--jy-jade);
+  background: var(--jy-jade-soft);
+  border-color: rgba(33, 110, 94, 0.32);
+}
+
+.jy-dossier-cat-tag[data-category="manual"] {
+  color: var(--jy-indigo);
+  background: var(--jy-indigo-soft);
+  border-color: rgba(48, 79, 128, 0.32);
+}
+
+/* 玄檀泥金暗色主题对比度微调 */
+html[data-theme="xuantan"] .jy-dossier-tab.active {
+  color: var(--jy-gold);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.42);
+}
+
+html[data-theme="xuantan"] .jy-dossier-active-seal {
+  background: var(--jy-jade);
+  color: #0e1715;
+}
+
+html[data-theme="xuantan"] .jy-dossier-mini-btn-accent:hover {
+  color: #161310;
+}
+
+html[data-theme="xuantan"] .jy-dossier-slot-badge[data-slot="feint"],
+html[data-theme="xuantan"] .jy-dossier-cat-tag[data-category="manual"] {
+  border-color: rgba(124, 147, 201, 0.38);
+}
+
+html[data-theme="xuantan"] .jy-dossier-slot-badge[data-slot="parry"],
+html[data-theme="xuantan"] .jy-dossier-cat-tag[data-category="consumable"] {
+  border-color: rgba(85, 171, 157, 0.38);
+}
+
+html[data-theme="xuantan"] .jy-dossier-slot-badge[data-slot="rage"] {
+  border-color: rgba(199, 84, 73, 0.42);
+}

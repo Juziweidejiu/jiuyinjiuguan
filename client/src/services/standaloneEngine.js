@@ -5,7 +5,8 @@ import {
   getEffectiveAttrMax,
   applyAttributeMaxChanges,
   VALID_DISPOSITIONS,
-  resolveFallbackDisposition
+  resolveFallbackDisposition,
+  isDossierEnabledStory
 } from '../utils/gameState';
 import {
   resolveFateRoll,
@@ -14,6 +15,15 @@ import {
   buildDirectorChaosPromptBlock,
   enforceFateOutcomeGuard
 } from '../utils/chaosEngine';
+import {
+  createEmptyPlayerDossier,
+  applyDossierChanges,
+  sanitizeNarrativeText
+} from '../utils/dossierEngine';
+import {
+  createCompendiumLookup,
+  buildCompendiumContextBlock
+} from '../utils/jiuyinCompendium';
 
 const CUSTOM_STORIES_STORAGE_KEY = 'ltrpg_custom_stories';
 
@@ -97,30 +107,35 @@ export const initGameState = (story) => {
   const rawChoices = Array.isArray(story.startNode?.choices) ? story.startNode.choices : [];
   const choices = rawChoices.map(c => typeof c === 'string' ? { text: c } : c);
 
+  const gameState = {
+    storyId: story.id,
+    playerAttributes: playerAttrs,
+    playerAttributeMax: playerAttrMax,
+    npcs,
+    activeNpcs,
+    history: initialHistory,
+    triggeredEvents: [],
+    currentTime: story.startNode?.currentTime || '第1天 开始',
+    currentLocation: story.startNode?.currentLocation || '起始地点',
+    questStatus: story.startNode?.questStatus || '探索世界',
+    playerInnerThought: '',
+    playerShortTermGoal: '',
+    playerLongTermGoal: '',
+    turnCount: 0,
+    chaosLevel: 20,
+    chaosCooldown: 0,
+    pendingHooks: [],
+    worldClocks: []
+  };
+  if (isDossierEnabledStory(story, null)) {
+    gameState.playerDossier = createEmptyPlayerDossier();
+  }
+
   return {
     storyId: story.id,
     title: story.title,
     globalAttributes: story.globalAttributes || [],
-    gameState: {
-      storyId: story.id,
-      playerAttributes: playerAttrs,
-      playerAttributeMax: playerAttrMax,
-      npcs,
-      activeNpcs,
-      history: initialHistory,
-      triggeredEvents: [],
-      currentTime: story.startNode?.currentTime || '第1天 开始',
-      currentLocation: story.startNode?.currentLocation || '起始地点',
-      questStatus: story.startNode?.questStatus || '探索世界',
-      playerInnerThought: '',
-      playerShortTermGoal: '',
-      playerLongTermGoal: '',
-      turnCount: 0,
-      chaosLevel: 20,
-      chaosCooldown: 0,
-      pendingHooks: [],
-      worldClocks: []
-    },
+    gameState,
     choices
   };
 };
@@ -370,7 +385,8 @@ export const fetchLLMDirector = async ({
   baseUrl,
   modelName,
   activeTriggersText,
-  chaosPromptBlock
+  chaosPromptBlock,
+  matchedTriggers = []
 }) => {
   const currentNpcs = gameState.npcs || {};
   const npcsContext = {};
@@ -392,6 +408,28 @@ export const fetchLLMDirector = async ({
     ? chaosPromptBlock
     : buildDirectorChaosPromptBlock({ gameState });
 
+  const dossierEnabled = isDossierEnabledStory(story, gameState);
+  const compendiumBlock = dossierEnabled
+    ? buildCompendiumContextBlock({
+      gameState,
+      playerInput,
+      matchedTriggers,
+      storyId: story?.id,
+      story
+    })
+    : '';
+  const dossierPromptRules = dossierEnabled
+    ? `\n\n【武学行囊与叙事隔离铁律】：
+1. 交手拆招须在返回 JSON 的隐藏推演槽 "combatEval" 中暗自推演起手、变招、架挡与刚柔劲路克制（绝不写入正文与历史）。
+2. "storyText" 正文与 NPC 对白严禁出现“实招、虚招、架招、怒招、阳刚属性、阴柔属性、太极相性”及“(第X层)”等机制标签与括号层数后缀，必须写出具体武学名称与传统动作白描。
+3. 主角武学、内功、佩带器具与行囊物品变更须通过 "dossierChanges" 增量字段返回（无变化可省略或传 {}），优先选用参考典籍 ID；若名录外自创须守明代写实武侠且填齐招式结构。`
+    : '';
+  const dossierSchemaBlock = dossierEnabled
+    ? `
+  "combatEval": { "playerMoveType": "real|feint|parry|rage|none", "enemyMoveType": "real|feint|parry|rage|none", "attrMatch": "counter|countered|even|none", "note": "20字内拆招手记" },
+  "dossierChanges": {},`
+    : '';
+
   const systemPrompt = `你是一个高自由度的文字跑团 (TRPG) / 酒馆互动剧本游戏的导演与主控 GM (Game Master)。
 世界观设定：${story.title}
 世界观背景详情：${story.description}
@@ -401,12 +439,12 @@ export const fetchLLMDirector = async ({
 当前已知登场 NPC 状态、心声与态度：${JSON.stringify(npcsContext, null, 2)}
 当前剧情时间：${gameState.currentTime || '第1天 开始'}
 当前地点：${gameState.currentLocation || '未知地点'}
-当前主线核心目标：${gameState.questStatus || '探索世界'}${activeTriggersText || ''}${effectiveChaosBlock ? `\n\n${effectiveChaosBlock}` : ''}
+当前主线核心目标：${gameState.questStatus || '探索世界'}${activeTriggersText || ''}${effectiveChaosBlock ? `\n\n${effectiveChaosBlock}` : ''}${compendiumBlock ? `\n\n${compendiumBlock}` : ''}${dossierPromptRules}
 
 请注意：日常修炼/交手/历练的属性增量应循序渐进（通常 ±1~±8）；当且仅当主角达成境界突破、修习更高阶武学/内功或锻造/换装更强兵刃、威望跨阶时，可通过 attributeMaxChanges 适当提升对应拥有 hardMax 的属性上限。clockUpdates 为可选字段，仅在需要新建或推进暗流时钟时返回。
 请根据玩家的行动输入推进剧情，并必须以严格的 JSON 对象返回，不要包含 Markdown 代码块标记（如 \`\`\`json）：
 {
-  "storyText": "描述接下来发生的故事推进与现场情景（200-400字，文学感强，沉浸式）",
+  "storyText": "描述接下来发生的故事推进与现场情景（200-400字，文学感强，沉浸式）",${dossierSchemaBlock}
   "attributeChanges": {
     "player": { "属性名": 增减数值 },
     "npcId": { "好感度或状态名": 增减数值 }
@@ -477,6 +515,25 @@ export const fetchLLMDirector = async ({
   return data.choices?.[0]?.message?.content || '';
 };
 
+const buildTrackerDossierSummaryLine = (playerDossier) => {
+  if (!playerDossier || typeof playerDossier !== 'object') return '';
+  const arts = Array.isArray(playerDossier.martialArts)
+    ? playerDossier.martialArts.map(a => a?.name).filter(Boolean)
+    : [];
+  const learnedNg = Array.isArray(playerDossier.neigong?.learned) ? playerDossier.neigong.learned : [];
+  const activeNg = learnedNg.find(n => n?.id === playerDossier.neigong?.activeId) || learnedNg[0];
+  const eq = playerDossier.equipment || {};
+  const equipped = [eq.weapon?.name, eq.armor?.name, eq.accessory?.name].filter(Boolean);
+  const gears = Array.isArray(playerDossier.bag?.gears)
+    ? playerDossier.bag.gears.map(g => g?.name).filter(Boolean)
+    : [];
+  const items = Array.isArray(playerDossier.bag?.items)
+    ? playerDossier.bag.items.map(i => `${i?.name || ''}×${Math.max(1, Number(i?.qty) || 1)}`).filter(s => !s.startsWith('×'))
+    : [];
+  const bagList = [...gears, ...items];
+  return `\n主角只读武学行囊摘要（仅作参考，严禁修改或输出）：武学:${arts.length > 0 ? arts.join('/') : '无'} | 内功:${activeNg?.name || '无'} | 佩带:${equipped.length > 0 ? equipped.join('/') : '空'} | 行囊:${bagList.length > 0 ? bagList.join('/') : '空'}`;
+};
+
 export const fetchWorldStateTracker = async ({
   playerInput,
   storyText,
@@ -505,8 +562,12 @@ export const fetchWorldStateTracker = async ({
     };
   });
 
+  const dossierSummaryLine = currentGameState?.playerDossier
+    ? buildTrackerDossierSummaryLine(currentGameState.playerDossier)
+    : '';
+
   const systemPrompt = `你是一个高精度的 TRPG 角色心声与状态追踪器。
-当前已知 NPC 参考：${JSON.stringify(npcsContext)}
+当前已知 NPC 参考：${JSON.stringify(npcsContext)}${dossierSummaryLine}
 请阅读最新发生的这一幕：
 1. 提取主角表面之下的内心OS（playerInnerThought，30字以内）；
 2. 提取主角即时短期目标（playerShortTermGoal，20字以内）与长期目标（playerLongTermGoal，20字以内）；
@@ -626,7 +687,8 @@ export const executeAction = async ({
           baseUrl,
           modelName,
           activeTriggersText,
-          chaosPromptBlock
+          chaosPromptBlock,
+          matchedTriggers
         });
         parsed = extractJson(rawOutput);
         if (parsed && parsed.storyText) break;
@@ -658,7 +720,13 @@ export const executeAction = async ({
 
   const oracleEvent = oracleResult.triggeredOracle || null;
 
+  const dossierEnabled = isDossierEnabledStory(story, currentGameState);
+
   if (parsed && typeof parsed.storyText === 'string' && parsed.storyText.trim().length > 0) {
+    const triggerGrants = (matchedTriggers || [])
+      .map(t => t?.grantDossier)
+      .filter(g => g && typeof g === 'object');
+
     const { guardedDirector, nearDeathTriggered } = enforceFateOutcomeGuard({
       fateResult,
       parsedDirector: parsed,
@@ -668,6 +736,28 @@ export const executeAction = async ({
 
     applyAttributeMaxChanges(currentGameState, story, guardedDirector.attributeMaxChanges);
     applyAttributeChanges(currentGameState, story, guardedDirector.attributeChanges);
+
+    let dossierGuardNotes = [];
+    if (dossierEnabled) {
+      const dossierResult = applyDossierChanges({
+        gameState: currentGameState,
+        dossierChanges: guardedDirector.dossierChanges,
+        triggerGrants,
+        fateResult,
+        story,
+        compendiumLookup: createCompendiumLookup()
+      });
+      currentGameState.playerDossier = dossierResult.nextDossier;
+      const hasGearAttr = Array.isArray(story?.globalAttributes) && story.globalAttributes.some(a => a?.key === 'gear');
+      if (hasGearAttr || currentGameState.playerAttributes?.gear !== undefined || dossierResult.nextGearAttr > 0) {
+        currentGameState.playerAttributes.gear = dossierResult.nextGearAttr;
+        if (!currentGameState.playerAttributeMax || typeof currentGameState.playerAttributeMax !== 'object') {
+          currentGameState.playerAttributeMax = {};
+        }
+        currentGameState.playerAttributeMax.gear = dossierResult.nextGearMax;
+      }
+      dossierGuardNotes = dossierResult.guardNotes || [];
+    }
 
     const finalClockResult = advanceWorldClocks({
       gameState: currentGameState,
@@ -693,9 +783,13 @@ export const executeAction = async ({
       };
     }
 
-    const finalStoryText = nearDeathTriggered
-      ? `${guardedDirector.storyText}\n\n（【危殆一线生机】你气血已逼近极限，虽勉力保住一命，然稍有风吹草动便可能命悬一线。）`
+    const cleanStoryText = dossierEnabled
+      ? (sanitizeNarrativeText(guardedDirector.storyText) || guardedDirector.storyText)
       : guardedDirector.storyText;
+
+    const finalStoryText = nearDeathTriggered
+      ? `${cleanStoryText}\n\n（【危殆一线生机】你气血已逼近极限，虽勉力保住一命，然稍有风吹草动便可能命悬一线。）`
+      : cleanStoryText;
 
     currentGameState.turnCount = nextTurnCount;
     currentGameState.chaosLevel = oracleResult.nextChaosLevel;
@@ -734,6 +828,7 @@ export const executeAction = async ({
       },
       chaosLevel: currentGameState.chaosLevel,
       nearDeathTriggered,
+      ...(dossierEnabled ? { dossierGuardNotes } : {}),
       isFallback: false
     };
   }

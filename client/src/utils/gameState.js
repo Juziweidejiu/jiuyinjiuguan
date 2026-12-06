@@ -1,4 +1,10 @@
+import { sanitizePlayerDossier } from './dossierEngine.js';
+
 export const VALID_DISPOSITIONS = new Set(['friendly', 'neutral', 'wary', 'hostile']);
+
+export const isDossierEnabledStory = (story, state) => Boolean(
+  story?.enableDossier === true || story?.id === 'jiuyin_sandbox' || state?.storyId === 'jiuyin_sandbox' || state?.playerDossier
+);
 
 export function resolveFallbackDisposition(prevNpc) {
   if (VALID_DISPOSITIONS.has(prevNpc?.disposition)) {
@@ -184,6 +190,11 @@ export function reconcileGameStateWithStory(currentGameState, story) {
 
   // 4. Reconcile legacy saves for turbulence fields & NPC disposition defaults
   reconcileTurbulenceAndDispositions(nextState);
+
+  // 5. Reconcile playerDossier for dossier-enabled / jiuyin_sandbox stories (or legacy saves carrying playerDossier)
+  if (isDossierEnabledStory(story, nextState)) {
+    nextState.playerDossier = sanitizePlayerDossier(nextState.playerDossier);
+  }
 
   return nextState;
 }

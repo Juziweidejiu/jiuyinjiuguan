@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import SettingsModal from './components/SettingsModal';
 import StatusPanel from './components/StatusPanel';
 import WorldSituationPanel from './components/WorldSituationPanel';
 import StoryCreator from './components/StoryCreator';
 import { getStoredLLMConfig, saveLLMConfig, fetchAndSyncConfig, getStoredUiTheme, applyUiTheme } from './utils/storage';
-import { reconcileGameStateWithStory, sanitizeTrackerState } from './utils/gameState';
+import { reconcileGameStateWithStory, sanitizeTrackerState, isDossierEnabledStory } from './utils/gameState';
+import { switchActiveNeigong, equipDossierGear, unequipDossierSlot } from './utils/dossierEngine';
 import {
   getAvailableStories as getStandaloneStories,
   getStoryDetail as getStandaloneStoryDetail,
@@ -193,6 +194,7 @@ function App() {
   const [drawingStage, setDrawingStage] = useState(null); // 'synthesizing' | 'sampling' | null
   const [lightboxImage, setLightboxImage] = useState(null); // { url, prompt, title }
   const messagesEndRef = useRef(null);
+  const actionInputRef = useRef(null);
   const hasBootstrappedRef = useRef(false);
 
   // Import story states
@@ -845,6 +847,84 @@ function App() {
     executeAction(actionInput);
   };
 
+  const activeStoryDetail = useMemo(() => {
+    const sid = gameState?.storyId || '';
+    if (!sid) return null;
+    const baseStory = availableStories.find((s) => s.id === sid) || getStandaloneStoryDetail(sid) || { id: sid };
+    return {
+      ...baseStory,
+      globalAttributes: Array.isArray(baseStory.globalAttributes) && baseStory.globalAttributes.length > 0
+        ? baseStory.globalAttributes
+        : globalAttributes
+    };
+  }, [gameState?.storyId, availableStories, globalAttributes]);
+
+  const dossierEnabled = Boolean(gameState && isDossierEnabledStory(activeStoryDetail, gameState));
+
+  const handleSwitchNeigong = useCallback((neigongId) => {
+    if (isSubmitting || !gameState) return;
+    const nextState = switchActiveNeigong(gameState, neigongId);
+    setGameState(nextState);
+    persistGameState(nextState.storyId, nextState);
+  }, [isSubmitting, gameState, persistGameState]);
+
+  const handleEquipGear = useCallback((gearId) => {
+    if (isSubmitting || !gameState) return;
+    const nextState = equipDossierGear(gameState, gearId, activeStoryDetail);
+    setGameState(nextState);
+    persistGameState(nextState.storyId, nextState);
+  }, [isSubmitting, gameState, activeStoryDetail, persistGameState]);
+
+  const handleUnequipSlot = useCallback((slotKey) => {
+    if (isSubmitting || !gameState) return;
+    const nextState = unequipDossierSlot(gameState, slotKey, activeStoryDetail);
+    setGameState(nextState);
+    persistGameState(nextState.storyId, nextState);
+  }, [isSubmitting, gameState, activeStoryDetail, persistGameState]);
+
+  const handleQuickInsert = useCallback((payload) => {
+    if (!payload || typeof payload !== 'object') return;
+    let targetName = '';
+    let phrase = '';
+
+    if (payload.kind === 'move') {
+      const moveName = typeof payload.move?.name === 'string' ? payload.move.name.trim() : '';
+      const artName = typeof payload.art?.name === 'string' ? payload.art.name.trim() : '';
+      if (!moveName) return;
+      targetName = moveName;
+      phrase = artName ? `施展「${artName}·${moveName}」` : `施展「${moveName}」`;
+    } else if (payload.kind === 'neigong') {
+      const neigongName = typeof payload.neigong?.name === 'string' ? payload.neigong.name.trim() : '';
+      if (!neigongName) return;
+      targetName = neigongName;
+      phrase = `运转「${neigongName}」调息`;
+    } else if (payload.kind === 'item') {
+      const itemName = typeof payload.item?.name === 'string' ? payload.item.name.trim() : '';
+      if (!itemName) return;
+      targetName = itemName;
+      phrase = payload.item?.category === 'manual'
+        ? `翻阅研读「${itemName}」`
+        : `取出「${itemName}」使用`;
+    } else {
+      return;
+    }
+
+    setActionInput((prev) => {
+      const current = typeof prev === 'string' ? prev : '';
+      if (!current.trim()) return phrase;
+      if (current.includes(targetName)) return current;
+      const separator = /[，。！？、；：,.!?;:\s]$/.test(current) ? '并' : '，并';
+      return `${current}${separator}${phrase}`;
+    });
+
+    setIsMobileSidebarOpen(false);
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => actionInputRef.current?.focus());
+    } else {
+      actionInputRef.current?.focus();
+    }
+  }, []);
+
   const handleSaveSettings = (newConfig) => {
     setLlmConfig(newConfig);
     if (newConfig.chatFontSize) setChatFontSize(newConfig.chatFontSize);
@@ -1202,6 +1282,12 @@ function App() {
             layoutMode={isThreeColumnDesktop ? 'character' : 'full'}
             storyKey={storyKey}
             drawingStatus={drawingStatus}
+            enableDossier={dossierEnabled}
+            playerDossier={gameState?.playerDossier}
+            onSwitchNeigong={handleSwitchNeigong}
+            onEquipGear={handleEquipGear}
+            onUnequipSlot={handleUnequipSlot}
+            onQuickInsert={handleQuickInsert}
           />
         </aside>
 
@@ -1449,6 +1535,7 @@ function App() {
                 ))}
               </div>
               <input
+                ref={actionInputRef}
                 type="text"
                 className="action-input"
                 placeholder="提笔写下你的行事抉择（例如：『环顾四周，推开客栈木门』）..."

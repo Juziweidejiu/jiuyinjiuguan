@@ -1,5 +1,8 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { getEffectiveAttrMax } from '../utils/gameState';
+import { createEmptyPlayerDossier } from '../utils/dossierEngine';
+import DossierMartialTab from './DossierMartialTab';
+import DossierGearTab from './DossierGearTab';
 import WorldSituationPanel from './WorldSituationPanel';
 
 const getAttrTone = (key = '', name = '') => {
@@ -26,15 +29,64 @@ export function StatusPanel({
   worldClocks = [],
   layoutMode = 'full',
   storyKey = '',
-  drawingStatus = null
+  drawingStatus = null,
+  enableDossier = false,
+  playerDossier = null,
+  onSwitchNeigong,
+  onEquipGear,
+  onUnequipSlot,
+  onQuickInsert
 }) {
+  const [activeTab, setActiveTab] = useState('stats');
+
+  useEffect(() => {
+    setActiveTab('stats');
+  }, [storyKey]);
+
   const showCharacter = layoutMode !== 'world';
   const showWorld = layoutMode !== 'character';
+  const currentTab = enableDossier ? activeTab : 'stats';
+
+  const emptyDossier = createEmptyPlayerDossier();
+  const safeDossier = playerDossier && typeof playerDossier === 'object'
+    ? {
+        martialArts: Array.isArray(playerDossier.martialArts) ? playerDossier.martialArts : emptyDossier.martialArts,
+        neigong: playerDossier.neigong && typeof playerDossier.neigong === 'object' ? playerDossier.neigong : emptyDossier.neigong,
+        equipment: playerDossier.equipment && typeof playerDossier.equipment === 'object' ? playerDossier.equipment : emptyDossier.equipment,
+        bag: playerDossier.bag && typeof playerDossier.bag === 'object' ? playerDossier.bag : emptyDossier.bag
+      }
+    : emptyDossier;
 
   return (
     <div className="status-panel hud-panel">
       {showCharacter && (
         <>
+          {enableDossier && (
+            <div className="jy-dossier-tabs" role="tablist" aria-label="卷宗页签">
+              {[
+                { key: 'stats', label: '行迹' },
+                { key: 'martial', label: '武学' },
+                { key: 'gear', label: '行囊' }
+              ].map((tab) => {
+                const isActive = currentTab === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    className={`jy-dossier-tab${isActive ? ' active' : ''}`}
+                    onClick={() => setActiveTab(tab.key)}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {currentTab === 'stats' && (
+            <>
           {/* World State & Protagonist Tracking Section */}
           <div className="status-section jy-dossier-section">
             <div className="jy-section-heading">
@@ -132,6 +184,27 @@ export function StatusPanel({
               )}
             </div>
           </div>
+            </>
+          )}
+
+          {currentTab === 'martial' && (
+            <DossierMartialTab
+              martialArts={safeDossier.martialArts}
+              neigong={safeDossier.neigong}
+              onSwitchNeigong={onSwitchNeigong}
+              onQuickInsert={onQuickInsert}
+            />
+          )}
+
+          {currentTab === 'gear' && (
+            <DossierGearTab
+              equipment={safeDossier.equipment}
+              bag={safeDossier.bag}
+              onEquipGear={onEquipGear}
+              onUnequipSlot={onUnequipSlot}
+              onQuickInsert={onQuickInsert}
+            />
+          )}
         </>
       )}
 

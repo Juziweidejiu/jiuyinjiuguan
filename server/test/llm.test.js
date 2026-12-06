@@ -1553,6 +1553,152 @@ test('dynamic attribute caps expand via realm/gear progression and reconcile leg
   }
 });
 
+test('jiuyin_sandbox /api/game/action injects compendium prompt, merges dossierChanges + trigger.grantDossier, sanitizes narrative, and hides combatEval', async () => {
+  const initRes = await fetch(`${baseUrl}/api/game/init`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ storyId: 'jiuyin_sandbox' })
+  });
+  assert.strictEqual(initRes.status, 200);
+  const { gameState } = await initRes.json();
+
+  const originalFetch = globalThis.fetch;
+  const origRandom = Math.random;
+  let capturedDirectorSystemPrompt = '';
+  try {
+    Math.random = () => 0.9;
+    globalThis.fetch = async (url, opts) => {
+      if (String(url).startsWith(baseUrl)) {
+        return originalFetch(url, opts);
+      }
+      const body = JSON.parse(opts.body);
+      capturedDirectorSystemPrompt = body.messages?.[0]?.content || '';
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                storyText: '破庙雨夜里洪老七灌了一口酒，使出【实招】「见龙在田」，又点拨你一式的实招「云手推波」与【架招】「四两拨千斤」。',
+                combatEval: { playerMoveType: 'real', enemyMoveType: 'parry', attrMatch: 'counter', note: '沉掌破守势' },
+                attributeChanges: { player: { silver: -15 } },
+                dossierChanges: {
+                  addNeigong: [{ id: 'ng_qingshan_tuna', name: '青山吐纳诀(第1层)' }],
+                  addItems: [{ id: 'item_zhuyeqing', name: '竹叶青老酒', qty: 1 }]
+                },
+                nextSuggestedChoices: ['谢过前辈继续赶路']
+              })
+            }
+          }]
+        })
+      };
+    };
+
+    const actionRes = await fetch(`${baseUrl}/api/game/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerInput: '在破庙买酒替丐帮老前辈解围',
+        gameState,
+        apiKey: 'mock-key',
+        baseUrl: 'https://api.openai.com/v1',
+        modelName: 'gpt-4o'
+      })
+    });
+    assert.strictEqual(actionRes.status, 200);
+    const data = await actionRes.json();
+
+    assert.match(capturedDirectorSystemPrompt, /【主角当前行囊与已学摘要】/);
+    assert.match(capturedDirectorSystemPrompt, /【当前机缘关联参考典籍】/);
+    assert.match(capturedDirectorSystemPrompt, /"combatEval"/);
+    assert.match(capturedDirectorSystemPrompt, /"dossierChanges"/);
+    assert.match(capturedDirectorSystemPrompt, /实招、虚招、架招、怒招/);
+
+    assert.ok(data.triggeredEvents.some((t) => t.id === 'temple_aid_beggar_sect'));
+    assert.ok(data.gameState.playerDossier.martialArts.some((a) => a.id === 'xianglong_zhang'));
+    assert.ok(data.gameState.playerDossier.neigong.learned.some((n) => n.id === 'ng_qingshan_tuna' && n.name === '青山吐纳诀'));
+    assert.strictEqual(data.gameState.playerDossier.neigong.activeId, 'ng_qingshan_tuna');
+    assert.ok(data.gameState.playerDossier.bag.items.some((i) => i.id === 'item_zhuyeqing' && i.qty === 1));
+
+    assert.strictEqual(/【\s*(?:实招|架招)\s*】|实招|架招/.test(data.storyText), false);
+    assert.strictEqual(data.combatEval, undefined);
+    const lastDirEntry = [...data.gameState.history].reverse().find((h) => h.role === 'director');
+    assert.ok(lastDirEntry);
+    assert.strictEqual(lastDirEntry.combatEval, undefined);
+    assert.strictEqual(/【\s*(?:实招|架招)\s*】|实招|架招/.test(lastDirEntry.content), false);
+  } finally {
+    Math.random = origRandom;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('POST /api/game/track-state injects read-only playerDossier summary without modifying dossier', async () => {
+  const originalFetch = globalThis.fetch;
+  let capturedTrackerSystemPrompt = '';
+  try {
+    globalThis.fetch = async (url, opts) => {
+      if (String(url).startsWith(baseUrl)) {
+        return originalFetch(url, opts);
+      }
+      const body = JSON.parse(opts.body);
+      capturedTrackerSystemPrompt = body.messages?.[0]?.content || '';
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                currentTime: '第1天 傍晚',
+                currentLocation: '金陵·破庙',
+                questStatus: '参详降龙掌法',
+                playerInnerThought: '此番收获颇丰',
+                playerShortTermGoal: '稳固内息',
+                playerLongTermGoal: '集齐九阴真经',
+                activeNpcs: [],
+                npcs: {}
+              })
+            }
+          }]
+        })
+      };
+    };
+
+    const res = await fetch(`${baseUrl}/api/game/track-state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerInput: '运功调息',
+        storyText: '主角在破庙廊下稳住内息。',
+        currentGameState: {
+          currentTime: '第1天 午后',
+          currentLocation: '金陵·破庙',
+          questStatus: '寻访奇遇',
+          playerAttributes: { hp: 100 },
+          npcs: {},
+          playerDossier: {
+            martialArts: [{ id: 'xianglong_zhang', name: '降龙十八掌', layer: 1, moves: { real: [{ id: 'jianlong_zaitian', name: '见龙在田' }], feint: [], parry: [], rage: [] } }],
+            neigong: { activeId: 'ng_qingshan_tuna', learned: [{ id: 'ng_qingshan_tuna', name: '青山吐纳诀', layer: 2 }] },
+            equipment: { weapon: { id: 'eq_bailian_sword', name: '百炼钢剑', gearBonus: 90 }, armor: null, accessory: null },
+            bag: { gears: [], items: [{ id: 'item_jinchuang', name: '金创伤药', qty: 2 }] }
+          }
+        },
+        mainConfig: { apiKey: 'mock-key', baseUrl: 'https://api.openai.com/v1', modelName: 'gpt-4o-mini' }
+      })
+    });
+    assert.strictEqual(res.status, 200);
+    const trackData = await res.json();
+    assert.match(capturedTrackerSystemPrompt, /青山吐纳诀\(二重\)/);
+    assert.match(capturedTrackerSystemPrompt, /降龙十八掌/);
+    assert.match(capturedTrackerSystemPrompt, /百炼钢剑/);
+    assert.match(capturedTrackerSystemPrompt, /金创伤药×2/);
+    assert.strictEqual(trackData.trackerState.playerDossier, undefined);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 
 
 

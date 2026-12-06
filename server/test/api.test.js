@@ -364,3 +364,136 @@ test('POST /api/game/action validates dynamic newNpc disposition and falls back 
     globalThis.fetch = originalFetch;
   }
 });
+
+test('POST /api/game/init initializes empty playerDossier for jiuyin_sandbox and omits it for cyberpunk', async () => {
+  const jyRes = await fetch(`${baseUrl}/api/game/init`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ storyId: 'jiuyin_sandbox' })
+  });
+  assert.strictEqual(jyRes.status, 200);
+  const jyData = await jyRes.json();
+  assert.deepStrictEqual(jyData.gameState.playerDossier, {
+    martialArts: [],
+    neigong: { activeId: null, learned: [] },
+    equipment: { weapon: null, armor: null, accessory: null },
+    bag: { gears: [], items: [] }
+  });
+
+  const cpRes = await fetch(`${baseUrl}/api/game/init`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ storyId: 'cyberpunk' })
+  });
+  assert.strictEqual(cpRes.status, 200);
+  const cpData = await cpRes.json();
+  assert.strictEqual(cpData.gameState.playerDossier, undefined);
+});
+
+test('POST /api/game/action blocks dossier gains on failure roll while preserving hp loss, and syncs gear on equip', async () => {
+  const initRes = await fetch(`${baseUrl}/api/game/init`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ storyId: 'jiuyin_sandbox' })
+  });
+  assert.strictEqual(initRes.status, 200);
+  const { gameState } = await initRes.json();
+
+  const originalFetch = globalThis.fetch;
+  const origRandom = Math.random;
+  try {
+    // 1. 下签（failure）：拦截正向授招与银两增益，保留扣血与正文净化
+    Math.random = () => 0.05;
+    globalThis.fetch = async (url, options) => {
+      if (typeof url === 'string' && url.includes('/chat/completions')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [{
+              message: {
+                content: JSON.stringify({
+                  storyText: '恶徒使出【实招】直劈肩头，你仓促以【架招】招架，仍被一记沉重的实招震伤胸口。',
+                  combatEval: { playerMoveType: 'parry', enemyMoveType: 'real', attrMatch: 'countered', note: '仓促受创' },
+                  attributeChanges: { player: { hp: -12, silver: 25 } },
+                  dossierChanges: {
+                    addMartialArts: [{ id: 'luohan_quan', name: '罗汉拳' }],
+                    addItems: [{ id: 'item_jinchuang', name: '金创伤药', qty: 1 }]
+                  }
+                })
+              }
+            }]
+          })
+        };
+      }
+      return originalFetch(url, options);
+    };
+
+    const failRes = await originalFetch(`${baseUrl}/api/game/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerInput: '拔剑强攻围堵山门的恶徒',
+        stance: 'reckless',
+        gameState,
+        apiKey: 'test-mock-key',
+        baseUrl: 'https://mock.llm.local/v1',
+        modelName: 'gpt-4o-mini'
+      })
+    });
+    assert.strictEqual(failRes.status, 200);
+    const failData = await failRes.json();
+    assert.strictEqual(failData.fateResult.tier, 'failure');
+    assert.strictEqual(failData.gameState.playerAttributes.hp, 88);
+    assert.strictEqual(failData.gameState.playerAttributes.silver, 35);
+    assert.strictEqual(failData.gameState.playerDossier.martialArts.length, 0);
+    assert.strictEqual(failData.gameState.playerDossier.bag.items.length, 0);
+    assert.strictEqual(failData.combatEval, undefined);
+    assert.strictEqual(/【\s*(?:实招|架招)\s*】|实招|架招/.test(failData.storyText), false);
+
+    // 2. 上签（success）换装名刃：联动提升 gear 数值与动态上限
+    Math.random = () => 0.9;
+    globalThis.fetch = async (url, options) => {
+      if (typeof url === 'string' && url.includes('/chat/completions')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [{
+              message: {
+                content: JSON.stringify({
+                  storyText: '你在古匣中寻得一柄寒光流转的「青霜名刃」，顺手佩于腰间。',
+                  attributeChanges: {},
+                  dossierChanges: {
+                    addGears: [{ id: 'eq_qingshuang_blade', name: '青霜名刃', autoEquip: true }]
+                  }
+                })
+              }
+            }]
+          })
+        };
+      }
+      return originalFetch(url, options);
+    };
+
+    const equipRes = await originalFetch(`${baseUrl}/api/game/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerInput: '试剑并佩带青霜名刃',
+        gameState: failData.gameState,
+        apiKey: 'test-mock-key',
+        baseUrl: 'https://mock.llm.local/v1',
+        modelName: 'gpt-4o-mini'
+      })
+    });
+    assert.strictEqual(equipRes.status, 200);
+    const equipData = await equipRes.json();
+    assert.strictEqual(equipData.gameState.playerDossier.equipment.weapon.id, 'eq_qingshuang_blade');
+    assert.strictEqual(equipData.gameState.playerAttributeMax.gear, 550);
+    assert.strictEqual(equipData.gameState.playerAttributes.gear, 550);
+  } finally {
+    Math.random = origRandom;
+    globalThis.fetch = originalFetch;
+  }
+});
