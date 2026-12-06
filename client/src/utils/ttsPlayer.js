@@ -150,14 +150,15 @@ export function createTtsPlayer(deps = {}) {
   const playText = async ({ text, messageKey = null, ttsConfig, isManual = false, onStateChange } = {}) => {
     stop();
     if (!isManual && (!ttsConfig?.enabled || !ttsConfig?.autoPlay)) return { started: false, reason: 'disabled' };
-    const chunks = segmentNarrativeToVoiceChunks(text);
+    const singleVoice = ttsConfig?.voiceMode !== 'dual';
+    const chunks = segmentNarrativeToVoiceChunks(text, { singleVoice, maxChunkLength: singleVoice ? 220 : 180 });
     if (chunks.length === 0) return { started: false, reason: 'empty' };
 
     const mySessionId = sessionId;
     const myAbort = new AbortController();
     abortController = myAbort;
     activeOnStateChange = typeof onStateChange === 'function' ? onStateChange : null;
-    const timeoutMs = clampNum(ttsConfig?.timeoutMs, 3000, 15000, 8000);
+    const timeoutMs = clampNum(ttsConfig?.timeoutMs, 3000, 45000, 20000);
     const directMode = ['auto', 'proxy', 'direct'].includes(ttsConfig?.directMode) ? ttsConfig.directMode : 'auto';
     let proxyUnavailable = false;
 

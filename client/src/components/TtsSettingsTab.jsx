@@ -89,6 +89,9 @@ export function TtsSettingsTab({ ttsConfig, setTtsConfig, onPreviewTts, ttsPrevi
 
   const voiceHint = VOICE_HINTS[cfg.provider] || VOICE_HINTS.openai;
   const speedText = `${Number(cfg.speed ?? 1).toFixed(2).replace(/\.?0+$/, '')}x`;
+  const voiceMode = cfg.voiceMode === 'dual' ? 'dual' : 'single';
+  const isDualMode = voiceMode === 'dual';
+  const activeChipTarget = isDualMode ? chipTarget : 'narratorVoice';
 
   return (
     <>
@@ -165,15 +168,27 @@ export function TtsSettingsTab({ ttsConfig, setTtsConfig, onPreviewTts, ttsPrevi
         </div>
       )}
 
-      <div className="form-row-2col">
+      <div className="form-group">
+        <label className="hud-label" htmlFor="tts-voice-mode">朗读模式</label>
+        <select id="tts-voice-mode" className="hud-input" value={voiceMode} onChange={(e) => updateField('voiceMode', e.target.value)}>
+          <option value="single">单人连贯说书（推荐 · 不切对白，不卡顿）</option>
+          <option value="dual">旁白 + 对白双声线（按引号自动切分）</option>
+        </select>
+      </div>
+
+      <div className={isDualMode ? 'form-row-2col' : undefined}>
         <div className="form-group">
-          <label className="hud-label" htmlFor="tts-narrator-voice">旁白音色 ({voiceHint.label})</label>
+          <label className="hud-label" htmlFor="tts-narrator-voice">
+            {isDualMode ? `旁白音色 (${voiceHint.label})` : `朗读音色（旁白/风格）(${voiceHint.label})`}
+          </label>
           <input id="tts-narrator-voice" type="text" list="tts-voice-list" className="hud-input" placeholder={voiceHint.placeholder} value={cfg.narratorVoice || ''} onChange={(e) => updateField('narratorVoice', e.target.value)} />
         </div>
-        <div className="form-group">
-          <label className="hud-label" htmlFor="tts-dialogue-voice">对白音色 (留空跟随旁白)</label>
-          <input id="tts-dialogue-voice" type="text" list="tts-voice-list" className="hud-input" placeholder="留空则自动跟随旁白音色" value={cfg.dialogueVoice || ''} onChange={(e) => updateField('dialogueVoice', e.target.value)} />
-        </div>
+        {isDualMode && (
+          <div className="form-group">
+            <label className="hud-label" htmlFor="tts-dialogue-voice">对白音色 (留空跟随旁白)</label>
+            <input id="tts-dialogue-voice" type="text" list="tts-voice-list" className="hud-input" placeholder="留空则自动跟随旁白音色" value={cfg.dialogueVoice || ''} onChange={(e) => updateField('dialogueVoice', e.target.value)} />
+          </div>
+        )}
       </div>
 
       {voices.length > 0 && (
@@ -181,7 +196,7 @@ export function TtsSettingsTab({ ttsConfig, setTtsConfig, onPreviewTts, ttsPrevi
           <datalist id="tts-voice-list">{voices.map((v) => <option key={v} value={v} />)}</datalist>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap', marginBottom: '0.3rem' }}>
             <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>可用音色快捷填入：</span>
-            {[['narratorVoice', '旁白'], ['dialogueVoice', '对白']].map(([field, label]) => (
+            {isDualMode && [['narratorVoice', '旁白'], ['dialogueVoice', '对白']].map(([field, label]) => (
               <button
                 key={field} type="button" className="quick-res-btn"
                 style={{
@@ -196,7 +211,7 @@ export function TtsSettingsTab({ ttsConfig, setTtsConfig, onPreviewTts, ttsPrevi
           </div>
           <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap', maxHeight: '76px', overflowY: 'auto' }}>
             {voices.slice(0, 24).map((voice) => (
-              <button key={voice} type="button" className="quick-res-btn" style={{ fontSize: '0.72rem', padding: '0.15rem 0.45rem' }} onClick={() => updateField(chipTarget, voice)}>{voice}</button>
+              <button key={voice} type="button" className="quick-res-btn" style={{ fontSize: '0.72rem', padding: '0.15rem 0.45rem' }} onClick={() => updateField(activeChipTarget, voice)}>{voice}</button>
             ))}
           </div>
         </div>
@@ -204,15 +219,17 @@ export function TtsSettingsTab({ ttsConfig, setTtsConfig, onPreviewTts, ttsPrevi
 
       {cfg.provider === 'gpt-sovits' && (
         <>
-          <div className="form-row-2col">
+          <div className={isDualMode ? 'form-row-2col' : undefined}>
             <div className="form-group">
-              <label className="hud-label" htmlFor="tts-gs-prompt">旁白参考文本 (可选)</label>
+              <label className="hud-label" htmlFor="tts-gs-prompt">{isDualMode ? '旁白参考文本 (可选)' : '参考文本 (可选)'}</label>
               <input id="tts-gs-prompt" type="text" className="hud-input" placeholder="旁白参考音频对应台词" value={cfg.gptSovitsPromptText || ''} onChange={(e) => updateField('gptSovitsPromptText', e.target.value)} />
             </div>
-            <div className="form-group">
-              <label className="hud-label" htmlFor="tts-gs-dlg-prompt">对白参考文本 (可选)</label>
-              <input id="tts-gs-dlg-prompt" type="text" className="hud-input" placeholder="对白参考音频对应台词" value={cfg.gptSovitsDialoguePromptText || ''} onChange={(e) => updateField('gptSovitsDialoguePromptText', e.target.value)} />
-            </div>
+            {isDualMode && (
+              <div className="form-group">
+                <label className="hud-label" htmlFor="tts-gs-dlg-prompt">对白参考文本 (可选)</label>
+                <input id="tts-gs-dlg-prompt" type="text" className="hud-input" placeholder="对白参考音频对应台词" value={cfg.gptSovitsDialoguePromptText || ''} onChange={(e) => updateField('gptSovitsDialoguePromptText', e.target.value)} />
+              </div>
+            )}
           </div>
           <div className="form-group">
             <label className="hud-label" htmlFor="tts-gs-lang">参考语种 (默认 zh)</label>
@@ -227,23 +244,27 @@ export function TtsSettingsTab({ ttsConfig, setTtsConfig, onPreviewTts, ttsPrevi
         </div>
         <div className="form-group">
           <label className="hud-label" htmlFor="tts-format">音频格式</label>
-          <select id="tts-format" className="hud-input" value={cfg.format} onChange={(e) => updateField('format', e.target.value)}>
-            <option value="mp3">mp3</option><option value="wav">wav</option><option value="opus">opus</option>
+          <select id="tts-format" className="hud-input" value={cfg.format || 'wav'} onChange={(e) => updateField('format', e.target.value)}>
+            <option value="wav">WAV（无头尾静音，最流畅推荐）</option>
+            <option value="mp3">MP3</option>
+            <option value="opus">OPUS</option>
           </select>
         </div>
         <div className="form-group">
           <label className="hud-label" htmlFor="tts-timeout">超时 (ms)</label>
-          <input id="tts-timeout" type="number" min="3000" max="15000" step="1000" className="hud-input" value={cfg.timeoutMs ?? 8000} onChange={(e) => updateField('timeoutMs', Number(e.target.value))} />
+          <input id="tts-timeout" type="number" min={3000} max={45000} step={1000} className="hud-input" value={cfg.timeoutMs ?? 20000} onChange={(e) => updateField('timeoutMs', Number(e.target.value))} />
         </div>
       </div>
 
       {onPreviewTts && (
         <div className="form-group" style={{ marginTop: '0.25rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-            <button type="button" className="hud-button hud-button-sm" onClick={() => onPreviewTts(cfg)} disabled={ttsPreviewActive}>
-              {ttsPreviewActive ? '🔊 正在试听双声线...' : '🎙️ 试听双声线效果'}
+            <button type="button" className="hud-button hud-button-sm" onClick={() => onPreviewTts({ ...cfg, voiceMode })} disabled={ttsPreviewActive}>
+              {ttsPreviewActive ? '🔊 正在试听...' : (isDualMode ? '🎙️ 试听双声线效果' : '🎙️ 试听朗读效果')}
             </button>
-            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>含旁白与“引号对白”切换示例</span>
+            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+              {isDualMode ? '含旁白与“引号对白”切换示例' : '单人连贯说书示例'}
+            </span>
           </div>
           {ttsPreviewError && <div style={{ color: 'var(--hud-red, #e06c75)', fontSize: '0.78rem', marginTop: '0.35rem' }}>⚠️ {ttsPreviewError}</div>}
         </div>

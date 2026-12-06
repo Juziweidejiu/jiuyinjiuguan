@@ -105,7 +105,7 @@ describe('createTtsPlayer', () => {
     });
 
     const text = '第一段旁白足够长以免被合并。\n“第二段对白也足够长不会合并。”\n第三段旁白同样保持独立长度。\n“第四段对白压轴出场收尾。”';
-    const run = player.playText({ text, messageKey: 'm2', ttsConfig: { ...baseCfg, directMode: 'direct' } });
+    const run = player.playText({ text, messageKey: 'm2', ttsConfig: { ...baseCfg, voiceMode: 'dual', directMode: 'direct' } });
     await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
 
     reqs[0].resolve({ ok: true, blob: async () => new Blob(['0']) });
@@ -151,7 +151,7 @@ describe('createTtsPlayer', () => {
     });
     const unsub = player.subscribe((s) => events.push(s.status));
 
-    const run = player.playText({ text: '第一段足够长的旁白文本。\n“第二段足够长的对白文本。”', messageKey: 'm3', ttsConfig: { ...baseCfg, directMode: 'direct' } });
+    const run = player.playText({ text: '第一段足够长的旁白文本。\n“第二段足够长的对白文本。”', messageKey: 'm3', ttsConfig: { ...baseCfg, voiceMode: 'dual', directMode: 'direct' } });
     await vi.waitFor(() => expect(audios.length).toBe(1));
     player.stop();
     expect(signals[1].aborted).toBe(true);
@@ -196,5 +196,84 @@ describe('createTtsPlayer', () => {
 
     const srcCode = fs.readFileSync(new URL('./ttsPlayer.js', import.meta.url), 'utf8');
     expect(srcCode).not.toMatch(/speechSynthesis/i);
+  });
+
+  it('voiceMode: dual 按旁白/对白切换音色；timeoutMs 默认 20000 且支持至 45000', async () => {
+    const payloads = [];
+    const audios = [];
+    const fetchImpl = vi.fn(async (_url, opts) => {
+      payloads.push(JSON.parse(opts.body));
+      return { ok: true, status: 200, blob: async () => new Blob(['ok']) };
+    });
+    const player = createTtsPlayer({
+      fetchImpl, AudioImpl: makeAudioMock(audios),
+      createObjectURL: (() => { let n = 0; return () => `blob:d-${n++}`; })(),
+      revokeObjectURL: () => {}
+    });
+
+    const dualRun = player.playText({
+      text: '黑衣人冷笑。\n“拔剑吧！”',
+      ttsConfig: { ...baseCfg, voiceMode: 'dual', directMode: 'proxy', dialogueVoice: 'zm_yunjian', timeoutMs: 45000 }
+    });
+    await vi.waitFor(() => expect(audios.length).toBe(1));
+    audios[0].onended();
+    await vi.waitFor(() => expect(audios.length).toBe(2));
+    audios[1].onended();
+    expect(await dualRun).toEqual({ started: true });
+    expect(payloads).toHaveLength(2);
+    expect(payloads[0].voice).toBe('zf_xiaoxiao');
+    expect(payloads[1].voice).toBe('zm_yunjian');
+    expect(payloads[0].timeoutMs).toBe(45000);
+
+    payloads.length = 0;
+    const { timeoutMs: _omit, ...noTimeoutCfg } = baseCfg;
+    const defaultRun = player.playText({ text: '测试默认超时。', ttsConfig: { ...noTimeoutCfg, directMode: 'proxy' } });
+    await vi.waitFor(() => expect(audios.length).toBe(3));
+    audios[2].onended();
+    await defaultRun;
+    expect(payloads[0].timeoutMs).toBe(20000);
+
+    payloads.length = 0;
+    const clampRun = player.playText({ text: '测试超时上限。', ttsConfig: { ...baseCfg, directMode: 'proxy', timeoutMs: 90000 } });
+    await vi.waitFor(() => expect(audios.length).toBe(4));
+    audios[3].onended();
+    await clampRun;
+    expect(payloads[0].timeoutMs).toBe(45000);
+  });
+
+  it('voiceMode: single 或未设置时遇到引号对白不切分，统一用 narratorVoice 合成', async () => {
+    const payloads = [];
+    const audios = [];
+    const fetchImpl = vi.fn(async (_url, opts) => {
+      payloads.push(JSON.parse(opts.body));
+      return { ok: true, status: 200, blob: async () => new Blob(['ok']) };
+    });
+    const player = createTtsPlayer({
+      fetchImpl, AudioImpl: makeAudioMock(audios),
+      createObjectURL: (() => { let n = 0; return () => `blob:s-${n++}`; })(),
+      revokeObjectURL: () => {}
+    });
+
+    const text = '黑衣人缓缓转身，目光森寒：“来者何人，报上名来！”夜风掠过檐角。';
+    const singleRun = player.playText({
+      text,
+      ttsConfig: { ...baseCfg, voiceMode: 'single', directMode: 'proxy', dialogueVoice: 'zm_yunjian' }
+    });
+    await vi.waitFor(() => expect(audios.length).toBe(1));
+    audios[0].onended();
+    expect(await singleRun).toEqual({ started: true });
+    expect(payloads).toHaveLength(1);
+    expect(payloads[0].voice).toBe('zf_xiaoxiao');
+
+    payloads.length = 0;
+    const omittedRun = player.playText({
+      text,
+      ttsConfig: { ...baseCfg, directMode: 'proxy', dialogueVoice: 'zm_yunjian' }
+    });
+    await vi.waitFor(() => expect(audios.length).toBe(2));
+    audios[1].onended();
+    expect(await omittedRun).toEqual({ started: true });
+    expect(payloads).toHaveLength(1);
+    expect(payloads[0].voice).toBe('zf_xiaoxiao');
   });
 });

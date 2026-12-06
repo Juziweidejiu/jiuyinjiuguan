@@ -130,6 +130,27 @@ test('synthesizeTtsSpeech handles success, upstream 500 -> 502, and timeout -> 5
   );
 });
 
+test('synthesizeTtsSpeech defaults timeoutMs to 20000 and clamps within [3000, 45000]', async () => {
+  const recordedDelays = [];
+  const origSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, delay, ...args) => {
+    recordedDelays.push(delay);
+    return origSetTimeout(fn, delay, ...args);
+  };
+  try {
+    const okFetch = async () => new Response(Uint8Array.from([1]), { status: 200, headers: { 'content-type': 'audio/wav' } });
+    await synthesizeTtsSpeech({ provider: 'openai', url: 'http://127.0.0.1:8880', text: '默认', fetchImpl: okFetch });
+    await synthesizeTtsSpeech({ provider: 'openai', url: 'http://127.0.0.1:8880', text: '三万', timeoutMs: 30000, fetchImpl: okFetch });
+    await synthesizeTtsSpeech({ provider: 'openai', url: 'http://127.0.0.1:8880', text: '上限', timeoutMs: 45000, fetchImpl: okFetch });
+    await synthesizeTtsSpeech({ provider: 'openai', url: 'http://127.0.0.1:8880', text: '超上限', timeoutMs: 90000, fetchImpl: okFetch });
+    await synthesizeTtsSpeech({ provider: 'openai', url: 'http://127.0.0.1:8880', text: '非法值', timeoutMs: 'bad', fetchImpl: okFetch });
+    await synthesizeTtsSpeech({ provider: 'openai', url: 'http://127.0.0.1:8880', text: '过小', timeoutMs: 500, fetchImpl: okFetch });
+  } finally {
+    globalThis.setTimeout = origSetTimeout;
+  }
+  assert.deepEqual(recordedDelays, [20000, 30000, 45000, 45000, 20000, 3000]);
+});
+
 test('GET /api/tts/status and POST /api/tts/speak end-to-end routes', async () => {
   const badStatus = await fetch(`${baseUrl}/api/tts/status?url=ftp://bad&provider=openai`);
   assert.equal(badStatus.status, 400);

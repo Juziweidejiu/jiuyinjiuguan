@@ -182,16 +182,16 @@ export const DEFAULT_COMFY_CONFIG = {
 };
 
 export const TTS_PROVIDER_DEFAULTS = {
-  openai: { label: 'OpenAI 兼容 (Kokoro / CosyVoice)', defaultUrl: 'http://127.0.0.1:8880', defaultModel: 'kokoro', defaultFormat: 'mp3' },
+  openai: { label: 'OpenAI 兼容 (Kokoro / CosyVoice)', defaultUrl: 'http://127.0.0.1:8880', defaultModel: 'kokoro', defaultFormat: 'wav' },
   'gpt-sovits': { label: 'GPT-SoVITS v2 (/tts)', defaultUrl: 'http://127.0.0.1:9880', defaultModel: '', defaultFormat: 'wav' },
   'fish-speech': { label: 'Fish-Speech (/v1/tts)', defaultUrl: 'http://127.0.0.1:8080', defaultModel: '', defaultFormat: 'mp3' }
 };
 
 export const DEFAULT_TTS_CONFIG = {
   enabled: false, autoPlay: true, provider: 'openai', url: 'http://127.0.0.1:8880',
-  directMode: 'auto', apiKey: '', model: 'kokoro', narratorVoice: 'zf_xiaoxiao',
+  directMode: 'auto', apiKey: '', model: 'kokoro', voiceMode: 'single', narratorVoice: 'zf_xiaoxiao',
   dialogueVoice: '', gptSovitsPromptText: '', gptSovitsDialoguePromptText: '',
-  gptSovitsPromptLang: 'zh', speed: 1.0, format: 'mp3', timeoutMs: 8000
+  gptSovitsPromptLang: 'zh', speed: 1.0, format: 'wav', timeoutMs: 20000
 };
 
 const TTS_STR_KEYS = ['url', 'apiKey', 'model', 'narratorVoice', 'dialogueVoice', 'gptSovitsPromptText', 'gptSovitsDialoguePromptText', 'gptSovitsPromptLang'];
@@ -205,9 +205,10 @@ export const normalizeTtsConfig = (raw) => {
   out.enabled = Boolean(s.enabled ?? DEFAULT_TTS_CONFIG.enabled);
   out.autoPlay = Boolean(s.autoPlay ?? DEFAULT_TTS_CONFIG.autoPlay);
   out.directMode = ['auto', 'proxy', 'direct'].includes(s.directMode) ? s.directMode : DEFAULT_TTS_CONFIG.directMode;
-  out.format = ['mp3', 'wav', 'opus'].includes(s.format) ? s.format : TTS_PROVIDER_DEFAULTS[provider].defaultFormat;
+  out.voiceMode = s.voiceMode === 'dual' ? 'dual' : 'single';
+  out.format = ['mp3', 'wav', 'opus'].includes(s.format) ? s.format : 'wav';
   out.speed = clampNum(s.speed, 0.7, 1.5, DEFAULT_TTS_CONFIG.speed);
-  out.timeoutMs = Math.round(clampNum(s.timeoutMs, 3000, 15000, DEFAULT_TTS_CONFIG.timeoutMs));
+  out.timeoutMs = Math.round(clampNum(s.timeoutMs, 3000, 45000, 20000));
   return out;
 };
 

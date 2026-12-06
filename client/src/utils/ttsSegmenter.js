@@ -2,8 +2,8 @@ const QUOTE_RE = /([“「『][^”」』\n]+[”」』])/g;
 const EXACT_QUOTE_RE = /^[“「『]([^”」』\n]+)[”」』]$/;
 const DECOR_ICON_RE = /[👉⚡✦🔹][ \t]*/gu;
 const HAS_ALNUM_OR_LETTER_RE = /[\p{L}\p{N}]/u;
-const SENTENCE_SPLIT_RE = /[^。！？；\n]+[。！？；\n]*|[。！？；\n]+/g;
-const END_PUNCT_RE = /[。！？；，、：…—.!?,;:]$/;
+const SENTENCE_SPLIT_RE = /[^。！？；\n]+[。！？；\n]*[”」』]*|[。！？；\n]+[”」』]*/g;
+const END_PUNCT_RE = /[。！？；，、：…—.!?,;:][”」』]?$/;
 
 /**
  * 清理叙事文本中的 Markdown 语法与常见装饰图标，便于 TTS 自然朗读。
@@ -59,22 +59,45 @@ function splitLongText(text, maxLen) {
 }
 
 function joinSameRoleText(a, b) {
-  return END_PUNCT_RE.test(a) ? `${a}${b}` : `${a} ${b}`;
+  return END_PUNCT_RE.test(a) ? `${a}${b}` : `${a}，${b}`;
+}
+
+function joinLines(lines) {
+  return lines.reduce((acc, line) => (acc ? joinSameRoleText(acc, line) : line), '');
 }
 
 /**
  * 将叙事文本切分为旁白（narrator）与对白（dialogue）语音队列片段。
  */
 export function segmentNarrativeToVoiceChunks(rawText, options = {}) {
+  const singleVoice = Boolean(options?.singleVoice);
   const minMergeLength = Number.isFinite(Number(options?.minMergeLength))
     ? Math.max(0, Number(options.minMergeLength))
     : 8;
-  const maxChunkLength = Number.isFinite(Number(options?.maxChunkLength))
+  const defaultMaxChunkLength = singleVoice ? 220 : 160;
+  const hasCustomMax =
+    options?.maxChunkLength !== undefined &&
+    options?.maxChunkLength !== null &&
+    Number.isFinite(Number(options.maxChunkLength));
+  const maxChunkLength = hasCustomMax
     ? Math.max(1, Number(options.maxChunkLength))
-    : 160;
+    : defaultMaxChunkLength;
 
   const cleaned = cleanNarrativeForTts(rawText);
   if (!cleaned) return [];
+
+  if (singleVoice) {
+    const lines = cleaned
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const fullText = joinLines(lines);
+    if (!fullText || !HAS_ALNUM_OR_LETTER_RE.test(fullText)) return [];
+
+    return splitLongText(fullText, maxChunkLength)
+      .filter((part) => part && HAS_ALNUM_OR_LETTER_RE.test(part))
+      .map((text, index) => ({ index, role: 'narrator', text }));
+  }
 
   const rawChunks = [];
   for (const token of cleaned.split(QUOTE_RE)) {
@@ -86,11 +109,12 @@ export function segmentNarrativeToVoiceChunks(rawText, options = {}) {
         rawChunks.push({ role: 'dialogue', text: inner });
       }
     } else {
-      for (const subLine of token.split('\n')) {
-        const text = subLine.trim();
-        if (text && HAS_ALNUM_OR_LETTER_RE.test(text)) {
-          rawChunks.push({ role: 'narrator', text });
-        }
+      const lines = token
+        .split('\n')
+        .map((subLine) => subLine.trim())
+        .filter((text) => text && HAS_ALNUM_OR_LETTER_RE.test(text));
+      if (lines.length > 0) {
+        rawChunks.push({ role: 'narrator', text: joinLines(lines) });
       }
     }
   }

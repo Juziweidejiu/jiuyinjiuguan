@@ -78,7 +78,51 @@ describe('segmentNarrativeToVoiceChunks', () => {
 
   it('纯标点与空引号输入返回空数组', () => {
     expect(segmentNarrativeToVoiceChunks('“” ，。…… —— ！ ？ ---')).toEqual([]);
+    expect(segmentNarrativeToVoiceChunks('“” ，。…… —— ！ ？ ---', { singleVoice: true })).toEqual([]);
     expect(segmentNarrativeToVoiceChunks('   \n\n  ')).toEqual([]);
+  });
+
+  it('双声线模式合并非引号旁白块内多行避免换行顿挫，且不与对白串音', () => {
+    const text = [
+      '夜幕低垂',
+      '山风掠过荒庙檐角。',
+      '庙门外响起沉重的脚步声。',
+      '“谁！”',
+      '灰衣人缓缓收刀',
+      '转身望向石阶。'
+    ].join('\n');
+
+    expect(segmentNarrativeToVoiceChunks(text)).toEqual([
+      { index: 0, role: 'narrator', text: '夜幕低垂，山风掠过荒庙檐角。庙门外响起沉重的脚步声。' },
+      { index: 1, role: 'dialogue', text: '谁！' },
+      { index: 2, role: 'narrator', text: '灰衣人缓缓收刀，转身望向石阶。' }
+    ]);
+  });
+
+  it('singleVoice 模式合并混合引号与多行长文为单个 narrator 片段，超 220 字按句末标点切分', () => {
+    const wuxia160 = [
+      '残阳如血，古道西风紧，枯树鸦啼。',
+      '黑衣剑客按剑而立，冷声道：“阁下跟踪三百里，莫非真以为我不敢出剑？”',
+      '青衫老者轻捋长须，笑道：「少侠剑气凌厉，老夫只是惜才。」',
+      '话音未落，酒肆二楼忽然传来一声轻笑，有人隔窗传音：『两位再不动手，这壶竹叶青可就要凉透了。』',
+      '刹那间落叶骤停，寒意透骨，三人气息在青石街心无声交锋。',
+      '暮色渐沉，长街尽头悄然亮起一盏孤灯。'
+    ].join('\n');
+
+    const singleChunks = segmentNarrativeToVoiceChunks(wuxia160, { singleVoice: true });
+    expect(singleChunks).toHaveLength(1);
+    expect(singleChunks[0].index).toBe(0);
+    expect(singleChunks[0].role).toBe('narrator');
+    expect(singleChunks[0].text).toContain('“阁下跟踪三百里，莫非真以为我不敢出剑？”');
+    expect(singleChunks[0].text).toContain('「少侠剑气凌厉，老夫只是惜才。」');
+    expect(singleChunks[0].text).toContain('『两位再不动手，这壶竹叶青可就要凉透了。』');
+    expect(singleChunks[0].text.length).toBeLessThanOrEqual(220);
+
+    const wuxiaLong = `${wuxia160}\n${wuxia160}`;
+    const longChunks = segmentNarrativeToVoiceChunks(wuxiaLong, { singleVoice: true });
+    expect(longChunks.length).toBeGreaterThan(1);
+    expect(longChunks.every((c, idx) => c.index === idx && c.role === 'narrator' && c.text.length <= 220)).toBe(true);
+    expect(longChunks.map((c) => c.text).join('')).toBe(singleChunks[0].text + singleChunks[0].text);
   });
 });
 
@@ -105,12 +149,12 @@ describe('storage.js ttsConfig 持久化与归一化', () => {
     });
     expect(norm).toMatchObject({
       enabled: true, autoPlay: false, provider: 'openai', directMode: 'auto',
-      speed: 1.5, timeoutMs: 3000, format: 'mp3', narratorVoice: 'custom_narrator'
+      speed: 1.5, timeoutMs: 3000, format: 'wav', narratorVoice: 'custom_narrator'
     });
 
     saveLLMConfig({ apiKey: 'k', ttsConfig: { provider: 'gpt-sovits', format: 'bad', speed: 0.1, timeoutMs: 99999 } });
     const loaded = getStoredLLMConfig();
-    expect(loaded.ttsConfig).toMatchObject({ provider: 'gpt-sovits', format: 'wav', speed: 0.7, timeoutMs: 15000 });
+    expect(loaded.ttsConfig).toMatchObject({ provider: 'gpt-sovits', format: 'wav', speed: 0.7, timeoutMs: 45000 });
     expect(JSON.parse(store[STORAGE_KEY]).ttsConfig.format).toBe('wav');
   });
 

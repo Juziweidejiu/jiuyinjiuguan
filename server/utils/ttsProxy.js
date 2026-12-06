@@ -109,10 +109,10 @@ export const probeTtsStatus = async ({ url, provider = 'openai', apiKey = '', fe
 
 export const synthesizeTtsSpeech = async ({
   text, voice, provider = 'openai', url, apiKey, model, speed = 1.0,
-  format, promptText, promptLang, timeoutMs = 8000, signal, fetchImpl = fetch
+  format, promptText, promptLang, timeoutMs = 20000, signal, fetchImpl = fetch
 } = {}) => {
   const spec = buildTtsUpstreamSpec({ text, voice, provider, url, apiKey, model, speed, format, promptText, promptLang });
-  const clampedTimeout = clampNumber(timeoutMs, 3000, 15000, 8000);
+  const clampedTimeout = clampNumber(timeoutMs, 3000, 45000, 20000);
   const controller = new AbortController();
   let timedOut = false;
 
