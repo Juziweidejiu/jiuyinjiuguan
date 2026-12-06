@@ -142,7 +142,7 @@ function classifyDifficultyTier(actionClass, playerInput, gameState) {
   return 'risky';
 }
 
-function evaluateAttributeModifier(actionClass, gameState, story, dcTier = 'risky') {
+function evaluateAttributeModifier(actionClass, gameState, story) {
   const attrs = gameState?.playerAttributes || {};
   let mod = 0;
   if (['neili', 'comprehension', 'gear', 'reputation', 'karma'].some((k) => k in attrs)) {
@@ -151,21 +151,21 @@ function evaluateAttributeModifier(actionClass, gameState, story, dcTier = 'risk
     const gear = Number(attrs.gear ?? 0);
     const rep = Number(attrs.reputation ?? 0);
     const karma = Number(attrs.karma ?? 50);
-    if (actionClass === 'conflict') mod = (neili >= 120 || gear >= 120) ? 2 : (neili >= 45 || gear >= 60 || comp >= 50) ? 1 : (gear <= 15 && neili < 10) ? -1 : 0;
-    else if (actionClass === 'stealth') mod = (comp >= 80 || karma >= 75) ? 2 : (comp >= 35 || karma >= 60) ? 1 : karma <= 25 ? -1 : 0;
-    else if (actionClass === 'social') mod = rep >= 180 ? 2 : (rep >= 50 || karma >= 65) ? 1 : (rep <= 0 && karma <= 30) ? -1 : 0;
-    else if (actionClass === 'craft') mod = (comp >= 100 || neili >= 100) ? 2 : (comp >= 30 || neili >= 30) ? 1 : (comp <= 2 && neili <= 5) ? -1 : 0;
-    else mod = (karma >= 80 || comp >= 80) ? 2 : (karma >= 60 || comp >= 30) ? 1 : karma <= 25 ? -1 : 0;
+    if (actionClass === 'conflict') mod = (neili >= 120 || gear >= 120) ? 2 : (neili >= 45 || gear >= 60 || comp >= 50) ? 1 : 0;
+    else if (actionClass === 'stealth') mod = (comp >= 80 || karma >= 75) ? 2 : (comp >= 35 || karma >= 60) ? 1 : 0;
+    else if (actionClass === 'social') mod = rep >= 180 ? 2 : (rep >= 50 || karma >= 65) ? 1 : 0;
+    else if (actionClass === 'craft') mod = (comp >= 100 || neili >= 100) ? 2 : (comp >= 30 || neili >= 30) ? 1 : 0;
+    else mod = (karma >= 80 || comp >= 80) ? 2 : (karma >= 60 || comp >= 30) ? 1 : 0;
   } else {
     const defs = Array.isArray(story?.globalAttributes) ? story.globalAttributes : [];
     const ratios = defs.filter((d) => d?.key && d.key !== 'injury' && typeof attrs[d.key] === 'number')
       .map((d) => attrs[d.key] / Math.max(1, Number(d.max ?? 100)));
     if (ratios.length > 0) {
       const avg = ratios.reduce((a, b) => a + b, 0) / ratios.length;
-      mod = avg >= 0.75 ? 2 : avg >= 0.5 ? 1 : avg <= 0.15 ? -1 : 0;
+      mod = avg >= 0.75 ? 2 : avg >= 0.5 ? 1 : 0;
     }
   }
-  return dcTier === 'routine' ? Math.max(0, mod) : mod;
+  return Math.max(0, mod);
 }
 
 function collectBuffModifiers(actionClass, buffList, breakdown) {
@@ -228,7 +228,7 @@ export function resolveFateRoll({ playerInput, gameState, story, stance = 'norma
   const d2 = rollDie();
   const rawRoll = d1 + d2;
   const breakdown = [];
-  const attrMod = evaluateAttributeModifier(classification.actionClass, gameState, story, dcTier);
+  const attrMod = evaluateAttributeModifier(classification.actionClass, gameState, story);
   if (attrMod !== 0) breakdown.push({ label: '功底态势', value: attrMod });
 
   const effDerived = derivedStats || gameState?.derivedStats || {};

@@ -8,6 +8,7 @@ import { getStoredLLMConfig, saveLLMConfig, fetchAndSyncConfig, getStoredUiTheme
 import { ttsPlayer } from './utils/ttsPlayer';
 import { reconcileGameStateWithStory, sanitizeTrackerState, isDossierEnabledStory } from './utils/gameState';
 import { switchActiveNeigong, equipDossierGear, unequipDossierSlot } from './utils/dossierEngine';
+import { DC_TIER_CONFIG } from './utils/chaosEngine';
 import {
   getAvailableStories as getStandaloneStories,
   getStoryDetail as getStandaloneStoryDetail,
@@ -1663,6 +1664,8 @@ function App() {
                         const fateKey = `${gameState?.storyId || 'story'}-${index}`;
                         const isExpanded = Boolean(expandedFateMap[fateKey]);
                         const modText = fate.modifier >= 0 ? `+${fate.modifier}` : `${fate.modifier}`;
+                        const dcMeta = DC_TIER_CONFIG[fate.dcTier] || DC_TIER_CONFIG.risky;
+                        const dcRuleText = `${dcMeta.label}判定 · 下≤${dcMeta.failureMax} / 中${dcMeta.partialSuccessMin}~${dcMeta.greatSuccessMin - 1} / 上≥${dcMeta.greatSuccessMin}${fate.crit ? '（裸骰12强制上签）' : fate.fumble ? '（裸骰2强制下签）' : ''}`;
                         return (
                           <div className="jy-fate-strip" data-tier={fate.tier || 'partial_success'}>
                             <div className="jy-fate-summary-row">
@@ -1683,6 +1686,7 @@ function App() {
                                 <div className="jy-fate-formula">
                                   2d6({fate.d1}+{fate.d2}) {modText} = {fate.total}
                                 </div>
+                                <div className="jy-fate-breakdown">{dcRuleText}</div>
                                 {Array.isArray(fate.modifierBreakdown) && fate.modifierBreakdown.length > 0 && (
                                   <div className="jy-fate-breakdown">
                                     修正：{fate.modifierBreakdown.map((b) => `${b.label} ${b.value >= 0 ? `+${b.value}` : b.value}`).join(' · ')}

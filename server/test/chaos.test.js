@@ -145,7 +145,19 @@ test('resolveFateRoll 三档 DC、白板免罚、搏命 +2/+6 代价与总修正
   assert.equal(partial.total, 8);
   assert.equal(partial.tier, 'partial_success');
 
-  // deadly + desperate 归一化为 reckless (+2) + injury(-2) + hp(-1) + chaos(-1) + attr(-1) => -3
+  // 白板草莽干 risky 险事也不再吃功底态势 -1 惩罚，2d6=4+3=7 => >=7 中签
+  const blankRisky = resolveFateRoll({
+    playerInput: '拔刀逼退拦路地痞',
+    gameState: blankMortal,
+    stance: 'normal',
+    rng: makeSeqRng([0.55, 0.35]) // 4 + 3 = 7
+  });
+  assert.equal(blankRisky.dcTier, 'risky');
+  assert.equal(blankRisky.modifier, 0);
+  assert.equal(blankRisky.total, 7);
+  assert.equal(blankRisky.tier, 'partial_success');
+
+  // deadly + desperate 归一化为 reckless (+2) + injury(-2) + hp(-1) + chaos(-1) + attr(0) => -2
   const woundedState = baseJiuyinState({
     chaosLevel: 75,
     playerAttributes: { hp: 15, injury: 65, neili: 5, comprehension: 5, silver: 10, gear: 10, reputation: 0, karma: 50 }
@@ -159,8 +171,8 @@ test('resolveFateRoll 三档 DC、白板免罚、搏命 +2/+6 代价与总修正
   assert.equal(fail.dcTier, 'deadly');
   assert.equal(fail.dc, 8);
   assert.equal(fail.stance, 'reckless');
-  assert.equal(fail.modifier, -3);
-  assert.equal(fail.total, 1);
+  assert.equal(fail.modifier, -2);
+  assert.equal(fail.total, 2);
   assert.equal(fail.tier, 'failure');
   assert.equal(fail.recklessPressure, true);
   assert.deepEqual(fail.recklessCost, { hpLoss: 8, injuryDelta: 5 });
