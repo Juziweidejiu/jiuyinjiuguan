@@ -873,4 +873,51 @@ describe('StatusPanel & NPC Inner OS', () => {
     expect(screen.getByText('江湖暗流')).toBeDefined();
     expect(screen.getByText('江湖名录')).toBeDefined();
   });
+
+  it('renders collapsible Xianxia four crafts section only in xianxia mode', () => {
+    const { container, rerender } = render(
+      <StatusPanel
+        enableDossier={true}
+        storyKey="fanren_xiuxian"
+        playerDossier={{
+          martialArts: [],
+          neigong: { activeId: null, learned: [] },
+          equipment: { weapon: null, armor: null, accessory: null },
+          bag: { gears: [], items: [] },
+          sectProfile: { sectId: 'none', sectName: '散修', rank: 'none', contribution: 0, status: 'free' },
+          crafts: { alchemy: 20, forging: 110, talisman: 5, formation: 8 }
+        }}
+      />
+    );
+
+    expect(screen.getByText('修仙百艺')).toBeDefined();
+    expect(screen.getByText('丹道')).toBeDefined();
+    expect(screen.getByText('器道')).toBeDefined();
+    expect(screen.getByText('符箓')).toBeDefined();
+    expect(screen.getByText('阵法')).toBeDefined();
+    expect(screen.getByText('入门 +1')).toBeDefined();
+    expect(screen.getByText('精通 +2')).toBeDefined();
+
+    const toggleBtn = container.querySelector('.jy-crafts-toggle');
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('.jy-crafts-grid')).toBeNull();
+
+    // 武侠模式下不渲染修仙百艺
+    rerender(
+      <StatusPanel
+        enableDossier={true}
+        storyKey="jiuyin_sandbox"
+        playerDossier={{
+          martialArts: [],
+          neigong: { activeId: null, learned: [] },
+          equipment: { weapon: null, armor: null, accessory: null },
+          bag: { gears: [], items: [] },
+          sectProfile: { sectId: 'none', sectName: '江湖散人', rank: 'none', contribution: 0, status: 'free' }
+        }}
+      />
+    );
+    expect(container.querySelector('.jy-crafts-section')).toBeNull();
+  });
 });

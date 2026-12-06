@@ -614,3 +614,42 @@ test('classifyDifficultyTier 对敌对或戒备的 grandmaster 与 master 均触
     }
   }
 });
+
+test('修仙百艺熟练度精准挂钩 craft 判定且不跨艺串台', () => {
+  const fanrenStory = { id: 'fanren_xiuxian', genre: 'xianxia', globalAttributes: [{ key: 'hp', max: 100 }] };
+  const gs = {
+    storyId: 'fanren_xiuxian',
+    genre: 'xianxia',
+    chaosLevel: 20,
+    playerAttributes: { hp: 100, injury: 0, neili: 10, comprehension: 15, reputation: 5, karma: 0 },
+    playerDossier: { crafts: { alchemy: 20, forging: 110, talisman: 5, formation: 5 } }
+  };
+
+  // 炼丹 20（入门）=> +1 丹道入门
+  const alchemyRoll = resolveFateRoll({
+    playerInput: '在院内开炉炼丹提纯灵草',
+    gameState: gs,
+    story: fanrenStory,
+    rng: makeSeqRng([0.5, 0.5])
+  });
+  assert.equal(alchemyRoll.actionClass, 'craft');
+  assert.ok(alchemyRoll.modifierBreakdown.some((b) => b.label === '丹道入门' && b.value === 1));
+
+  // 炼器 110（精通）=> +2 器道精通
+  const forgingRoll = resolveFateRoll({
+    playerInput: '以地火锻造修补法器器胚',
+    gameState: gs,
+    story: fanrenStory,
+    rng: makeSeqRng([0.5, 0.5])
+  });
+  assert.ok(forgingRoll.modifierBreakdown.some((b) => b.label === '器道精通' && b.value === 2));
+
+  // 画符 5（初窥）=> 不吃丹道/器道修正
+  const talismanRoll = resolveFateRoll({
+    playerInput: '研墨朱砂试画火弹符',
+    gameState: gs,
+    story: fanrenStory,
+    rng: makeSeqRng([0.5, 0.5])
+  });
+  assert.equal(talismanRoll.modifierBreakdown.some((b) => /丹道|器道|符箓|阵法/.test(b.label)), false);
+});

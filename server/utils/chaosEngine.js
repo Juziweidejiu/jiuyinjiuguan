@@ -106,6 +106,29 @@ const FANREN_CORE_ORACLES = [
   { id: 'oracle_fanren_ancient_teleport', category: 'delayed_hook', title: '上古跨州传送阵线索', spawnsHook: true, hookLabel: '地底古传送阵修复', hookPrompt: '精通阵法的沧溟老友传讯称已凑齐修复跨州古传送阵所需的最后几枚高阶妖丹，只待你携足灵石前去一同开启远行之路！', prompt: '一份泛黄的古阵拓本在结丹小圈层悄悄流传，上面标注的荒废地宫深处似乎残存着一座通往中州富庶灵脉的上古传送阵基座。' }
 ];
 
+const XIANXIA_CRAFT_ROLL_RULES = [
+  { key: 'alchemy', name: '丹道', pattern: /炼丹|开炉|丹炉|配药|丹药|药草|灵草|提纯|凝露|回气散|黄龙丹|聚灵丹|清灵|炼制.*丹|熬药/ },
+  { key: 'forging', name: '器道', pattern: /炼器|锻造|铸剑|磨刀|修补法器|祭炼|法器|器胚|淬火|抹印|重铸|玄铁|炼制.*剑|炼制.*器/ },
+  { key: 'talisman', name: '符箓', pattern: /画符|制符|符箓|灵纸|朱砂|灵纹|护盾符|神行符|火弹符|破禁符|敛息符|传音符|符宝/ },
+  { key: 'formation', name: '阵法', pattern: /布阵|破阵|阵法|阵盘|阵旗|禁制|聚灵阵|阵纹|护院阵|困阵|推演.*阵/ }
+];
+
+function evaluateXianxiaCraftModifier(playerInput, gameState, story) {
+  const isXianxia = story?.genre === 'xianxia'
+    || story?.id === 'fanren_xiuxian'
+    || gameState?.storyId === 'fanren_xiuxian'
+    || gameState?.genre === 'xianxia';
+  const crafts = gameState?.playerDossier?.crafts;
+  if (!isXianxia && (!crafts || typeof crafts !== 'object')) return null;
+  const text = String(playerInput || '');
+  const matched = XIANXIA_CRAFT_ROLL_RULES.find((r) => r.pattern.test(text));
+  if (!matched) return null;
+  const val = clamp(Math.round(Number(crafts?.[matched.key] ?? 0) || 0), 0, 300);
+  if (val >= 100) return { key: matched.key, label: `${matched.name}精通`, value: 2 };
+  if (val >= 15) return { key: matched.key, label: `${matched.name}入门`, value: 1 };
+  return null;
+}
+
 const clamp = (val, min, max) => Math.max(min, Math.min(max, val));
 
 /** 判定玩家输入所属行动类型，日常非对抗行为豁免掷骰。 */
@@ -261,6 +284,9 @@ export function resolveFateRoll({ playerInput, gameState, story, stance = 'norma
   } else if (classification.actionClass === 'stealth') {
     const stealthMod = clamp(Math.trunc(Number(effDerived.stealthRollMod ?? 0)), -2, 2);
     if (stealthMod !== 0) breakdown.push({ label: '潜踪身法', value: stealthMod });
+  } else if (classification.actionClass === 'craft') {
+    const craftMod = evaluateXianxiaCraftModifier(playerInput, gameState, story);
+    if (craftMod && craftMod.value !== 0) breakdown.push({ label: craftMod.label, value: craftMod.value });
   }
 
   const effBuffs = Array.isArray(activeBuffs) ? activeBuffs : (Array.isArray(gameState?.activeBuffs) ? gameState.activeBuffs : []);

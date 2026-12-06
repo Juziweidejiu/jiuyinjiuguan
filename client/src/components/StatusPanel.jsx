@@ -1,6 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { getEffectiveAttrMax } from '../utils/gameState';
-import { computeDerivedStats, createEmptyPlayerDossier } from '../utils/dossierEngine';
+import {
+  computeDerivedStats,
+  createEmptyPlayerDossier,
+  sanitizeXianxiaCrafts,
+  XIANXIA_CRAFT_KEYS,
+  XIANXIA_CRAFT_META,
+  getCraftTierInfo
+} from '../utils/dossierEngine';
 import DossierMartialTab from './DossierMartialTab';
 import DossierGearTab from './DossierGearTab';
 import WorldSituationPanel from './WorldSituationPanel';
@@ -68,6 +75,7 @@ export function StatusPanel({
   isXianxia: isXianxiaProp
 }) {
   const [activeTab, setActiveTab] = useState('stats');
+  const [craftsExpanded, setCraftsExpanded] = useState(true);
   const isXianxia = resolveIsXianxia({ isXianxia: isXianxiaProp, story, gameState, storyKey });
 
   useEffect(() => {
@@ -87,9 +95,10 @@ export function StatusPanel({
         bag: playerDossier.bag && typeof playerDossier.bag === 'object' ? playerDossier.bag : emptyDossier.bag,
         sectProfile: playerDossier.sectProfile && typeof playerDossier.sectProfile === 'object'
           ? playerDossier.sectProfile
-          : emptyDossier.sectProfile
+          : emptyDossier.sectProfile,
+        ...(isXianxia || playerDossier.crafts ? { crafts: sanitizeXianxiaCrafts(playerDossier.crafts) } : {})
       }
-    : emptyDossier;
+    : (isXianxia ? { ...emptyDossier, crafts: sanitizeXianxiaCrafts(null) } : emptyDossier);
 
   const sectProfile = safeDossier.sectProfile || emptyDossier.sectProfile;
   const rawSectName = typeof sectProfile.sectName === 'string' ? sectProfile.sectName.trim() : '';
@@ -259,6 +268,59 @@ export function StatusPanel({
               )}
             </div>
           </div>
+          {/* Xianxia Four Crafts Collapsible Section */}
+          {isXianxia && enableDossier && safeDossier.crafts && (
+            <div className="status-section jy-crafts-section">
+              <button
+                type="button"
+                className="jy-crafts-toggle"
+                aria-expanded={craftsExpanded}
+                onClick={() => setCraftsExpanded((prev) => !prev)}
+              >
+                <span className="jy-section-heading" style={{ marginBottom: 0 }}>
+                  <span className="jy-heading-bar jy-heading-bar-jade" aria-hidden="true" />
+                  <h3 className="jy-heading-text">修仙百艺</h3>
+                </span>
+                <span className="jy-crafts-toggle-hint">
+                  {craftsExpanded ? '收起 ▴' : '展开 ▾'}
+                </span>
+              </button>
+              {craftsExpanded && (
+                <div className="jy-crafts-grid">
+                  {XIANXIA_CRAFT_KEYS.map((key) => {
+                    const meta = XIANXIA_CRAFT_META[key];
+                    const info = getCraftTierInfo(safeDossier.crafts[key]);
+                    const pct = Math.max(0, Math.min(100, (info.value / info.max) * 100));
+                    const nextTip = info.nextMin
+                      ? `下一档需 ${info.nextMin}`
+                      : '已臻宗师极境';
+                    const modTip = info.rollMod > 0 ? ` · 对应检定 +${info.rollMod}` : '';
+                    return (
+                      <div
+                        key={key}
+                        className="jy-craft-cell"
+                        title={`${meta.hint}（${nextTip}${modTip}）`}
+                      >
+                        <div className="jy-craft-top">
+                          <span className="jy-craft-name">{meta.name}</span>
+                          <span className={`jy-craft-tier${info.rollMod >= 2 ? ' is-master' : info.rollMod === 1 ? ' is-adept' : ''}`}>
+                            {info.label}
+                            {info.rollMod > 0 ? ` +${info.rollMod}` : ''}
+                          </span>
+                        </div>
+                        <div className="jy-craft-val-row">
+                          <span className="jy-craft-val">{info.value} / {info.max}</span>
+                        </div>
+                        <div className="jy-craft-bar">
+                          <div className="jy-craft-bar-fill" style={{ width: `${pct}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
             </>
           )}
 

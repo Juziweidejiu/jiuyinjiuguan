@@ -2700,3 +2700,104 @@ html[data-theme="xuantan"] .jy-choice-custom .jy-choice-key {
     padding: 0.28rem 0.5rem;
   }
 }
+
+/* 修仙百艺独立折叠区 */
+.jy-crafts-section {
+  padding-top: 0.55rem;
+}
+
+.jy-crafts-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: transparent;
+  border: none;
+  padding: 0 0 0.45rem;
+  cursor: pointer;
+  color: inherit;
+  text-align: left;
+}
+
+.jy-crafts-toggle-hint {
+  font-size: 0.72rem;
+  color: var(--jy-text-muted);
+  letter-spacing: 0.04em;
+}
+
+.jy-crafts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.jy-craft-cell {
+  background: var(--jy-bg-slot);
+  border: 1px solid var(--jy-border-outer);
+  border-radius: 2px;
+  padding: 0.42rem 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+}
+
+.jy-craft-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+}
+
+.jy-craft-name {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--jy-text-primary);
+  font-family: var(--font-serif-cn);
+}
+
+.jy-craft-tier {
+  font-size: 0.68rem;
+  padding: 0.04rem 0.28rem;
+  border-radius: 2px;
+  background: var(--jy-bg-paper);
+  border: 1px solid var(--jy-border-inner);
+  color: var(--jy-text-secondary);
+  white-space: nowrap;
+}
+
+.jy-craft-tier.is-adept {
+  background: var(--jy-jade-soft);
+  border-color: var(--jy-jade);
+  color: var(--jy-jade);
+}
+
+.jy-craft-tier.is-master {
+  background: var(--jy-gold-soft, rgba(168, 126, 56, 0.14));
+  border-color: var(--jy-gold);
+  color: var(--jy-gold);
+  font-weight: 600;
+}
+
+.jy-craft-val-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.jy-craft-val {
+  font-size: 0.7rem;
+  color: var(--jy-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.jy-craft-bar {
+  height: 4px;
+  background: var(--jy-border-inner);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.jy-craft-bar-fill {
+  height: 100%;
+  background: var(--jy-jade);
+  transition: width 0.25s ease;
+}

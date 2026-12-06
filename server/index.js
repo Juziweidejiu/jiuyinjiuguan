@@ -6,7 +6,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { parseMarkdownStory } from './utils/storyParser.js';
 import { reconcileGameStateWithStory, sanitizeTrackerState, getEffectiveAttrMax, applyAttributeMaxChanges, VALID_DISPOSITIONS, resolveFallbackDisposition, isDossierEnabledStory, sanitizeNpcExtensions } from './utils/gameState.js';
-import { createEmptyPlayerDossier, applyDossierChanges, sanitizeNarrativeText, formatLayerLabel, computeDerivedStats, useDossierItem } from './utils/dossierEngine.js';
+import { sanitizePlayerDossier, applyDossierChanges, sanitizeNarrativeText, formatLayerLabel, computeDerivedStats, useDossierItem, XIANXIA_CRAFT_KEYS, XIANXIA_CRAFT_META, getCraftTierInfo } from './utils/dossierEngine.js';
 import { createCompendiumLookup, buildCompendiumContextBlock, GEAR_SEED, ITEM_SEED, normalizeCompendiumName } from './utils/jiuyinCompendium.js';
 import {
   buildFanrenCompendiumPrompt,
@@ -359,7 +359,7 @@ app.post('/api/game/init', (req, res) => {
       history: [
         { role: 'system', content: story.startNode.text }
       ],
-      ...(isDossierEnabledStory(story, null) ? { playerDossier: createEmptyPlayerDossier() } : {})
+      ...(isDossierEnabledStory(story, null) ? { playerDossier: sanitizePlayerDossier(null, { storyId: story.id, genre: story.genre }) } : {})
     };
 
     res.json({
@@ -1818,9 +1818,17 @@ const buildDossierRuleBudgetBlock = (gameState, story = null) => {
   const d = computeDerivedStats(dossier);
   const derivedSummary = `攻+${d.totalAtk} 防+${d.totalDef} 气血上限+${d.maxHpBonus} 战骰${d.combatRollMod >= 0 ? '+' : ''}${d.combatRollMod} 潜行${d.stealthRollMod >= 0 ? '+' : ''}${d.stealthRollMod}`;
   if (isXianxia) {
+    const crafts = dossier?.crafts || {};
+    const craftSummary = XIANXIA_CRAFT_KEYS.map((k) => {
+      const info = getCraftTierInfo(crafts[k] ?? 5);
+      const modStr = info.rollMod > 0 ? `·+${info.rollMod}` : '';
+      return `${XIANXIA_CRAFT_META[k].name} ${info.value}(${info.label}${modStr})`;
+    }).join(' | ');
     return [
       `【宗门与法器态势】：宗门=${sectLabel} | 法器加成：${derivedSummary}`,
+      `【修仙百艺熟练度】：${craftSummary}`,
       '【四档法器与凡人修仙铁律】：',
+      '- 百艺品阶门槛：初窥(0~14)仅能试手低阶杂物且易废；入门(15~44)可炼一阶低品丹/修补下品法器/画初阶符/布小聚灵阵；熟练(45~99)稳出黄龙丹/中阶符/下品~上品法器且丹毒略减；精通(100~179)可触筑基辅助丹/符宝临摹/古阵破禁；宗师(180+)方触结丹丹药与本命法宝温养。炼丹/炼器/画符/布阵实践后可通过 dossierChanges.craftDelta({alchemy,forging,talisman,formation}) 增加熟练度（下签损炉亦可得 +1~+3，中/上签 +2~+8）。',
       '- 法器分「下品法器/上品法器/符宝/法宝」四档：炼气（法力<80）至多上品法器，80~199至多符宝，>=200方许法宝；自创法器/丹药/符箓须附合理 stats/effects 并严守境界数值上限。',
       '- 单宗门锁与大境界瓶颈：青霜谷/赤焰门/百药堂/玄阴宗受单宗门锁约束（未结丹出师或叛宗不可另投）；炼气→筑基→结丹大境界突破须受丹毒、煞气与寿元大限约束。',
       '- 夺宝残存印记：来历不明的储物袋/法器若未经隔绝抹印或鬼市销赃便直接佩戴露面，数回合后必招原主同门循迹追杀。',
@@ -1865,7 +1873,7 @@ const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl
     : '无在场特定NPC';
   const dossierRuleText = dossierEnabled
     ? (isXianxia
-      ? `\n8. 【修仙账本与斗法演义铁律】：\n   - 新增可选隐藏字段 "combatEval": { "playerMoveType": "real|feint|parry|rage|none", "enemyMoveType": "real|feint|parry|rage|none", "attrMatch": "counter|countered|even|none", "note": "20字内斗法推演手记" }（仅作后台逻辑推演，绝不展示给玩家）。\n   - 严正规定：放行古典修仙词（灵气/灵石/筑基/结丹/符宝/阵盘/寿元/心魔等），但严禁网游系统面板/签到/抽卡/网文油腻词与顾/陆/裴/墨/楚/季/洛/慕容/南宫/沈姓氏，亦严禁出现“实招、虚招、架招、怒招、(第X层)”等机械术语。\n   - 新增可选增量字段 "dossierChanges"（仅在实际习得功法术法、层数突破、获得/换装法器、获丹药符箓时返回，未变则省略或传 {}；普通回合循序渐进，功法名保持纯净勿加括号后缀）：支持 addMartialArts、addNeigong、upgradeLayers、setActiveNeigong、addGears、equipSlot、addItems、consumeItems、sectChange。`
+      ? `\n8. 【修仙账本与斗法演义铁律】：\n   - 新增可选隐藏字段 "combatEval": { "playerMoveType": "real|feint|parry|rage|none", "enemyMoveType": "real|feint|parry|rage|none", "attrMatch": "counter|countered|even|none", "note": "20字内斗法推演手记" }（仅作后台逻辑推演，绝不展示给玩家）。\n   - 严正规定：放行古典修仙词（灵气/灵石/筑基/结丹/符宝/阵盘/寿元/心魔等），但严禁网游系统面板/签到/抽卡/网文油腻词与顾/陆/裴/墨/楚/季/洛/慕容/南宫/沈姓氏，亦严禁出现“实招、虚招、架招、怒招、(第X层)”等机械术语。\n   - 新增可选增量字段 "dossierChanges"（仅在实际习得功法术法、层数突破、获得/换装法器、获丹药符箓或百艺熟练度变动时返回，未变则省略或传 {}；普通回合循序渐进，功法名保持纯净勿加括号后缀）：支持 addMartialArts、addNeigong、upgradeLayers、setActiveNeigong、addGears、equipSlot、addItems、consumeItems、sectChange、craftDelta。`
       : `\n8. 【武学账本与拆招演义铁律】：\n   - 新增可选隐藏字段 "combatEval": { "playerMoveType": "real|feint|parry|rage|none", "enemyMoveType": "real|feint|parry|rage|none", "attrMatch": "counter|countered|even|none", "note": "20字内拆招手记" }（仅作后台逻辑推演，绝不展示给玩家）。\n   - 严正规定：storyText 与 NPC 对白严禁出现“实招、虚招、架招、怒招、阳刚属性、阴柔属性、太极相性、(第X层)”等机械术语，必须写出具体武学名与招式名配肢体前摇白描。\n   - 新增可选增量字段 "dossierChanges"（仅在实际习得招式/内功、重数突破、获得/换装器具、获消耗品时返回，未变则省略或传 {}；普通回合循序渐进，切勿一次发满全套；功法名保持纯净，勿加括号后缀）：支持 addMartialArts、addNeigong、upgradeLayers、setActiveNeigong、addGears、equipSlot、addItems、consumeItems。`)
     : '';
   const dossierJsonExample = dossierEnabled
@@ -2461,7 +2469,8 @@ app.post('/api/game/action', async (req, res) => {
           story,
           playerNeili: Number(currentGameState.playerAttributes?.neili ?? 0),
           compendiumLookup: buildMergedCompendiumLookup(story.id || currentGameState.storyId, story),
-          options: dossierOptions
+          options: dossierOptions,
+          playerInput
         });
         currentGameState.playerDossier = dossierOutcome.nextDossier;
         const hasGearAttr = Array.isArray(story?.globalAttributes) && story.globalAttributes.some((a) => a?.key === 'gear');

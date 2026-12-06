@@ -763,3 +763,43 @@ test('修仙题材黑名单隔离、4档法器品阶钳制与 useDossierItem 丹
   assert.equal(mergeRes.nextDossier.bag.gears[0].tier, '下品法器');
 });
 
+test('修仙百艺熟练度：开局默认基础、触发器发放、下签损炉保底与武侠零污染', () => {
+  const wuxiaDossier = sanitizePlayerDossier(null, { storyId: 'jiuyin_sandbox' });
+  assert.equal(wuxiaDossier.crafts, undefined);
+
+  const xianxiaInit = sanitizePlayerDossier(null, { storyId: 'fanren_xiuxian', genre: 'xianxia' });
+  assert.deepEqual(xianxiaInit.crafts, { alchemy: 5, forging: 5, talisman: 5, formation: 5 });
+
+  const xianxiaStory = { id: 'fanren_xiuxian', genre: 'xianxia', globalAttributes: [] };
+  // 开局三选一 triggerGrant 发放基础熟练度
+  const startRes = applyDossierChanges({
+    gameState: { storyId: 'fanren_xiuxian', genre: 'xianxia', playerAttributes: { neili: 10 }, playerDossier: xianxiaInit },
+    triggerGrants: [{ craftDelta: { alchemy: 15, formation: 3 } }],
+    fateResult: { requiresRoll: false, tier: 'routine' },
+    story: xianxiaStory
+  });
+  assert.equal(startRes.nextDossier.crafts.alchemy, 20);
+  assert.equal(startRes.nextDossier.crafts.formation, 8);
+
+  // 下签失败：允许损炉悟火候，但单次上限封顶 +3
+  const failRes = applyDossierChanges({
+    gameState: { storyId: 'fanren_xiuxian', genre: 'xianxia', playerAttributes: { neili: 10 }, playerDossier: startRes.nextDossier },
+    dossierChanges: { craftDelta: { alchemy: 10 } },
+    fateResult: { requiresRoll: true, actionClass: 'craft', tier: 'failure' },
+    story: xianxiaStory,
+    playerInput: '开炉炼制黄龙丹'
+  });
+  assert.equal(failRes.nextDossier.crafts.alchemy, 23);
+
+  // LLM 未写 craftDelta 时，按实践动作自动保底涨熟练度（上签 +4）
+  const autoRes = applyDossierChanges({
+    gameState: { storyId: 'fanren_xiuxian', genre: 'xianxia', playerAttributes: { neili: 10 }, playerDossier: failRes.nextDossier },
+    dossierChanges: {},
+    fateResult: { requiresRoll: true, actionClass: 'craft', tier: 'great_success' },
+    story: xianxiaStory,
+    playerInput: '在铁铺淬火锻造玄铁器胚'
+  });
+  assert.equal(autoRes.nextDossier.crafts.forging, 9);
+});
+
+

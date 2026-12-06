@@ -86,6 +86,64 @@ export function hasBlacklistedTerm(...args) {
   return texts.some((t) => typeof t === 'string' && t.length > 0 && re.test(t));
 }
 
+export const XIANXIA_CRAFT_KEYS = ['alchemy', 'forging', 'talisman', 'formation'];
+export const XIANXIA_CRAFT_MAX = 300;
+export const XIANXIA_CRAFT_DEFAULT = 5;
+export const XIANXIA_CRAFT_META = {
+  alchemy: { key: 'alchemy', name: '丹道', shortName: '炼丹', hint: '开炉炼丹、灵草提纯与丹毒控制' },
+  forging: { key: 'forging', name: '器道', shortName: '炼器', hint: '法器锻造、祭炼修补与抹印' },
+  talisman: { key: 'talisman', name: '符箓', shortName: '画符', hint: '灵纸制符、朱砂勾纹与符宝临摹' },
+  formation: { key: 'formation', name: '阵法', shortName: '阵法', hint: '阵盘布设、禁制推演与破阵' }
+};
+const XIANXIA_CRAFT_TIERS = [
+  { min: 180, max: 300, label: '宗师', rollMod: 2, nextMin: null },
+  { min: 100, max: 179, label: '精通', rollMod: 2, nextMin: 180 },
+  { min: 45, max: 99, label: '熟练', rollMod: 1, nextMin: 100 },
+  { min: 15, max: 44, label: '入门', rollMod: 1, nextMin: 45 },
+  { min: 0, max: 14, label: '初窥', rollMod: 0, nextMin: 15 }
+];
+const XIANXIA_CRAFT_PATTERNS = [
+  { key: 'alchemy', pattern: /炼丹|开炉|丹炉|配药|丹药|药草|灵草|提纯|凝露|回气散|黄龙丹|聚灵丹|清灵|炼制.*丹|熬药/ },
+  { key: 'forging', pattern: /炼器|锻造|铸剑|磨刀|修补法器|祭炼|法器|器胚|淬火|抹印|重铸|玄铁|炼制.*剑|炼制.*器/ },
+  { key: 'talisman', pattern: /画符|制符|符箓|灵纸|朱砂|灵纹|护盾符|神行符|火弹符|破禁符|敛息符|传音符|符宝/ },
+  { key: 'formation', pattern: /布阵|破阵|阵法|阵盘|阵旗|禁制|聚灵阵|阵纹|护院阵|困阵|推演.*阵/ }
+];
+
+export function createDefaultXianxiaCrafts() {
+  return {
+    alchemy: XIANXIA_CRAFT_DEFAULT,
+    forging: XIANXIA_CRAFT_DEFAULT,
+    talisman: XIANXIA_CRAFT_DEFAULT,
+    formation: XIANXIA_CRAFT_DEFAULT
+  };
+}
+
+export function getCraftTierInfo(value) {
+  const n = clamp(Math.round(Number(value) || 0), 0, XIANXIA_CRAFT_MAX);
+  const tier = XIANXIA_CRAFT_TIERS.find((t) => n >= t.min) || XIANXIA_CRAFT_TIERS[XIANXIA_CRAFT_TIERS.length - 1];
+  return { value: n, label: tier.label, rollMod: tier.rollMod, nextMin: tier.nextMin, max: XIANXIA_CRAFT_MAX };
+}
+
+export function detectXianxiaCraftKey(text) {
+  const s = typeof text === 'string' ? text.trim() : '';
+  if (!s) return null;
+  for (const item of XIANXIA_CRAFT_PATTERNS) {
+    if (item.pattern.test(s)) return item.key;
+  }
+  return null;
+}
+
+export function sanitizeXianxiaCrafts(rawCrafts) {
+  const base = createDefaultXianxiaCrafts();
+  if (!rawCrafts || typeof rawCrafts !== 'object' || Array.isArray(rawCrafts)) return base;
+  for (const k of XIANXIA_CRAFT_KEYS) {
+    if (rawCrafts[k] !== undefined && Number.isFinite(Number(rawCrafts[k]))) {
+      base[k] = clamp(Math.round(Number(rawCrafts[k])), 0, XIANXIA_CRAFT_MAX);
+    }
+  }
+  return base;
+}
+
 export function createEmptyPlayerDossier() {
   return {
     martialArts: [],
@@ -234,7 +292,10 @@ function buildItemEntry(raw, comp = null, maxQty = Infinity, options = {}) {
 
 export function sanitizePlayerDossier(rawDossier, options = {}) {
   const empty = createEmptyPlayerDossier();
-  if (!rawDossier || typeof rawDossier !== 'object' || Array.isArray(rawDossier)) return empty;
+  if (!rawDossier || typeof rawDossier !== 'object' || Array.isArray(rawDossier)) {
+    if (isXianxiaContext(options)) empty.crafts = createDefaultXianxiaCrafts();
+    return empty;
+  }
 
   const seenArts = new Set();
   for (const raw of (Array.isArray(rawDossier.martialArts) ? rawDossier.martialArts : [])) {
@@ -285,6 +346,9 @@ export function sanitizePlayerDossier(rawDossier, options = {}) {
     }
   }
   empty.sectProfile = sanitizeSectProfile(rawDossier.sectProfile);
+  if (isXianxiaContext(options) || (rawDossier.crafts && typeof rawDossier.crafts === 'object' && !Array.isArray(rawDossier.crafts))) {
+    empty.crafts = sanitizeXianxiaCrafts(rawDossier.crafts);
+  }
   return empty;
 }
 
@@ -574,7 +638,7 @@ export function sanitizeDynamicEntry(kind, raw, playerNeili = 0, options = {}) {
   const cue = cleanText(raw.narrativeCue), hint = cleanText(raw.effectHint);
   return {
     id, name: safeName, category,
-    qty: Boolean(raw.unique) ? 1 : clamp(Math.round(Number(raw.qty) || 1), 1, 99),
+    qty: raw.unique ? 1 : clamp(Math.round(Number(raw.qty) || 1), 1, 99),
     ...(raw.unique ? { unique: true } : {}), useMode,
     ...(raw.req && typeof raw.req === 'object' && !Array.isArray(raw.req) ? { req: cloneJson(raw.req) } : {}),
     ...(Object.keys(effects).length > 0 ? { effects } : {}),
@@ -694,8 +758,9 @@ export function useDossierItem(dossier, itemId, gameState = {}, compendiumLookup
   return { ok: true, reason: '', nextDossier, nextAttributes, nextAttributeMax, activeBuffsDelta, unlockedArt, itemEvent, guardNotes };
 }
 
-export function applyDossierChanges({ gameState, dossierChanges, triggerGrants = [], fateResult = null, story = null, compendiumLookup = null, options = null }) {
+export function applyDossierChanges({ gameState, dossierChanges, triggerGrants = [], fateResult = null, story = null, compendiumLookup = null, options = null, playerInput = '' }) {
   const effOptions = options || { storyId: story?.id || gameState?.storyId, genre: story?.genre || gameState?.genre };
+  const xianxia = isXianxiaContext(effOptions);
   const prevDossier = sanitizePlayerDossier(gameState?.playerDossier, effOptions);
   let nextDossier = cloneJson(prevDossier);
   const prevEquipment = cloneJson(prevDossier.equipment);
@@ -704,14 +769,29 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
   const isFailure = fateResult?.tier === 'failure';
   const playerNeili = Number(gameState?.playerAttributes?.neili ?? 0) || 0;
   const caps = getGearCaps(gameState, story);
+  const triggerList = Array.isArray(triggerGrants) ? triggerGrants : (triggerGrants && typeof triggerGrants === 'object' ? [triggerGrants] : []);
   const batches = [
-    ...(Array.isArray(triggerGrants) ? triggerGrants : (triggerGrants && typeof triggerGrants === 'object' ? [triggerGrants] : [])),
-    ...(dossierChanges && typeof dossierChanges === 'object' ? [dossierChanges] : [])
+    ...triggerList.map((b) => ({ batch: b, fromTrigger: true })),
+    ...(dossierChanges && typeof dossierChanges === 'object' ? [{ batch: dossierChanges, fromTrigger: false }] : [])
   ];
   const quota = { newMartial: 0, addedMoves: 0, newNeigong: 0, newGear: 0, itemKeys: new Set() };
+  const craftGainedKeys = new Set();
 
-  for (const batch of batches) {
+  for (const { batch, fromTrigger } of batches) {
     if (!batch || typeof batch !== 'object') continue;
+    if (batch.craftDelta && typeof batch.craftDelta === 'object' && !Array.isArray(batch.craftDelta)) {
+      if (!nextDossier.crafts) nextDossier.crafts = sanitizeXianxiaCrafts(null);
+      for (const k of XIANXIA_CRAFT_KEYS) {
+        const rawDelta = Number(batch.craftDelta[k]);
+        if (!Number.isFinite(rawDelta) || rawDelta === 0) continue;
+        const maxGain = fromTrigger ? 30 : (isFailure ? 3 : 15);
+        const clampedDelta = clamp(Math.round(rawDelta), -10, maxGain);
+        if (clampedDelta !== 0) {
+          nextDossier.crafts[k] = clamp((Number(nextDossier.crafts[k]) || 0) + clampedDelta, 0, XIANXIA_CRAFT_MAX);
+          if (clampedDelta > 0) craftGainedKeys.add(k);
+        }
+      }
+    }
     if (batch.sectChange && typeof batch.sectChange === 'object') {
       const sectRes = applySectAction(nextDossier, batch.sectChange, gameState, effOptions);
       nextDossier = sectRes.nextDossier;
@@ -826,6 +906,15 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
       if (idx === -1) { guardNotes.push(`消耗校验失败：行囊无「${c.name || c.id || ''}」`); continue; }
       nextDossier.bag.items[idx].qty -= Math.max(1, Math.round(Number(c.qty ?? 1) || 1));
       if (nextDossier.bag.items[idx].qty <= 0) nextDossier.bag.items.splice(idx, 1);
+    }
+  }
+
+  if (xianxia && fateResult?.requiresRoll && fateResult?.actionClass === 'craft') {
+    const detectedKey = detectXianxiaCraftKey(playerInput);
+    if (detectedKey && !craftGainedKeys.has(detectedKey)) {
+      if (!nextDossier.crafts) nextDossier.crafts = sanitizeXianxiaCrafts(null);
+      const autoDelta = fateResult.tier === 'great_success' ? 4 : (fateResult.tier === 'partial_success' ? 2 : 1);
+      nextDossier.crafts[detectedKey] = clamp((Number(nextDossier.crafts[detectedKey]) || 0) + autoDelta, 0, XIANXIA_CRAFT_MAX);
     }
   }
 

@@ -395,7 +395,8 @@ export const DEFAULT_STORIES = [
         prompt: "主角选定「木火双灵根·药庐学徒」入驻青松小院，在院中摆好基础药鼎、十五块灵石与三张轻木护盾符。请用朴实古典的凡人修仙笔触描写打坐入静、灵草清香与散修老邻陈青石（npc_chen_qingshi）端着粗茶上门闲聊灵草行情的温馨慢热氛围。提示木火灵根在炼丹与灵植检定+1、丹毒累积减缓。",
         grantDossier: {
           addNeigong: [{ id: "art_qingmu_changchun", name: "青木长春诀", sect: "青霜谷", attr: "taiji", layer: 1, summary: "打坐保底进境加一成五，寿元大限增十年；木火灵根修炼可略减丹毒。" }],
-          addItems: [{ id: "tal_qingmu_hudun", name: "轻木护盾符", qty: 3 }, { id: "mat_qingye_ninglu", name: "青叶草与凝露花", qty: 2 }]
+          addItems: [{ id: "tal_qingmu_hudun", name: "轻木护盾符", qty: 3 }, { id: "mat_qingye_ninglu", name: "青叶草与凝露花", qty: 2 }],
+          craftDelta: { alchemy: 15, formation: 3 }
         }
       },
       {
@@ -404,7 +405,8 @@ export const DEFAULT_STORIES = [
         prompt: "主角选定「金水双灵根·游剑门徒」安顿青松小院，清点磨剑石、青竹飞剑与十五块灵石家底。请写出御剑试锋的克制实感，并可顺势引出坊市铁铺赤焰门锻师马山河（npc_ma_shanhe）提着烈酒打招呼结交。提示金水灵根在御剑攻伐、炼器与水盾检定+1。",
         grantDossier: {
           addNeigong: [{ id: "art_gengjin_yangjian", name: "庚金养剑录", sect: "赤焰门", attr: "yang", layer: 1, summary: "法力精纯锐利，御使飞剑与金系法器攻伐检定+1。" }],
-          addGears: [{ id: "eq_qingzhu_feijian", name: "青竹飞剑", slot: "weapon", tier: "1档·下品", gearBonus: 12, autoEquip: true, stats: { atk: 2, rollMod: 1 }, summary: "青竹灵木配寒铁剑脊炼成，耗法力极低，木金灵根御使尤顺手。" }]
+          addGears: [{ id: "eq_qingzhu_feijian", name: "青竹飞剑", slot: "weapon", tier: "1档·下品", gearBonus: 12, autoEquip: true, stats: { atk: 2, rollMod: 1 }, summary: "青竹灵木配寒铁剑脊炼成，耗法力极低，木金灵根御使尤顺手。" }],
+          craftDelta: { forging: 15, talisman: 3 }
         }
       },
       {
@@ -413,7 +415,8 @@ export const DEFAULT_STORIES = [
         prompt: "主角选定「金土水三灵根·画符世家」入住青松小院，摊开基础符笔、三套黄灵纸朱砂与十五块灵石。请写出研墨净手、试画灵纹的从容专注，并顺势引出散修盟孙老道（npc_sun_laodao）路过早市吆喝引路。提示三灵根在画符、阵法与神识探查检定+1。",
         grantDossier: {
           addNeigong: [{ id: "art_xuanshui_tuna", name: "玄水吐纳经", sect: "散修盟", attr: "yin", layer: 1, summary: "法力回复绵长，催动水盾与画符时法力损耗明显减轻。" }],
-          addItems: [{ id: "mat_huangzhi_zhusha", name: "黄灵纸与妖兽朱砂", qty: 3 }, { id: "tal_jingang", name: "金刚符", qty: 2 }]
+          addItems: [{ id: "mat_huangzhi_zhusha", name: "黄灵纸与妖兽朱砂", qty: 3 }, { id: "tal_jingang", name: "金刚符", qty: 2 }],
+          craftDelta: { talisman: 15, formation: 12 }
         }
       },
       {
@@ -423,8 +426,8 @@ export const DEFAULT_STORIES = [
       },
       {
         id: "T05_alchemy_talisman_craft", name: "T05_百艺开炉画符", once: false,
-        conditions: { contains: ["炼丹", "开炉", "画符", "制符", "药鼎", "符笔", "黄龙丹", "火弹符", "神行符"] },
-        prompt: "主角携灵草或黄灵纸朱砂在院内开炉炼丹或执笔画符（按寻常难度检定）。中签/上签可成丹获黄龙丹、回气散或成符获火弹符、神行符；大吉可得无丹毒精品；下签则炸炉或废纸损材。注意消耗对应原材料并在行囊增减中诚实体现。"
+        conditions: { contains: ["炼丹", "开炉", "炼器", "锻造", "画符", "制符", "布阵", "药鼎", "符笔", "黄龙丹", "火弹符", "神行符"] },
+        prompt: "主角携灵草、器胚或黄灵纸朱砂在院内开炉炼丹、锻造修器、执笔画符或演练阵盘（按寻常难度检定）。产出须严格遵守当前修仙百艺档位门槛：初窥/入门仅触及一阶低品丹、下品法器修补与初阶符；熟练方可稳出黄龙丹/上品法器雏形/中阶符；精通方触筑基辅助丹与伪法宝。无论成败皆可通过 dossierChanges.craftDelta 记录火候进境（下签损炉亦可悟火候 +1~+3，中/上签 +2~+8），并诚实扣除原材料。"
       },
       {
         id: "T06_safe_bounty_errand", name: "T06_坊市安全委托", once: false,
