@@ -31,6 +31,7 @@ const formatSigned = (num) => {
 const getAttrTone = (key = '', name = '') => {
   const token = `${key} ${name}`.toLowerCase();
   if (/hp|qi|blood|injury|health|气血|生命|伤势/.test(token)) return 'crimson';
+  if (/lingli|灵力/.test(token)) return 'indigo';
   if (/neili|mana|inner|内力|真气|修为|法力/.test(token)) return 'jade';
   if (/comp|martial|exp|karma|武学|心得|悟|侠义|善恶|神识/.test(token)) return 'indigo';
   return 'gold';

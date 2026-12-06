@@ -1850,6 +1850,7 @@ const buildDossierRuleBudgetBlock = (gameState, story = null) => {
       `【修仙百艺熟练度】：${craftSummary}`,
       '【四档法器与凡人修仙铁律】：',
       consumeRuleLine,
+      '- 【灵力与修为分离铁律】：lingli（灵力）是日常施法、御器、炼丹、画符、布阵消耗与打坐调息/回气散回复的常规蓝条（见底力竭但绝不掉境界）；neili（修为）是境界道行积累，日常斗法/施法/画符绝不可扣减 neili（仅冲关失败/散功等极端重创可扣），亦不可因单纯回气刷高 neili，唯有静坐吐纳、修炼灵丹或悟道方可稳步微增 neili。',
       '- 凡已佩身法器即视为已认主生效，严禁在 nextSuggestedChoices 或正文中反复安排「初次祭炼/认主」，仅可安排进阶温养、修补或实战御使；新增法器须尽量附带明确 stats（atk/def/rollMod/maxHpBonus）。',
       '- 百艺品阶门槛：初窥(0~14)仅能试手低阶杂物且易废；入门(15~44)可炼一阶低品丹/修补下品法器/画初阶符/布小聚灵阵；熟练(45~99)稳出黄龙丹/中阶符/下品~上品法器且丹毒略减；精通(100~179)可触筑基辅助丹/符宝临摹/古阵破禁；宗师(180+)方触结丹丹药与本命法宝温养。炼丹/炼器/画符/布阵实践后可通过 dossierChanges.craftDelta({alchemy,forging,talisman,formation}) 增加熟练度（下签损炉亦可得 +1~+3，中/上签 +2~+8）。',
       '- 法器分「下品法器/上品法器/符宝/法宝」四档：炼气（法力<80）至多上品法器，80~199至多符宝，>=200方许法宝；自创法器/丹药/符箓须附合理 stats/effects 并严守境界数值上限。凡通过 addItems 新增自创物品，必须填写 category（consumable=丹药/符箓, manual=玉简/残图/丹方, curio=灵材/灵草/储物袋/信符）与简洁 summary（10~25字直白说明具体效果或用途），丹药/符箓尽量附带 effects（如 attrDelta 或 nextRollBuff）。',

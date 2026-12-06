@@ -1045,7 +1045,9 @@ describe('standaloneEngine', () => {
     const init = initGameState(story);
     expect(init.gameState.storyId).toBe('fanren_xiuxian');
     expect(init.gameState.genre).toBe('xianxia');
-    expect(Object.keys(init.gameState.playerAttributes).length).toBe(9);
+    expect(Object.keys(init.gameState.playerAttributes).length).toBe(10);
+    expect(init.gameState.playerAttributes.lingli).toBe(40);
+    expect(init.gameState.playerAttributeMax.lingli).toBe(40);
     expect(Object.keys(init.gameState.npcs).length).toBe(14);
     expect(init.choices.length).toBe(3);
     expect(init.gameState.worldClocks.length).toBe(2);

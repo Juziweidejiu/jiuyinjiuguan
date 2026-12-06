@@ -1043,7 +1043,8 @@ test('fanren_xiuxian E2E: /api/game/init, /api/game/action, /api/game/use-item, 
     const initData = await initRes.json();
     assert.strictEqual(initData.gameState.storyId, 'fanren_xiuxian');
     assert.strictEqual(initData.gameState.genre, 'xianxia');
-    assert.strictEqual(Object.keys(initData.gameState.playerAttributes).length, 9);
+    assert.strictEqual(Object.keys(initData.gameState.playerAttributes).length, 10);
+    assert.strictEqual(initData.gameState.playerAttributes.lingli, 40);
     assert.strictEqual(Object.keys(initData.gameState.npcs).length, 14);
     assert.strictEqual(initData.choices.length, 3);
     assert.strictEqual(initData.gameState.currentChoices.length, 3);

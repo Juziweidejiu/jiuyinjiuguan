@@ -32,6 +32,7 @@ import {
   inferFallbackItemCategory,
   discardDossierItem
 } from '../utils/dossierEngine.js';
+import { lookupFanrenEntry } from '../utils/fanrenCompendium.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_ENGINE_PATH = path.join(__dirname, '../utils/dossierEngine.js');
@@ -982,6 +983,71 @@ test('FIX-008: 灵饰字段别名兼容、空 stats 按名保底回填与老存�
   assert.equal(legacyAliasDossier.equipment.accessory.stats.maxHpBonus, 9);
   assert.equal(legacyAliasDossier.bag.gears[0].stats.def, 2);
   assert.equal(legacyAliasDossier.bag.gears[0].stats.maxHpBonus, 12);
+});
+
+test('FEAT-007: 回气散只恢复 lingli 不改 neili，且 sanitizeDynamicEntry 允许消耗品 lingli 增减并钳制 [-80, 80]', () => {
+  const xianxiaOpts = { storyId: 'fanren_xiuxian', genre: 'xianxia' };
+
+  // 1. sanitizeDynamicEntry 允许消耗品 lingli 增减并在 [-80, 80] 内钳制
+  const normalRecovery = sanitizeDynamicEntry('item', {
+    name: '青木回灵露',
+    category: 'consumable',
+    useMode: 'instant',
+    effects: { attrDelta: { lingli: 25, injury: 1 } }
+  }, 15, xianxiaOpts);
+  assert.equal(normalRecovery.effects.attrDelta.lingli, 25);
+  assert.equal(normalRecovery.effects.attrDelta.injury, 1);
+
+  const clampedHigh = sanitizeDynamicEntry('item', {
+    name: '超限灵液',
+    category: 'consumable',
+    useMode: 'instant',
+    effects: { attrDelta: { lingli: 200 } }
+  }, 15, xianxiaOpts);
+  assert.equal(clampedHigh.effects.attrDelta.lingli, 80);
+
+  const clampedLow = sanitizeDynamicEntry('item', {
+    name: '蚀灵散',
+    category: 'consumable',
+    useMode: 'instant',
+    effects: { attrDelta: { lingli: -150 } }
+  }, 15, xianxiaOpts);
+  assert.equal(clampedLow.effects.attrDelta.lingli, -80);
+
+  // 2. useDossierItem 使用图鉴回气散（lingli: 20, injury: 2）只恢复 lingli，不改变 neili，且受 lingli 上限钳制
+  const huiqiDef = lookupFanrenEntry('pill_huiqi_san');
+  assert.ok(huiqiDef, '图鉴应包含 pill_huiqi_san');
+  assert.equal(huiqiDef.effects.attrDelta.lingli, 20);
+  assert.equal(huiqiDef.effects.attrDelta.neili, undefined);
+
+  const dossier = createEmptyPlayerDossier();
+  dossier.bag.items.push({ ...huiqiDef, qty: 2 });
+
+  const gs = {
+    storyId: 'fanren_xiuxian',
+    genre: 'xianxia',
+    playerAttributes: { hp: 100, lingli: 10, injury: 0, neili: 25 },
+    playerAttributeMax: { hp: 100, lingli: 40, injury: 90, neili: 300 }
+  };
+
+  const res1 = useDossierItem(dossier, 'pill_huiqi_san', gs, null, xianxiaOpts);
+  assert.equal(res1.ok, true);
+  assert.equal(res1.nextAttributes.lingli, 30);
+  assert.equal(res1.nextAttributes.injury, 2);
+  assert.equal(res1.nextAttributes.neili, 25);
+  assert.ok(res1.itemEvent.includes('灵力+20'));
+
+  const res2 = useDossierItem(
+    res1.nextDossier,
+    'pill_huiqi_san',
+    { ...gs, playerAttributes: res1.nextAttributes },
+    null,
+    xianxiaOpts
+  );
+  assert.equal(res2.ok, true);
+  assert.equal(res2.nextAttributes.lingli, 40);
+  assert.equal(res2.nextAttributes.neili, 25);
+  assert.equal(res2.nextDossier.bag.items.some((i) => i.id === 'pill_huiqi_san'), false);
 });
 
 

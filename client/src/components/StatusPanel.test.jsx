@@ -820,7 +820,7 @@ describe('StatusPanel & NPC Inner OS', () => {
     });
 
     // Structured xianxia item tags
-    expect(screen.getByText('法力+20')).toBeDefined();
+    expect(screen.getByText('修为+20')).toBeDefined();
     expect(screen.getByText('丹毒-15')).toBeDefined();
     expect(screen.getByText('神识+5')).toBeDefined();
     expect(screen.getAllByText('下次斗法+1').length).toBeGreaterThanOrEqual(1);
@@ -1290,5 +1290,53 @@ describe('StatusPanel & NPC Inner OS', () => {
     fireEvent.click(screen.getByRole('tab', { name: '储物袋' }));
     expect(screen.getByText('神识加成 +4')).toBeDefined();
     expect(screen.getByText('法力加成 +4')).toBeDefined();
+  });
+
+  it('renders separated lingli (indigo) and neili/xiuwei (jade) attribute tones and lingli item tag', () => {
+    const { container } = render(
+      <StatusPanel
+        enableDossier={true}
+        story={{ id: 'fanren_xiuxian', genre: 'xianxia' }}
+        storyKey="fanren_xiuxian"
+        globalAttributes={[
+          { key: 'hp', name: '气血', default: 100, min: 0, max: 100 },
+          { key: 'lingli', name: '灵力', default: 40, min: 0, max: 40 },
+          { key: 'neili', name: '修为', default: 10, min: 0, max: 300 }
+        ]}
+        playerAttributes={{ hp: 100, lingli: 25, neili: 32 }}
+        playerDossier={{
+          martialArts: [],
+          neigong: { activeId: null, learned: [] },
+          equipment: { weapon: null, armor: null, accessory: null },
+          bag: {
+            gears: [],
+            items: [
+              {
+                id: 'pill_huiqi',
+                name: '回气散',
+                category: 'consumable',
+                qty: 2,
+                effects: { attrDelta: { lingli: 20, injury: 2 } }
+              }
+            ]
+          },
+          sectProfile: { sectId: 'none', sectName: '散修', rank: 'none', contribution: 0, status: 'free' }
+        }}
+      />
+    );
+
+    const findAttrTone = (label) => {
+      const item = Array.from(container.querySelectorAll('.attr-item')).find(
+        (el) => el.querySelector('.attr-name')?.textContent === label
+      );
+      return item?.getAttribute('data-attr-tone') || null;
+    };
+
+    expect(findAttrTone('灵力')).toBe('indigo');
+    expect(findAttrTone('修为')).toBe('jade');
+
+    fireEvent.click(screen.getByRole('tab', { name: '储物袋' }));
+    expect(screen.getByText('灵力+20')).toBeDefined();
+    expect(screen.getByText('丹毒+2')).toBeDefined();
   });
 });

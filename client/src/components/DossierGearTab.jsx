@@ -75,8 +75,9 @@ const EFFECT_ATTR_LABELS = {
 
 const XIANXIA_EFFECT_ATTR_LABELS = {
   hp: '气血',
+  lingli: '灵力',
   injury: '丹毒',
-  neili: '法力',
+  neili: '修为',
   comprehension: '神识',
   silver: '灵石',
   lifespan: '寿元',

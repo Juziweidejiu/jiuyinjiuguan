@@ -264,7 +264,7 @@ test('jiuyin_mortal story meets FEAT-004 schema, L0/L1, 20-trigger and offline p
   assert.deepStrictEqual(offlineMortal.startNode, mortal.startNode);
 });
 
-test('fanren_xiuxian story meets FEAT-005 schema, 9-attr, 14-NPC, 20-trigger, worldClocks and offline parity contract', async () => {
+test('fanren_xiuxian story meets FEAT-005 schema, 10-attr, 14-NPC, 20-trigger, worldClocks and offline parity contract', async () => {
   const fanrenPath = path.join(__dirname, '../stories/fanren_xiuxian.json');
   const fanren = JSON.parse(fs.readFileSync(fanrenPath, 'utf-8'));
 
@@ -274,12 +274,17 @@ test('fanren_xiuxian story meets FEAT-005 schema, 9-attr, 14-NPC, 20-trigger, wo
   assert.strictEqual(fanren.enableDossier, true);
   assert.strictEqual(fanren.author, 'L-TRPG Studio');
 
-  assert.strictEqual(fanren.globalAttributes.length, 9);
+  assert.strictEqual(fanren.globalAttributes.length, 10);
   const attrMap = Object.fromEntries(fanren.globalAttributes.map((a) => [a.key, a]));
   assert.strictEqual(attrMap.hp.default, 100);
   assert.strictEqual(attrMap.hp.max, 100);
+  assert.strictEqual(attrMap.lingli.name, '灵力');
+  assert.strictEqual(attrMap.lingli.default, 40);
+  assert.strictEqual(attrMap.lingli.max, 40);
+  assert.strictEqual(attrMap.lingli.hardMax, 5000);
   assert.strictEqual(attrMap.injury.default, 0);
   assert.strictEqual(attrMap.injury.max, 90);
+  assert.strictEqual(attrMap.neili.name, '修为');
   assert.strictEqual(attrMap.neili.default, 10);
   assert.strictEqual(attrMap.neili.max, 300);
   assert.strictEqual(attrMap.comprehension.default, 15);
@@ -361,7 +366,8 @@ test('fanren_xiuxian story meets FEAT-005 schema, 9-attr, 14-NPC, 20-trigger, wo
   assert.ok(offlineFanren, 'defaultStories.js 缺少 fanren_xiuxian');
   assert.strictEqual(offlineFanren.title, fanren.title);
   assert.strictEqual(offlineFanren.genre, 'xianxia');
-  assert.strictEqual(offlineFanren.globalAttributes.length, 9);
+  assert.strictEqual(offlineFanren.globalAttributes.length, 10);
+  assert.ok(offlineFanren.globalAttributes.some((a) => a.key === 'lingli' && a.default === 40));
   assert.strictEqual(offlineFanren.npcTemplates.length, 14);
   assert.strictEqual(offlineFanren.triggers.length, 20);
   assert.deepStrictEqual(offlineFanren.startNode, fanren.startNode);

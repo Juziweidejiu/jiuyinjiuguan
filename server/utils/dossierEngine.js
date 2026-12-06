@@ -770,7 +770,7 @@ export function sanitizeDynamicEntry(kind, raw, playerNeili = 0, options = {}) {
   const effects = {};
   if (rawEffects.attrDelta && typeof rawEffects.attrDelta === 'object' && !Array.isArray(rawEffects.attrDelta)) {
     const ad = {};
-    const caps = { neili: [-18, 18], hp: [-120, 120], injury: [-60, 60], comprehension: [-20, 20], lifespan: [-50, 50] };
+    const caps = { neili: [-18, 18], lingli: [-80, 80], hp: [-120, 120], injury: [-60, 60], comprehension: [-20, 20], lifespan: [-50, 50] };
     for (const [k, v] of Object.entries(rawEffects.attrDelta)) {
       if (Number.isFinite(Number(v))) ad[k] = clamp(Math.round(Number(v)), ...(caps[k] || [-100, 100]));
     }
@@ -820,8 +820,8 @@ export function computeDerivedStats(dossier) {
   return out;
 }
 
-const ATTR_ZH_LABEL = { hp: '气血', injury: '内伤', neili: '内力', comprehension: '悟性', silver: '银两', lifespan: '寿元', reputation: '声望', karma: '善恶', notoriety: '恶名' };
-const XIANXIA_ATTR_ZH_LABEL = { hp: '气血', injury: '丹毒', neili: '法力', comprehension: '神识', silver: '灵石', lifespan: '寿元', reputation: '道号声望', karma: '煞气', notoriety: '追杀风声' };
+const ATTR_ZH_LABEL = { hp: '气血', injury: '内伤', neili: '内力', lingli: '灵力', comprehension: '悟性', silver: '银两', lifespan: '寿元', reputation: '声望', karma: '善恶', notoriety: '恶名' };
+const XIANXIA_ATTR_ZH_LABEL = { hp: '气血', injury: '丹毒', neili: '法力', lingli: '灵力', comprehension: '神识', silver: '灵石', lifespan: '寿元', reputation: '道号声望', karma: '煞气', notoriety: '追杀风声' };
 
 export function useDossierItem(dossier, itemId, gameState = {}, compendiumLookup = null, options = {}) {
   const effOptions = (options && Object.keys(options).length > 0) ? options : { storyId: gameState?.storyId, genre: gameState?.genre };
