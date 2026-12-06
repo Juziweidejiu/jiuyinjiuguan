@@ -1030,7 +1030,7 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
         const comp = lookupCompendium(compendiumLookup, 'item', rawItem.id, cleanName);
         const entry = resolveBatchDynamic('item', rawItem, comp, playerNeili, compendiumLookup, guardNotes, effOptions);
         if (!entry) continue;
-        if (!quota.itemKeys.has(entry.id) && quota.itemKeys.size >= 2) { guardNotes.push(`单回合限额：超出物品种类上限，丢弃「${entry.name}」`); continue; }
+        if (!quota.itemKeys.has(entry.id) && quota.itemKeys.size >= 6) { guardNotes.push(`单回合限额：超出物品种类上限，丢弃「${entry.name}」`); continue; }
         quota.itemKeys.add(entry.id);
         const existing = nextDossier.bag.items.find((i) => i.id === entry.id || normalizeName(i.name) === normalizeName(entry.name));
         if (existing) {

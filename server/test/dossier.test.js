@@ -1050,4 +1050,50 @@ test('FEAT-007: 回气散只恢复 lingli 不改 neili，且 sanitizeDynamicEntr
   assert.equal(res2.nextDossier.bag.items.some((i) => i.id === 'pill_huiqi_san'), false);
 });
 
+test('FIX-010: 单回合 addItems 上限放宽至 6 种，传入 7 种不同物品时前 6 种入袋、第 7 种被限额拦截并记入 guardNotes', () => {
+  const xianxiaStory = { id: 'fanren_xiuxian', genre: 'xianxia', globalAttributes: [] };
+  const sevenItems = [
+    { name: '回春丹', category: 'consumable', qty: 1, summary: '温养外伤的常备一阶灵丹' },
+    { name: '轻身符', category: 'consumable', qty: 2, summary: '激发射出风灵力的赶路符箓' },
+    { name: '残缺聚灵丹方', category: 'manual', qty: 1, summary: '缺了半页主药火候的泛黄丹方' },
+    { name: '紫猴花', category: 'curio', qty: 1, summary: '炼制筑基辅助灵丹的稀有灵草' },
+    { name: '阴沉木牌', category: 'curio', qty: 1, summary: '刻有玄阴暗纹的不知名木牌' },
+    { name: '下品灵石', category: 'curio', qty: 3, summary: '散修流通的充沛灵气晶石' },
+    { name: '第七种超限灵材', category: 'curio', qty: 1, summary: '超出单回合六种上限的额外战利品' }
+  ];
+
+  const res = applyDossierChanges({
+    gameState: {
+      storyId: 'fanren_xiuxian',
+      genre: 'xianxia',
+      playerAttributes: { neili: 20 },
+      playerDossier: createEmptyPlayerDossier()
+    },
+    dossierChanges: { addItems: sevenItems },
+    fateResult: { requiresRoll: true, tier: 'great_success' },
+    story: xianxiaStory
+  });
+
+  assert.equal(res.changed, true);
+  assert.equal(res.nextDossier.bag.items.length, 6);
+  for (let idx = 0; idx < 6; idx += 1) {
+    assert.equal(
+      res.nextDossier.bag.items.some((item) => item.name === sevenItems[idx].name),
+      true,
+      `第 ${idx + 1} 种物品「${sevenItems[idx].name}」应成功入袋`
+    );
+  }
+  assert.equal(
+    res.nextDossier.bag.items.some((item) => item.name === '第七种超限灵材'),
+    false,
+    '第 7 种物品不应入袋'
+  );
+  assert.equal(
+    res.guardNotes.some((note) => note.includes('单回合限额') && note.includes('第七种超限灵材')),
+    true,
+    '应记录第 7 种物品被单回合限额拦截的 guardNotes'
+  );
+});
+
+
 
