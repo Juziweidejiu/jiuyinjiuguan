@@ -3,6 +3,7 @@ import SettingsModal from './components/SettingsModal';
 import StatusPanel from './components/StatusPanel';
 import WorldSituationPanel from './components/WorldSituationPanel';
 import StoryCreator from './components/StoryCreator';
+import ActionChoicesPanel from './components/ActionChoicesPanel';
 import { getStoredLLMConfig, saveLLMConfig, fetchAndSyncConfig, getStoredUiTheme, applyUiTheme } from './utils/storage';
 import { reconcileGameStateWithStory, sanitizeTrackerState, isDossierEnabledStory } from './utils/gameState';
 import { switchActiveNeigong, equipDossierGear, unequipDossierSlot } from './utils/dossierEngine';
@@ -861,6 +862,21 @@ function App() {
 
   const dossierEnabled = Boolean(gameState && isDossierEnabledStory(activeStoryDetail, gameState));
 
+  const activeChoices = useMemo(() => {
+    if (Array.isArray(gameState?.currentChoices) && gameState.currentChoices.length > 0) {
+      return gameState.currentChoices;
+    }
+    if (
+      gameState
+      && (gameState.history?.length || 0) <= 1
+      && Array.isArray(activeStoryDetail?.startNode?.choices)
+      && activeStoryDetail.startNode.choices.length > 0
+    ) {
+      return activeStoryDetail.startNode.choices;
+    }
+    return [];
+  }, [gameState, activeStoryDetail]);
+
   const handleSwitchNeigong = useCallback((neigongId) => {
     if (isSubmitting || !gameState) return;
     const nextState = switchActiveNeigong(gameState, neigongId);
@@ -1514,6 +1530,19 @@ function App() {
 
             <div ref={messagesEndRef} />
           </div>
+
+          <ActionChoicesPanel
+            choices={activeChoices}
+            disabled={isSubmitting}
+            onSelectChoice={(choiceText) => executeAction(choiceText)}
+            onEditChoice={(choiceText) => {
+              setActionInput(choiceText);
+              requestAnimationFrame(() => actionInputRef.current?.focus());
+            }}
+            onFocusCustom={() => {
+              requestAnimationFrame(() => actionInputRef.current?.focus());
+            }}
+          />
 
           {/* Bottom Action Bar */}
           <div className="action-bar-container">

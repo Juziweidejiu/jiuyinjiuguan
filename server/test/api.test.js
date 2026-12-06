@@ -497,3 +497,104 @@ test('POST /api/game/action blocks dossier gains on failure roll while preservin
     globalThis.fetch = originalFetch;
   }
 });
+
+test('POST /api/game/init returns 3 start choices and persists currentChoices for jiuyin_sandbox', async () => {
+  const res = await fetch(`${baseUrl}/api/game/init`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ storyId: 'jiuyin_sandbox' })
+  });
+  assert.strictEqual(res.status, 200);
+  const data = await res.json();
+  assert.ok(Array.isArray(data.choices));
+  assert.strictEqual(data.choices.length, 3);
+  assert.deepStrictEqual(data.gameState.currentChoices, data.choices);
+  assert.strictEqual(data.choices[0].text, '不动声色收好素绢，端茶套问君子堂少侠洛阳风波始末');
+  assert.strictEqual(data.choices[1].text, '出门查看悬赏红榜来历，打探秦淮画舫武当秘册失窃风声');
+  assert.strictEqual(data.choices[2].text, '掩门留铺先参详素绢行气脉络，静候街坊或夜色动静');
+});
+
+test('POST /api/game/action includes nextSuggestedChoices in director prompt, sanitizes & caps to 3 choices, and persists currentChoices', async () => {
+  const initRes = await fetch(`${baseUrl}/api/game/init`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ storyId: 'jiuyin_sandbox' })
+  });
+  assert.strictEqual(initRes.status, 200);
+  const { gameState } = await initRes.json();
+
+  const originalFetch = globalThis.fetch;
+  let capturedDirectorSystemPrompt = '';
+
+  try {
+    globalThis.fetch = async (url, options) => {
+      if (typeof url === 'string' && url.includes('/chat/completions')) {
+        const body = JSON.parse(options.body);
+        capturedDirectorSystemPrompt = body.messages?.[0]?.content || '';
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [{
+              message: {
+                content: JSON.stringify({
+                  storyText: '茶烟未散，少侠忽地压低嗓音，提起秦淮画舫昨夜的动静。',
+                  imagePrompt: 'traditional Jiangnan bookstore counter with tea steam, wuxia atmosphere',
+                  attributeChanges: {},
+                  nextSuggestedChoices: [
+                    '顺势使出【实招】试探少侠佩剑',
+                    '   ',
+                    '添茶追问画舫失窃那夜的船家口供',
+                    { text: '借口取书帖悄然绕到门边窥看红榜' },
+                    '第四条多余选项应当被截断'
+                  ]
+                })
+              }
+            }]
+          })
+        };
+      }
+      return originalFetch(url, options);
+    };
+
+    const actionRes = await originalFetch(`${baseUrl}/api/game/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerInput: '不动声色收好素绢，端茶套问君子堂少侠洛阳风波始末',
+        gameState,
+        apiKey: 'test-mock-key',
+        baseUrl: 'https://mock.llm.local/v1',
+        modelName: 'gpt-4o-mini'
+      })
+    });
+    assert.strictEqual(actionRes.status, 200);
+    const data = await actionRes.json();
+
+    assert.ok(capturedDirectorSystemPrompt.includes('nextSuggestedChoices'));
+    assert.ok(Array.isArray(data.choices));
+    assert.strictEqual(data.choices.length, 3);
+    assert.strictEqual(/【\s*(?:实招|虚招|架招|怒招)\s*】|实招|虚招|架招|怒招/.test(data.choices[0].text), false);
+    assert.strictEqual(data.choices[1].text, '添茶追问画舫失窃那夜的船家口供');
+    assert.strictEqual(data.choices[2].text, '借口取书帖悄然绕到门边窥看红榜');
+    assert.deepStrictEqual(data.gameState.currentChoices, data.choices);
+    assert.deepStrictEqual(data.nextSuggestedChoices, data.choices.map(c => c.text));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // Fallback 分支同样写入 currentChoices
+  const fallbackRes = await fetch(`${baseUrl}/api/game/action`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      playerInput: '出门查看悬赏红榜来历',
+      gameState
+    })
+  });
+  assert.strictEqual(fallbackRes.status, 200);
+  const fallbackData = await fallbackRes.json();
+  assert.strictEqual(fallbackData.isFallback, true);
+  assert.deepStrictEqual(fallbackData.gameState.currentChoices, fallbackData.choices);
+  assert.strictEqual(fallbackData.gameState.currentChoices.length, 2);
+});

@@ -8,7 +8,7 @@
 
 | 文件路径 | 职责说明 | 关键导出 / 端点 |
 | :--- | :--- | :--- |
-| `server/index.js` | Express 主服务、LLM 导演/追踪/摘要/生图调用、Basic Auth、静态托管（含 `playerDossier` 初始化与 `dossierChanges` 落账） | `/api/game/action`、`fetchLLMDirector`、`fetchWorldStateTracker`、`compressHistory` |
+| `server/index.js` | Express 主服务、LLM 导演/追踪/摘要/生图调用、Basic Auth、静态托管（含 `playerDossier` 初始化、`dossierChanges` 落账与 `currentChoices` 抉择选项维护） | `/api/game/action`、`fetchLLMDirector`、`fetchWorldStateTracker`、`compressHistory` |
 | `server/utils/gameState.js` | 服务端状态对齐、动态属性上限计算、Tracker 输出消毒与账本剧本判定 | `isDossierEnabledStory`、`reconcileGameStateWithStory`、`getEffectiveAttrMax`、`applyAttributeMaxChanges`、`sanitizeTrackerState`、`VALID_DISPOSITIONS`、`resolveFallbackDisposition` |
 | `server/utils/chaosEngine.js` | 高动荡沙盒核心纯函数（2d6 三段式裁决、分池神谕、暗流时钟、结局护栏、NPC 反制指令） | `classifyAction`、`resolveFateRoll`、`evaluateChaosOracle`、`advanceWorldClocks`、`buildDirectorChaosPromptBlock`、`enforceFateOutcomeGuard` |
 | `server/utils/jiuyinCompendium.js` | 《九阴残卷》双端同构精简典籍库（14 武学含四维招式、8 内功、10 装备、10 物品及上下文提示块生成） | `MARTIAL_SEED`、`NEIGONG_SEED`、`GEAR_SEED`、`ITEM_SEED`、`normalizeCompendiumName`、`findCompendiumEntry`、`createCompendiumLookup`、`buildCompendiumContextBlock` |
@@ -22,7 +22,7 @@
 
 | 文件路径 | 职责说明 | 关键导出 |
 | :--- | :--- | :--- |
-| `client/src/services/standaloneEngine.js` | 纯前端/离线独立跑团引擎（与服务端主循环保持规则一致，含 `playerDossier` 落账与出戏词清洗） | `initGameState`、`executeAction`、`fetchLLMDirector`、`fetchWorldStateTracker`、`evaluateActiveTriggers`、`applyAttributeChanges` |
+| `client/src/services/standaloneEngine.js` | 纯前端/离线独立跑团引擎（与服务端主循环保持规则一致，含 `playerDossier` 落账、出戏词清洗与 `currentChoices` 选项同步） | `initGameState`、`executeAction`、`fetchLLMDirector`、`fetchWorldStateTracker`、`evaluateActiveTriggers`、`applyAttributeChanges` |
 | `client/src/utils/gameState.js` | 前端状态对齐、动态属性上限、Tracker 消毒与账本剧本判定工具 | `isDossierEnabledStory`、`reconcileGameStateWithStory`、`getEffectiveAttrMax`、`applyAttributeMaxChanges`、`sanitizeTrackerState` |
 | `client/src/utils/chaosEngine.js` | 服务端 `chaosEngine.js` 的浏览器零依赖同构镜像 | 与 `server/utils/chaosEngine.js` 完全一致（SHA256 同构校验） |
 | `client/src/utils/jiuyinCompendium.js` | 服务端 `jiuyinCompendium.js` 的浏览器零依赖同构镜像 | 与 `server/utils/jiuyinCompendium.js` 完全一致（SHA256 同构校验） |
@@ -36,7 +36,8 @@
 
 | 文件路径 | 职责说明 | 关键导出 |
 | :--- | :--- | :--- |
-| `client/src/App.jsx` | 主舞台、导航栏快捷字号/字体/主题切换、剧情消息流、武学行囊交互回调与 `renderNarrativeContent` | `App`、`READING_FONT_MODES` |
+| `client/src/App.jsx` | 主舞台、导航栏快捷字号/字体/主题切换、剧情消息流、武学行囊/抉择面板交互回调与 `renderNarrativeContent` | `App`、`READING_FONT_MODES` |
+| `client/src/components/ActionChoicesPanel.jsx` | 古卷 A/B/C + 自定义末项行动抉择面板（支持折叠收起、点选直接行事、填入输入框微调与聚焦自定义输入） | `ActionChoicesPanel` |
 | `client/src/components/StatusPanel.jsx` | 主角行迹与根骨修为展示（含 `enableDossier` 驱动的「行迹 / 武学 / 行囊」三页签、`layoutMode` 分段、`attr-cap-badge` 极境角标与组合 `WorldSituationPanel`） | `StatusPanel` |
 | `client/src/components/DossierMartialTab.jsx` | 左栏「武学」页签组件（已修内功切换、招式展开与直攻/破防/守御/绝杀四维徽标点按回填） | `DossierMartialTab` |
 | `client/src/components/DossierGearTab.jsx` | 左栏「行囊」页签组件（三槽位穿戴卸下、装备对比、丹药抄本奇珍一键填入或使用） | `DossierGearTab` |

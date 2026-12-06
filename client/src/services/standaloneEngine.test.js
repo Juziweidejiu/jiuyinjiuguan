@@ -52,6 +52,7 @@ describe('standaloneEngine', () => {
     expect(init.gameState.chaosCooldown).toBe(0);
     expect(init.gameState.pendingHooks).toEqual([]);
     expect(init.gameState.worldClocks).toEqual([]);
+    expect(init.gameState.currentChoices).toEqual(init.choices);
   });
 
   it('extracts JSON from markdown codeblock or raw json', () => {
@@ -112,6 +113,7 @@ describe('standaloneEngine', () => {
     expect(actionResult.isFallback).toBe(true);
     expect(actionResult.storyText).toContain('未配置 API Key');
     expect(actionResult.choices.length).toBeGreaterThan(0);
+    expect(actionResult.gameState.currentChoices).toEqual(actionResult.choices);
     expect(actionResult.fateResult).toBeDefined();
     expect(actionResult.fateResult.tier).toBe('routine');
     expect(typeof actionResult.chaosLevel).toBe('number');
@@ -590,6 +592,98 @@ describe('standaloneEngine', () => {
       expect(result.gameState.playerDossier).toEqual(createEmptyPlayerDossier());
       expect(result.gameState.playerAttributes.gear).toBe(35);
       expect(result.dossierGuardNotes.some(n => n.includes('下签禁获'))).toBe(true);
+    } finally {
+      randomSpy.mockRestore();
+      fetchMock.mockRestore();
+    }
+  });
+
+  it('persists normalized currentChoices in initGameState and sanitizes/caps executeAction choices on success & fallback', async () => {
+    const story = {
+      id: 'custom_choices_dossier_test',
+      title: '选项持久化测试',
+      description: '明代武侠',
+      enableDossier: true,
+      globalAttributes: [{ key: 'hp', name: '气血', default: 100, min: 0, max: 100 }],
+      npcTemplates: [],
+      startNode: {
+        text: '细雨打湿青石板。',
+        currentTime: '第1天 申时',
+        currentLocation: '茶寮',
+        questStatus: '探查线索',
+        activeNpcs: [],
+        choices: ['推门入茶寮', { text: '绕到后窗偷听' }]
+      }
+    };
+
+    const init = initGameState(story);
+    expect(init.choices).toEqual([
+      { text: '推门入茶寮' },
+      { text: '绕到后窗偷听' }
+    ]);
+    expect(init.gameState.currentChoices).toEqual(init.choices);
+
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              storyText: '茶寮内烛火微晃，几名江湖客低声交谈。',
+              nextSuggestedChoices: [
+                '   ',
+                '【实招】',
+                '施展【实招】「云手」(第1层)',
+                { text: '暗运阳刚属性推开木门', tag: 'probe' },
+                '借问路之名上前搭话',
+                '第四条超出上限应被截断'
+              ]
+            })
+          }
+        }]
+      })
+    });
+
+    try {
+      const successResult = await executeAction({
+        playerInput: '推门入茶寮',
+        gameState: init.gameState,
+        story,
+        config: { apiKey: 'test-key', baseUrl: 'https://api.example.com/v1' }
+      });
+
+      const directorPrompt = JSON.parse(fetchMock.mock.calls[0][1].body).messages[0].content;
+      expect(directorPrompt).toContain('nextSuggestedChoices');
+      expect(directorPrompt).toContain('22 字以内');
+
+      expect(successResult.isFallback).toBe(false);
+      expect(successResult.choices).toEqual([
+        { text: '施展「云手」' },
+        { text: '暗运刚猛劲力推开木门', tag: 'probe' },
+        { text: '借问路之名上前搭话' }
+      ]);
+      expect(successResult.gameState.currentChoices).toEqual(successResult.choices);
+      expect(successResult.nextSuggestedChoices).toEqual([
+        '施展「云手」',
+        '暗运刚猛劲力推开木门',
+        '借问路之名上前搭话'
+      ]);
+
+      const fallbackResult = await executeAction({
+        playerInput: '继续试探',
+        gameState: successResult.gameState,
+        story,
+        config: { apiKey: '' }
+      });
+
+      expect(fallbackResult.isFallback).toBe(true);
+      expect(fallbackResult.choices).toEqual([
+        { text: '观察四周环境' },
+        { text: '小心警惕地前行' }
+      ]);
+      expect(fallbackResult.gameState.currentChoices).toEqual(fallbackResult.choices);
+      expect(fallbackResult.nextSuggestedChoices).toEqual(['观察四周环境', '小心警惕地前行']);
     } finally {
       randomSpy.mockRestore();
       fetchMock.mockRestore();

@@ -125,7 +125,8 @@ export const initGameState = (story) => {
     chaosLevel: 20,
     chaosCooldown: 0,
     pendingHooks: [],
-    worldClocks: []
+    worldClocks: [],
+    currentChoices: choices
   };
   if (isDossierEnabledStory(story, null)) {
     gameState.playerDossier = createEmptyPlayerDossier();
@@ -441,7 +442,7 @@ export const fetchLLMDirector = async ({
 当前地点：${gameState.currentLocation || '未知地点'}
 当前主线核心目标：${gameState.questStatus || '探索世界'}${activeTriggersText || ''}${effectiveChaosBlock ? `\n\n${effectiveChaosBlock}` : ''}${compendiumBlock ? `\n\n${compendiumBlock}` : ''}${dossierPromptRules}
 
-请注意：日常修炼/交手/历练的属性增量应循序渐进（通常 ±1~±8）；当且仅当主角达成境界突破、修习更高阶武学/内功或锻造/换装更强兵刃、威望跨阶时，可通过 attributeMaxChanges 适当提升对应拥有 hardMax 的属性上限。clockUpdates 为可选字段，仅在需要新建或推进暗流时钟时返回。
+请注意：日常修炼/交手/历练的属性增量应循序渐进（通常 ±1~±8）；当且仅当主角达成境界突破、修习更高阶武学/内功或锻造/换装更强兵刃、威望跨阶时，可通过 attributeMaxChanges 适当提升对应拥有 hardMax 的属性上限。clockUpdates 为可选字段，仅在需要新建或推进暗流时钟时返回。nextSuggestedChoices 须返回 3 个具体可感、互不重复的行动建议（每条 22 字以内，不剧透成败，禁含出戏机制词）。
 请根据玩家的行动输入推进剧情，并必须以严格的 JSON 对象返回，不要包含 Markdown 代码块标记（如 \`\`\`json）：
 {
   "storyText": "描述接下来发生的故事推进与现场情景（200-400字，文学感强，沉浸式）",${dossierSchemaBlock}
@@ -807,7 +808,21 @@ export const executeAction = async ({
     });
 
     const rawChoices = Array.isArray(guardedDirector.nextSuggestedChoices) ? guardedDirector.nextSuggestedChoices : [];
-    const choices = rawChoices.map(c => typeof c === 'string' ? { text: c } : c);
+    const choices = rawChoices
+      .map((c) => {
+        if (typeof c === 'string') {
+          const text = (dossierEnabled ? sanitizeNarrativeText(c) : c).trim();
+          return text ? { text } : null;
+        }
+        if (c && typeof c === 'object' && typeof c.text === 'string') {
+          const text = (dossierEnabled ? sanitizeNarrativeText(c.text) : c.text).trim();
+          return text ? { ...c, text } : null;
+        }
+        return null;
+      })
+      .filter(Boolean)
+      .slice(0, 3);
+    currentGameState.currentChoices = choices;
 
     return {
       gameState: currentGameState,
@@ -815,7 +830,7 @@ export const executeAction = async ({
       title: story.title,
       storyText: finalStoryText,
       choices,
-      nextSuggestedChoices: rawChoices.map(c => typeof c === 'string' ? c : (c.text || '')),
+      nextSuggestedChoices: choices.map(c => c.text),
       attributeChanges: guardedDirector.attributeChanges || {},
       attributeMaxChanges: guardedDirector.attributeMaxChanges || {},
       newNpc: guardedDirector.newNpc || null,
@@ -850,16 +865,19 @@ export const executeAction = async ({
     triggeredClocks: preClockResult.triggeredClocks
   });
 
+  const safeChoices = [
+    { text: "观察四周环境" },
+    { text: "小心警惕地前行" }
+  ];
+  currentGameState.currentChoices = safeChoices;
+
   return {
     gameState: currentGameState,
     globalAttributes: story.globalAttributes,
     title: story.title,
     storyText: FALLBACK_TEXT,
-    choices: [
-      { text: "观察四周环境" },
-      { text: "小心警惕地前行" }
-    ],
-    nextSuggestedChoices: ["观察四周环境", "小心警惕地前行"],
+    choices: safeChoices,
+    nextSuggestedChoices: safeChoices.map(c => c.text),
     attributeChanges: {},
     newNpc: null,
     triggeredEvents: matchedTriggers || [],

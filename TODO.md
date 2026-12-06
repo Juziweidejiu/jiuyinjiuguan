@@ -7,7 +7,7 @@
 
 ## 进行中 / 当前排期（P0 / P1）
 
-- 暂无阻塞中开发项（`PLAN-004` 含 `FIX-005` 已通过全新独立红队 QA 验收 **PASS**）。
+- 暂无阻塞中开发项（`FEAT-002` 已通过全新独立红队 QA 验收 **PASS**）。
 
 ---
 
@@ -21,6 +21,7 @@
 
 ## 已完成里程碑（近期摘要）
 
+- [x] **FEAT-002**：反重力式古卷 `A/B/C` 抉择卡片与末项自定义 `D`（`ActionChoicesPanel.jsx` + `App.jsx` 行动栏集成 + 双端 `nextSuggestedChoices` 生成/`currentChoices` 存档持久化 + 开局 3 选），经全新独立红队 QA 验收 **PASS**。
 - [x] **PLAN-004**：《九阴残卷》正文去出戏隔离 + 全空开局武学/内功/装备/物品账本（`playerDossier`）+ 双端精简典籍库与派生速查手册 + 左侧三页签与点招入框交互，经全新独立红队 QA 验收 **PASS**。
   - [x] **FIX-005**：为 `client/src/services/standaloneEngine.test.js:430` 补齐 `Math.random()` 确定性上签骰点桩并加 `try...finally` 恢复，消除随机波动（连续 3 次 15/15 通过）。
 - [x] **PLAN-003**：重塑《九阴残卷》开放沙盒剧本与双端奇遇神谕池并经全新独立红队 QA 验收 **PASS**（彻底剔除《问剑三岔口》与 12 旬论剑，沿用 L0/L1 去 AI 味门禁，10 项量化属性含 `jiuyin_pages`/`cover` + 16 条明朗触发器 + 双端 8 条欢乐奇遇神谕）。

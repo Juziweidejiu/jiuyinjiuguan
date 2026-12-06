@@ -2422,3 +2422,210 @@ html[data-theme="xuantan"] .jy-dossier-cat-tag[data-category="consumable"] {
 html[data-theme="xuantan"] .jy-dossier-slot-badge[data-slot="rage"] {
   border-color: rgba(199, 84, 73, 0.42);
 }
+
+/* ==========================================================================
+   FEAT-002：古卷 A/B/C + 自定义 D 抉择面板 (.jy-choices-*)
+   紧贴 .action-bar-container 上方，兼容古卷苍黄与玄檀泥金双主题
+   ========================================================================== */
+.jy-choices-panel {
+  width: 100%;
+  max-width: 740px;
+  margin: 0 auto 0.48rem;
+  padding: 0.48rem 0.68rem;
+  background: var(--jy-bg-hud);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--jy-border-outer);
+  border-radius: 3px;
+  box-shadow: var(--jy-shadow-card);
+  box-sizing: border-box;
+}
+
+.jy-choices-panel.is-collapsed {
+  padding: 0.34rem 0.68rem;
+}
+
+.jy-choices-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.jy-choices-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 0.48rem;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.jy-choices-title {
+  font-family: var(--font-serif-cn);
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--jy-gold);
+  letter-spacing: 0.08em;
+}
+
+.jy-choices-hint {
+  font-size: 0.74rem;
+  color: var(--jy-text-muted);
+}
+
+.jy-choices-toggle {
+  flex-shrink: 0;
+  padding: 0.14rem 0.48rem;
+  border: 1px solid var(--jy-border-outer);
+  border-radius: 2px;
+  background: var(--jy-bg-paper);
+  color: var(--jy-text-secondary);
+  font-family: var(--font-body-cn);
+  font-size: 0.74rem;
+  line-height: 1.35;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.jy-choices-toggle:hover {
+  border-color: var(--jy-gold);
+  color: var(--jy-gold);
+  background: var(--jy-gold-soft);
+}
+
+.jy-choices-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  margin-top: 0.42rem;
+}
+
+.jy-choice-item {
+  display: flex;
+  align-items: stretch;
+  gap: 0.32rem;
+  min-width: 0;
+}
+
+.jy-choice-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.52rem;
+  padding: 0.36rem 0.58rem;
+  text-align: left;
+  background: var(--jy-bg-paper);
+  border: 1px solid var(--jy-border-outer);
+  border-radius: 2px;
+  color: var(--jy-text-primary);
+  font-family: var(--font-body-cn);
+  font-size: 0.84rem;
+  line-height: 1.38;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.jy-choice-btn:hover:not(:disabled) {
+  background: var(--jy-bg-paper-soft);
+  border-color: var(--jy-gold);
+  box-shadow: 0 1px 4px var(--jy-gold-soft);
+}
+
+.jy-choice-btn:disabled,
+.jy-choice-edit-btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.jy-choice-key {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.32rem;
+  height: 1.32rem;
+  border-radius: 2px;
+  border: 1px solid var(--jy-border-inner);
+  background: var(--jy-gold-soft);
+  color: var(--jy-gold);
+  font-family: var(--font-mono-cn);
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.jy-choice-text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.jy-choice-edit-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  padding: 0;
+  border-radius: 2px;
+  border: 1px solid var(--jy-border-outer);
+  background: var(--jy-bg-paper-soft);
+  color: var(--jy-text-muted);
+  font-size: 0.82rem;
+  cursor: pointer;
+  transition: color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.jy-choice-edit-btn:hover:not(:disabled) {
+  color: var(--jy-gold);
+  border-color: var(--jy-gold);
+  background: var(--jy-gold-soft);
+}
+
+.jy-choice-custom {
+  background: var(--jy-bg-slot);
+  border-style: dashed;
+  color: var(--jy-text-secondary);
+}
+
+.jy-choice-custom .jy-choice-key {
+  background: var(--jy-jade-soft);
+  border-color: rgba(33, 110, 94, 0.34);
+  color: var(--jy-jade);
+}
+
+.jy-choice-custom:hover:not(:disabled) {
+  border-color: var(--jy-jade);
+  color: var(--jy-text-primary);
+  background: var(--jy-jade-soft);
+}
+
+html[data-theme="xuantan"] .jy-choice-custom .jy-choice-key {
+  border-color: rgba(85, 171, 157, 0.38);
+}
+
+@media (max-width: 768px) {
+  .jy-choices-panel {
+    margin-bottom: 0.38rem;
+    padding: 0.4rem 0.52rem;
+  }
+
+  .jy-choices-panel.is-collapsed {
+    padding: 0.3rem 0.52rem;
+  }
+
+  .jy-choices-hint {
+    display: none;
+  }
+
+  .jy-choice-btn {
+    padding: 0.34rem 0.46rem;
+    font-size: 0.81rem;
+    gap: 0.42rem;
+  }
+
+  .jy-choice-edit-btn {
+    width: 1.85rem;
+  }
+}

@@ -264,6 +264,22 @@ app.post('/api/game/init', (req, res) => {
       };
     });
 
+    const rawStartChoices = Array.isArray(story.startNode?.choices) ? story.startNode.choices : [];
+    const startChoices = rawStartChoices
+      .map(c => {
+        if (typeof c === 'string') {
+          const text = c.trim();
+          return text ? { text } : null;
+        }
+        if (c && typeof c === 'object') {
+          const text = typeof c.text === 'string' ? c.text.trim() : '';
+          if (!text) return null;
+          return { ...c, text };
+        }
+        return null;
+      })
+      .filter(Boolean);
+
     const newGameState = {
       storyId,
       currentNodeId: 'start',
@@ -280,6 +296,7 @@ app.post('/api/game/init', (req, res) => {
       currentLocation: story.startNode.currentLocation || "诊所前大厅",
       questStatus: story.startNode.questStatus || "探索世界",
       activeNpcs: story.startNode.activeNpcs || [],
+      currentChoices: startChoices,
       history: [
         { role: 'system', content: story.startNode.text }
       ],
@@ -290,7 +307,8 @@ app.post('/api/game/init', (req, res) => {
       gameState: newGameState,
       title: story.title,
       startNode: story.startNode,
-      globalAttributes: story.globalAttributes
+      globalAttributes: story.globalAttributes,
+      choices: startChoices
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -1577,7 +1595,7 @@ const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl
     ? activeNpcIds.map(id => gameState?.npcs?.[id]?.name ? `${gameState.npcs[id].name} (${id})` : id).join(', ')
     : '无在场特定NPC';
   const dossierRuleText = dossierEnabled
-    ? `\n7. 【武学账本与拆招演义铁律】：\n   - 新增可选隐藏字段 "combatEval": { "playerMoveType": "real|feint|parry|rage|none", "enemyMoveType": "real|feint|parry|rage|none", "attrMatch": "counter|countered|even|none", "note": "20字内拆招手记" }（仅作后台逻辑推演，绝不展示给玩家）。\n   - 严正规定：storyText 与 NPC 对白严禁出现“实招、虚招、架招、怒招、阳刚属性、阴柔属性、太极相性、(第X层)”等机械术语，必须写出具体武学名与招式名配肢体前摇白描。\n   - 新增可选增量字段 "dossierChanges"（仅在实际习得招式/内功、重数突破、获得/换装器具、获消耗品时返回，未变则省略或传 {}；普通回合循序渐进，切勿一次发满全套；功法名保持纯净，勿加括号后缀）：支持 addMartialArts、addNeigong、upgradeLayers、setActiveNeigong、addGears、equipSlot、addItems、consumeItems。`
+    ? `\n8. 【武学账本与拆招演义铁律】：\n   - 新增可选隐藏字段 "combatEval": { "playerMoveType": "real|feint|parry|rage|none", "enemyMoveType": "real|feint|parry|rage|none", "attrMatch": "counter|countered|even|none", "note": "20字内拆招手记" }（仅作后台逻辑推演，绝不展示给玩家）。\n   - 严正规定：storyText 与 NPC 对白严禁出现“实招、虚招、架招、怒招、阳刚属性、阴柔属性、太极相性、(第X层)”等机械术语，必须写出具体武学名与招式名配肢体前摇白描。\n   - 新增可选增量字段 "dossierChanges"（仅在实际习得招式/内功、重数突破、获得/换装器具、获消耗品时返回，未变则省略或传 {}；普通回合循序渐进，切勿一次发满全套；功法名保持纯净，勿加括号后缀）：支持 addMartialArts、addNeigong、upgradeLayers、setActiveNeigong、addGears、equipSlot、addItems、consumeItems。`
     : '';
   const dossierJsonExample = dossierEnabled
     ? `,\n  "combatEval": {\n    "playerMoveType": "none",\n    "enemyMoveType": "none",\n    "attrMatch": "none",\n    "note": "20字内拆招手记"\n  },\n  "dossierChanges": {}`
@@ -1605,7 +1623,8 @@ ${triggersNotice}${chaosNotice}${compendiumNotice}
 3. 如有必要，修改玩家属性或NPC状态 (attributeChanges)。注意：常规历练/交手/修炼的增减需循序渐进（通常 ±1~±8，切勿一两回合就将修为、心得、兵刃或威望加满）。
 4. 若全局属性规则中含有 hardMax（可成长上限），仅当主角达成【境界突破、习得/换修更高品阶武学或内功、锻造或换装更强兵刃、声望跨越阶层】时，方可通过 attributeMaxChanges 给予对应属性上限合理正向增量（不超过 hardMax），否则为 {}。
 5. 如果引入了新NPC，可以通过 newNpc (包含 id, name, description, status) 注册新角色，否则为 null。
-6. 若剧情推进需要新建或增减暗流时钟，可在返回 JSON 中附带可选轻量数组 clockUpdates（每项含 title, category["threat"|"faction"|"injury"|"opportunity"], segments[4|6], delta, consequence），无变化可省略或传 []。${dossierRuleText}
+6. 若剧情推进需要新建或增减暗流时钟，可在返回 JSON 中附带可选轻量数组 clockUpdates（每项含 title, category["threat"|"faction"|"injury"|"opportunity"], segments[4|6], delta, consequence），无变化可省略或传 []。
+7. 必须结合当前情景、主角已有武学与行囊，在 nextSuggestedChoices 中给出 3 个截然不同、具体可感的下一步行动选项（每条 22 字以内，禁含实招/虚招/架招/怒招等出戏词，也不剧透成败结果）。${dossierRuleText}
 
 你必须仅输出格式规范的JSON对象，不要有任何多余文字或markdown包裹之外的解释：
 {
@@ -1624,7 +1643,8 @@ ${triggersNotice}${chaosNotice}${compendiumNotice}
     "name": "名字",
     "description": "描述",
     "status": { "好感度": 50 }
-  }${dossierJsonExample}
+  },
+  "nextSuggestedChoices": ["行动选项一", "行动选项二", "行动选项三"]${dossierJsonExample}
 }`;
 
   const budgetedHistory = trimHistoryForBudget(gameState.history || []);
@@ -2180,7 +2200,20 @@ app.post('/api/game/action', async (req, res) => {
       });
 
       const rawChoices = Array.isArray(guardedDirector.nextSuggestedChoices) ? guardedDirector.nextSuggestedChoices : [];
-      const choices = rawChoices.map(c => typeof c === 'string' ? { text: c } : c);
+      const choices = rawChoices
+        .map(c => {
+          const baseObj = typeof c === 'string'
+            ? { text: c }
+            : (c && typeof c === 'object' ? { ...c } : null);
+          if (!baseObj) return null;
+          const rawText = typeof baseObj.text === 'string' ? baseObj.text : '';
+          const cleanText = (dossierEnabled ? sanitizeNarrativeText(rawText) : rawText).trim();
+          if (!cleanText) return null;
+          return { ...baseObj, text: cleanText };
+        })
+        .filter(Boolean)
+        .slice(0, 3);
+      currentGameState.currentChoices = choices;
 
       return res.json({
         gameState: currentGameState,
@@ -2189,7 +2222,7 @@ app.post('/api/game/action', async (req, res) => {
         storyText: finalStoryText,
         imagePrompt: guardedDirector.imagePrompt || '',
         choices,
-        nextSuggestedChoices: rawChoices.map(c => typeof c === 'string' ? c : (c.text || '')),
+        nextSuggestedChoices: choices.map(c => c.text),
         attributeChanges: guardedDirector.attributeChanges || {},
         attributeMaxChanges: guardedDirector.attributeMaxChanges || {},
         newNpc: guardedDirector.newNpc || null,
@@ -2227,6 +2260,7 @@ app.post('/api/game/action', async (req, res) => {
       { text: "观察四周环境" },
       { text: "小心警惕地前行" }
     ];
+    currentGameState.currentChoices = safeChoices;
 
     return res.json({
       gameState: currentGameState,
