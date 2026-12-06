@@ -2870,3 +2870,23 @@ html[data-theme="xuantan"] .jy-choice-custom .jy-choice-key {
 .jy-dossier-promote-btn:hover:not(:disabled) {
   opacity: 1;
 }
+
+.jy-dossier-discard-btn {
+  padding: 0.12rem 0.34rem;
+  font-size: 0.68rem;
+  opacity: 0.65;
+}
+
+.jy-dossier-discard-btn:hover:not(:disabled) {
+  opacity: 1;
+  border-color: var(--jy-crimson);
+  color: var(--jy-crimson);
+}
+
+.jy-dossier-discard-btn.is-confirming {
+  opacity: 1;
+  background: var(--jy-crimson-soft, rgba(168, 52, 52, 0.12));
+  border-color: var(--jy-crimson);
+  color: var(--jy-crimson);
+  font-weight: 700;
+}

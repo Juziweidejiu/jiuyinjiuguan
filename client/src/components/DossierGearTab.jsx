@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { computeDerivedStats } from '../utils/dossierEngine';
 import { lookupFanrenEntry } from '../utils/fanrenCompendium';
 import { findCompendiumEntry } from '../utils/jiuyinCompendium';
@@ -284,6 +284,7 @@ export function DossierGearTab({
   onUnequipSlot,
   onQuickInsert,
   onUseItem,
+  onDiscardItem,
   onPromoteCodex,
   promotedCodexIds,
   story = null,
@@ -291,6 +292,14 @@ export function DossierGearTab({
   storyKey = '',
   isXianxia: isXianxiaProp
 }) {
+  const [confirmDiscardId, setConfirmDiscardId] = useState(null);
+
+  useEffect(() => {
+    if (!confirmDiscardId) return undefined;
+    const timer = setTimeout(() => setConfirmDiscardId(null), 3000);
+    return () => clearTimeout(timer);
+  }, [confirmDiscardId]);
+
   const isXianxia = resolveIsXianxia({ isXianxia: isXianxiaProp, story, gameState, storyKey });
   const equipSlots = isXianxia ? XIANXIA_EQUIP_SLOTS : WUXIA_EQUIP_SLOTS;
   const slotLabels = isXianxia ? XIANXIA_SLOT_LABELS : WUXIA_SLOT_LABELS;
@@ -498,6 +507,24 @@ export function DossierGearTab({
                     </div>
                     <div className="jy-dossier-actions">
                       {renderPromoteBtn('items', rawItem)}
+                      {typeof onDiscardItem === 'function' && (
+                        <button
+                          type="button"
+                          className={`jy-dossier-mini-btn jy-dossier-discard-btn${confirmDiscardId === itemKey ? ' is-confirming' : ''}`}
+                          title={confirmDiscardId === itemKey ? `再次点击确认弃置「${item.name}」` : `弃置并从${isXianxia ? '储物袋' : '行囊'}清理「${item.name}」`}
+                          aria-label={confirmDiscardId === itemKey ? `确认弃置「${item.name}」` : `弃置「${item.name}」`}
+                          onClick={() => {
+                            if (confirmDiscardId === itemKey) {
+                              setConfirmDiscardId(null);
+                              onDiscardItem(item.id || item.name);
+                            } else {
+                              setConfirmDiscardId(itemKey);
+                            }
+                          }}
+                        >
+                          {confirmDiscardId === itemKey ? '确认?' : '弃置'}
+                        </button>
+                      )}
                       {catMeta.actionText && (
                         <button
                           type="button"

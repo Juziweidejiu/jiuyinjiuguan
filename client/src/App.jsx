@@ -7,7 +7,7 @@ import ActionChoicesPanel from './components/ActionChoicesPanel';
 import { getStoredLLMConfig, saveLLMConfig, fetchAndSyncConfig, getStoredUiTheme, applyUiTheme } from './utils/storage';
 import { ttsPlayer } from './utils/ttsPlayer';
 import { reconcileGameStateWithStory, sanitizeTrackerState, isDossierEnabledStory } from './utils/gameState';
-import { switchActiveNeigong, equipDossierGear, unequipDossierSlot } from './utils/dossierEngine';
+import { switchActiveNeigong, equipDossierGear, unequipDossierSlot, discardDossierItem } from './utils/dossierEngine';
 import { DC_TIER_CONFIG } from './utils/chaosEngine';
 import {
   getAvailableStories as getStandaloneStories,
@@ -976,6 +976,15 @@ function App() {
     persistGameState(nextState.storyId, nextState);
   }, [isSubmitting, gameState, activeStoryDetail, persistGameState]);
 
+  const handleDiscardItem = useCallback((itemId) => {
+    if (isSubmitting || !gameState || !itemId) return;
+    const res = discardDossierItem(gameState.playerDossier, itemId, 'all');
+    if (!res.ok) return;
+    const nextState = { ...gameState, playerDossier: res.nextDossier };
+    setGameState(nextState);
+    persistGameState(nextState.storyId, nextState);
+  }, [isSubmitting, gameState, persistGameState]);
+
   const activeStoryKey = gameState?.storyId || '';
   useEffect(() => {
     if (!activeStoryKey) {
@@ -1607,6 +1616,7 @@ function App() {
             onUnequipSlot={handleUnequipSlot}
             onQuickInsert={handleQuickInsert}
             onUseItem={handleUseItem}
+            onDiscardItem={handleDiscardItem}
             onPromoteCodex={handlePromoteCodex}
             promotedCodexIds={promotedCodexIds}
           />

@@ -69,6 +69,7 @@ export function StatusPanel({
   onUnequipSlot,
   onQuickInsert,
   onUseItem,
+  onDiscardItem,
   onPromoteCodex,
   promotedCodexIds,
   story = null,
@@ -369,6 +370,7 @@ export function StatusPanel({
               onUnequipSlot={onUnequipSlot}
               onQuickInsert={onQuickInsert}
               onUseItem={onUseItem}
+              onDiscardItem={onDiscardItem}
               onPromoteCodex={onPromoteCodex}
               promotedCodexIds={promotedCodexIds}
               story={story}

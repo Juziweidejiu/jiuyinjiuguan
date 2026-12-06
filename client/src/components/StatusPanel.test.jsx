@@ -1105,4 +1105,38 @@ describe('StatusPanel & NPC Inner OS', () => {
     expect(reconciled.playerDossier.neigong.learned[0].name).toBe('青木长春诀');
     expect(reconciled.playerDossier.martialArts[0].name).toBe('灵木控火术');
   });
+
+  it('requires two-step confirmation before invoking onDiscardItem in gear tab', () => {
+    const onDiscardItem = vi.fn();
+    render(
+      <StatusPanel
+        enableDossier={true}
+        storyKey="fanren_xiuxian"
+        onDiscardItem={onDiscardItem}
+        playerDossier={{
+          martialArts: [],
+          neigong: { activeId: null, learned: [] },
+          equipment: { weapon: null, armor: null, accessory: null },
+          bag: {
+            gears: [],
+            items: [
+              { id: 'dyn_item_oldbag', name: '带印记的粗制储物袋', category: 'curio', qty: 1 }
+            ]
+          },
+          sectProfile: { sectId: 'none', sectName: '散修', rank: 'none', contribution: 0, status: 'free' }
+        }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: '储物袋' }));
+    const discardBtn = screen.getByRole('button', { name: '弃置「带印记的粗制储物袋」' });
+    // 第一次点击只进入确认态，不立刻删除
+    fireEvent.click(discardBtn);
+    expect(onDiscardItem).not.toHaveBeenCalled();
+    const confirmBtn = screen.getByRole('button', { name: '确认弃置「带印记的粗制储物袋」' });
+    expect(confirmBtn.textContent).toBe('确认?');
+    // 第二次点击才触发回调
+    fireEvent.click(confirmBtn);
+    expect(onDiscardItem).toHaveBeenCalledWith('dyn_item_oldbag');
+  });
 });

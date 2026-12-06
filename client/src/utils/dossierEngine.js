@@ -76,6 +76,65 @@ export function normalizeName(name) {
   return stripLayerSuffix(name).replace(/[\s·•・\-_'"「」『』“”‘’《》【】()（）]/g, '').trim();
 }
 
+function stripBracketQualifier(name) {
+  if (typeof name !== 'string') return '';
+  return name.replace(/[（(][^()（）]*[)）]/g, '').trim();
+}
+
+function findConsumeItemIndex(items, c) {
+  if (!Array.isArray(items) || items.length === 0 || !c || typeof c !== 'object') return -1;
+  if (c.id) {
+    const byId = items.findIndex((i) => i && i.id === c.id);
+    if (byId !== -1) return byId;
+  }
+  const rawName = typeof c.name === 'string' ? c.name.trim() : '';
+  const norm = normalizeName(rawName);
+  if (!norm) return -1;
+  const exact = items.findIndex((i) => i && normalizeName(i.name) === norm);
+  if (exact !== -1) return exact;
+  // 兜底 1：去掉括号修饰后缀（如「神行符（自制上品）」→「神行符」）后唯一匹配
+  const baseNorm = normalizeName(stripBracketQualifier(rawName));
+  if (baseNorm) {
+    const baseMatches = [];
+    items.forEach((i, idx) => {
+      if (!i) return;
+      const itemBase = normalizeName(stripBracketQualifier(i.name));
+      if (itemBase === baseNorm) baseMatches.push(idx);
+    });
+    if (baseMatches.length === 1) return baseMatches[0];
+  }
+  // 兜底 2：子串包含且唯一命中（避免多义误扣）
+  if (norm.length >= 2) {
+    const subMatches = [];
+    items.forEach((i, idx) => {
+      if (!i) return;
+      const itemNorm = normalizeName(i.name);
+      if (itemNorm.includes(norm) || (baseNorm && baseNorm.length >= 2 && itemNorm.includes(baseNorm))) {
+        subMatches.push(idx);
+      }
+    });
+    if (subMatches.length === 1) return subMatches[0];
+  }
+  return -1;
+}
+
+export function discardDossierItem(dossier, itemId, qty = 'all') {
+  const next = sanitizePlayerDossier(dossier);
+  if (!itemId) return { ok: false, reason: '缺少物品标识', nextDossier: next };
+  const idx = next.bag.items.findIndex((i) => i && (i.id === itemId || i.name === itemId));
+  if (idx === -1) return { ok: false, reason: '储物袋中未找到该物品', nextDossier: next };
+  const target = next.bag.items[idx];
+  const removedName = target.name;
+  if (qty === 'all' || qty === Infinity) {
+    next.bag.items.splice(idx, 1);
+  } else {
+    const dec = Math.max(1, Math.round(Number(qty) || 1));
+    target.qty = (Number(target.qty) || 1) - dec;
+    if (target.qty <= 0) next.bag.items.splice(idx, 1);
+  }
+  return { ok: true, removedName, nextDossier: next };
+}
+
 export function isXianxiaContext(options = {}) {
   if (!options || typeof options !== 'object') return false;
   const storyId = options.storyId || options.story?.id || options.gameState?.storyId;
@@ -945,8 +1004,7 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
     }
     for (const c of (Array.isArray(batch.consumeItems) ? batch.consumeItems : [])) {
       if (!c || typeof c !== 'object') continue;
-      const norm = normalizeName(c.name || '');
-      const idx = nextDossier.bag.items.findIndex((i) => (c.id && i.id === c.id) || (norm && normalizeName(i.name) === norm));
+      const idx = findConsumeItemIndex(nextDossier.bag.items, c);
       if (idx === -1) { guardNotes.push(`消耗校验失败：行囊无「${c.name || c.id || ''}」`); continue; }
       nextDossier.bag.items[idx].qty -= Math.max(1, Math.round(Number(c.qty ?? 1) || 1));
       if (nextDossier.bag.items[idx].qty <= 0) nextDossier.bag.items.splice(idx, 1);

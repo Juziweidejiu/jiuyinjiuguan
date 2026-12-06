@@ -866,8 +866,13 @@ export const fetchLLMDirector = async ({
       return `${XIANXIA_CRAFT_META[k].name} ${info.value}(${info.label}${info.rollMod > 0 ? `·+${info.rollMod}` : ''})`;
     }).join(' | ')}`
     : '';
+  const bagItemsList = Array.isArray(gameState?.playerDossier?.bag?.items) ? gameState.playerDossier.bag.items : [];
+  const bagGearsList = Array.isArray(gameState?.playerDossier?.bag?.gears) ? gameState.playerDossier.bag.gears : [];
+  const inventoryLine = dossierEnabled
+    ? `\n当前${isXianxia ? '储物袋' : '行囊'}实时台账（严禁超库存消耗）：物品=[${bagItemsList.length > 0 ? bagItemsList.map((i) => `${i.id}|${i.name}×${Math.max(1, Number(i.qty) || 1)}`).join('；') : '空'}] | 备用${isXianxia ? '法器' : '器具'}=[${bagGearsList.length > 0 ? bagGearsList.map((g) => `${g.id}|${g.name}(${g.slot || 'gear'})`).join('；') : '无'}]`
+    : '';
   const dossierDerivedContext = dossierEnabled
-    ? `${realmSummaryLine}\n主角${isXianxia ? '宗门' : '门派'}身份：${sectProfile?.sectName || (isXianxia ? '无宗散修' : '江湖散人')}（阶位:${sectProfile?.rank || 'none'} | 贡献:${sectProfile?.contribution ?? 0} | 状态:${sectProfile?.status || 'free'}）\n${isXianxia ? '法器' : '装备'}衍生战力：攻击+${derivedStats.totalAtk} | 防御+${derivedStats.totalDef} | 气血上限+${derivedStats.maxHpBonus} | 交手骰修正${derivedStats.combatRollMod >= 0 ? `+${derivedStats.combatRollMod}` : derivedStats.combatRollMod} | 潜踪骰修正${derivedStats.stealthRollMod >= 0 ? `+${derivedStats.stealthRollMod}` : derivedStats.stealthRollMod}${craftSummaryLine}`
+    ? `${realmSummaryLine}\n主角${isXianxia ? '宗门' : '门派'}身份：${sectProfile?.sectName || (isXianxia ? '无宗散修' : '江湖散人')}（阶位:${sectProfile?.rank || 'none'} | 贡献:${sectProfile?.contribution ?? 0} | 状态:${sectProfile?.status || 'free'}）\n${isXianxia ? '法器' : '装备'}衍生战力：攻击+${derivedStats.totalAtk} | 防御+${derivedStats.totalDef} | 气血上限+${derivedStats.maxHpBonus} | 交手骰修正${derivedStats.combatRollMod >= 0 ? `+${derivedStats.combatRollMod}` : derivedStats.combatRollMod} | 潜踪骰修正${derivedStats.stealthRollMod >= 0 ? `+${derivedStats.stealthRollMod}` : derivedStats.stealthRollMod}${inventoryLine}${craftSummaryLine}`
     : realmSummaryLine;
   const compendiumBlock = dossierEnabled
     ? (isXianxia
@@ -886,6 +891,7 @@ export const fetchLLMDirector = async ({
 1. 斗法拆招须在返回 JSON 的隐藏推演槽 "combatEval" 中暗自推演起手、御器、护罩与相生相克（绝不写入正文与历史）。
 2. 文案红线：放行古典修仙词（灵气、灵石、筑基、结丹、符宝、阵盘、寿元、心魔等），严禁系统面板/签到/抽卡/网文油腻词与顾/陆/裴/墨/楚/季/洛/慕容/南宫/沈姓氏，亦严禁“实招、虚招、架招、怒招、(第X层)”等机械术语。
 3. 主角功法、法器、丹药、符箓与百艺熟练度变更须通过 "dossierChanges" 增量字段返回（无变化可省略或传 {}），优先选用百宝图录 ID；主修功法用 addNeigong 落账、术法神通（含 moves.real[攻]/feint[破]/parry[护]/rage[绝]）用 addMartialArts 落账；凡自创 addItems 必须填写 category（consumable/manual/curio）与简洁 summary（10~25字直白说明具体效果或用途，丹药符箓尽量附带 effects）；宗门变动通过 sectChange 落账，炼丹/炼器/画符/布阵实践后通过 craftDelta({alchemy,forging,talisman,formation}) 记录火候进境（初窥0~14/入门15~44/熟练45~99/精通100~179/宗师180+ 严守对应品阶门槛，下签损炉亦可悟火候 +1~+3），严守单宗门锁、大境界瓶颈与夺宝残存印记规则。
+4. 【储物袋消耗与置换铁律】：严格对照上方实时台账演义，材料库存为 0 时严禁凭空继续炼丹/画符/炼器，须先采买。凡售出、赠与、施用或作耗材消耗的物品，必须在同回合 dossierChanges.consumeItems 按原 id 扣除（格式：[{"id":"原id","name":"原名","qty":1}]）；凡物品形态转化（如抹除印记、开启储物袋、精炼改制），必须同回合 consumeItems 扣旧物再 addItems 添新物，严禁新旧共存！同类符丹保持纯净原名，勿加“（自制上品）”等括号后缀。
 4. 【四档法器/丹符/动态 NPC 生成规则预算表】：
    - 法器边界（下品法器/上品法器/符宝/法宝，按法力<80限上品法器/<200限符宝）：下品法器(兵atk2~6,甲def1~4/hp+0~10,饰单项≤5)；上品法器(兵atk7~14/roll+0~1,甲def5~10/hp+10~25,饰单项≤12)；符宝(兵atk15~26/roll+1~2,甲def11~18/hp+25~50,饰单项≤25)；法宝(兵atk27~42/roll+2,甲def19~28/hp+50~90,饰单项≤45)。动态 ID 用 dyn_eq_。
    - 丹药符箓奇物规范：须含 category(consumable|manual|curio)、useMode(instant|combat_buff|study|curio)、effects({attrDelta,nextRollBuff,unlockArtId})、narrativeCue，动态 ID 用 dyn_item_。

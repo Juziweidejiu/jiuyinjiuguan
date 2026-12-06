@@ -29,7 +29,8 @@ import {
   useDossierItem,
   applyDossierChanges,
   getXianxiaRealmInfo,
-  inferFallbackItemCategory
+  inferFallbackItemCategory,
+  discardDossierItem
 } from '../utils/dossierEngine.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -847,6 +848,51 @@ test('物品缺省分类兜底推断：储物袋/灵纸归奇物、残图/竹片
   const dynMap = sanitizeDynamicEntry('item', { name: '黑风岭羊皮残图', summary: '绘有外围灵草矿脉的残破地图' }, 15, { storyId: 'fanren_xiuxian', genre: 'xianxia' });
   assert.equal(dynMap.category, 'manual');
   assert.equal(dynMap.useMode, 'study');
+});
+
+test('consumeItems 安全兜底匹配（去括号唯一命中、多义不误扣）与 discardDossierItem', () => {
+  const xianxiaStory = { id: 'fanren_xiuxian', genre: 'xianxia', globalAttributes: [] };
+  const dossier = sanitizePlayerDossier({
+    bag: {
+      gears: [],
+      items: [
+        { id: 'dyn_item_shenxing', name: '神行符（自制上品）', category: 'consumable', qty: 1 },
+        { id: 'curio_wuming_chuwudai', name: '无名储物袋（带印记）', category: 'curio', qty: 1 },
+        { id: 'dyn_item_dan_a', name: '聚灵丹（下品）', category: 'consumable', qty: 2 },
+        { id: 'dyn_item_dan_b', name: '聚灵丹（中品）', category: 'consumable', qty: 2 }
+      ]
+    }
+  }, { storyId: 'fanren_xiuxian', genre: 'xianxia' });
+
+  // 1. 「神行符」唯一匹配「神行符（自制上品）」并扣除；「无名储物袋」唯一匹配「无名储物袋（带印记）」并扣除；「聚灵丹」多义匹配不误扣
+  const res = applyDossierChanges({
+    gameState: { storyId: 'fanren_xiuxian', genre: 'xianxia', playerAttributes: { neili: 20 }, playerDossier: dossier },
+    dossierChanges: {
+      consumeItems: [
+        { name: '神行符', qty: 1 },
+        { name: '无名储物袋', qty: 1 },
+        { name: '聚灵丹', qty: 1 }
+      ],
+      addItems: [
+        { name: '无印记灰皮储物袋', category: 'curio', qty: 1, summary: '已抹除原主印记的旧储物袋' }
+      ]
+    },
+    fateResult: { requiresRoll: false, tier: 'routine' },
+    story: xianxiaStory
+  });
+
+  const names = res.nextDossier.bag.items.map((i) => i.name);
+  assert.equal(names.includes('神行符（自制上品）'), false);
+  assert.equal(names.includes('无名储物袋（带印记）'), false);
+  assert.equal(names.includes('无印记灰皮储物袋'), true);
+  // 多义「聚灵丹」两堆都未被误扣
+  assert.equal(res.nextDossier.bag.items.find((i) => i.id === 'dyn_item_dan_a').qty, 2);
+  assert.equal(res.nextDossier.bag.items.find((i) => i.id === 'dyn_item_dan_b').qty, 2);
+
+  // 2. discardDossierItem 手动清理整堆物品
+  const discarded = discardDossierItem(res.nextDossier, 'dyn_item_dan_a', 'all');
+  assert.equal(discarded.ok, true);
+  assert.equal(discarded.nextDossier.bag.items.some((i) => i.id === 'dyn_item_dan_a'), false);
 });
 
 
