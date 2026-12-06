@@ -315,7 +315,6 @@ export function DossierGearTab({
   const renderGearMeta = (gear, extraTag = null) => {
     const tierMeta = resolveTierMeta(gear.tier, isXianxia);
     const statTags = buildGearStatTags(gear, isXianxia);
-    const bonusLabel = isXianxia ? '器威' : '器重';
     return (
       <div className="jy-dossier-tags-row">
         {extraTag && <span className="jy-dossier-tag">{extraTag}</span>}
@@ -332,9 +331,11 @@ export function DossierGearTab({
           statTags.map((tag, i) => (
             <span key={`${tag}-${i}`} className="jy-dossier-tag">{tag}</span>
           ))
+        ) : isXianxia ? (
+          <span className="jy-dossier-tag">待查属性</span>
         ) : (
-          <span className="jy-dossier-bonus" title="基础法器评分加成">
-            {bonusLabel} {formatGearBonus(gear.gearBonus)}
+          <span className="jy-dossier-bonus" title="基础器重评分加成">
+            器重 {formatGearBonus(gear.gearBonus)}
           </span>
         )}
       </div>
@@ -371,6 +372,12 @@ export function DossierGearTab({
           <span className="jy-dossier-tag">{isXianxia ? '护体' : '护身'} {derivedStats.totalDef}</span>
           <span className="jy-dossier-tag">{isXianxia ? '斗法修正' : '交手修正'} {formatSigned(derivedStats.combatRollMod)}</span>
           <span className="jy-dossier-tag">气血加成 {formatSigned(derivedStats.maxHpBonus)}</span>
+          {derivedStats.compBonus > 0 && (
+            <span className="jy-dossier-tag">{isXianxia ? '神识加成' : '悟性加成'} {formatSigned(derivedStats.compBonus)}</span>
+          )}
+          {derivedStats.neiliBonus > 0 && (
+            <span className="jy-dossier-tag">{isXianxia ? '法力加成' : '内力加成'} {formatSigned(derivedStats.neiliBonus)}</span>
+          )}
         </div>
       </div>
 

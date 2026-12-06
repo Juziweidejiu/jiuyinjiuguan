@@ -821,7 +821,9 @@ body {
   font: inherit;
   text-align: left;
   cursor: pointer;
-  display: block;
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
 }
 
 .npc-collapse-toggle:focus-visible {
@@ -830,13 +832,34 @@ body {
   border-radius: 2px;
 }
 
-.npc-card-collapsed .npc-title-row {
-  margin-bottom: 0;
+.npc-head-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  width: 100%;
+}
+
+.npc-head-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 0.32rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.npc-head-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.32rem;
+  min-width: 0;
+  width: 100%;
 }
 
 .npc-location-compact {
   display: inline-block;
-  max-width: 108px;
+  min-width: 0;
   padding: 0.06rem 0.4rem;
   border-radius: 2px;
   background: var(--jy-jade-soft);
@@ -853,7 +876,7 @@ body {
   font-size: 0.78rem;
   color: var(--jy-text-muted);
   line-height: 1;
-  margin-left: 0.15rem;
+  margin-left: auto;
   flex-shrink: 0;
 }
 
@@ -866,6 +889,8 @@ body {
   font-weight: 700;
   font-size: 0.94rem;
   color: var(--jy-text-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .npc-badge {

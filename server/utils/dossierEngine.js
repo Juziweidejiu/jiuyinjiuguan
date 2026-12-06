@@ -324,9 +324,27 @@ function sanitizeGearStats(rawStats, rawTop = null, options = {}) {
   for (const k of ['atk', 'rollMod', 'def', 'maxHpBonus', 'stealthMod', ...ACCESSORY_STAT_KEYS]) {
     if (src[k] !== undefined && Number.isFinite(Number(src[k]))) stats[k] = Math.round(Number(src[k]));
   }
+  for (const [stdKey, aliases] of [['compBonus', ['comprehension', 'spirit']], ['neiliBonus', ['neili', 'mana']], ['maxHpBonus', ['hp']]]) {
+    if (stats[stdKey] !== undefined) continue;
+    const aliasVal = aliases.map((a) => src[a]).find((v) => v !== undefined && v !== null && Number.isFinite(Number(v)));
+    if (aliasVal !== undefined) stats[stdKey] = Math.round(Number(aliasVal));
+  }
   const rawTraits = Array.isArray(src.traits) ? src.traits : (Array.isArray(top.traits) ? top.traits : null);
   if (rawTraits) stats.traits = [...new Set(rawTraits.filter((t) => typeof t === 'string' && traitSet.has(t)))];
   return stats;
+}
+
+const GEAR_NUMERIC_STAT_KEYS = ['atk', 'def', 'maxHpBonus', 'rollMod', 'stealthMod', ...ACCESSORY_STAT_KEYS];
+
+function inferAccessoryFallbackStats(name, tier) {
+  const resolvedTier = GEAR_TIER_BOUNDS[tier] ? tier : (XIANXIA_TIER_ALIAS[tier] || TIER_ALIAS[tier]);
+  const statMax = GEAR_TIER_BOUNDS[resolvedTier]?.accessory?.statMax || 5;
+  const baseVal = Math.max(2, Math.min(statMax, Math.round(statMax * 0.8)));
+  const n = String(name || '');
+  if (/聚灵|法力|灵珠|灵石|丹|葫芦/.test(n)) return { neiliBonus: baseVal };
+  if (/护|盾|甲|衣|袍|符|平安/.test(n)) return { def: Math.max(1, Math.round(baseVal / 2)), maxHpBonus: baseVal * 3 };
+  if (/定神|神识|魂|灵簪|清心|悟|镜|玉簪|玉佩/.test(n)) return { compBonus: baseVal };
+  return { compBonus: Math.max(2, Math.round(baseVal / 2)), neiliBonus: Math.max(2, Math.round(baseVal / 2)) };
 }
 
 function sanitizeGearEntry(raw, forcedSlot = null, options = {}) {
@@ -336,10 +354,20 @@ function sanitizeGearEntry(raw, forcedSlot = null, options = {}) {
   const xianxia = isXianxiaContext(options);
   const slot = forcedSlot && VALID_EQUIP_SLOTS.has(forcedSlot) ? forcedSlot : (VALID_EQUIP_SLOTS.has(raw.slot) ? raw.slot : 'weapon');
   const bonus = Math.round(Number(raw.gearBonus));
-  const stats = sanitizeGearStats(raw.stats, raw, options);
+  const tier = stripLayerSuffix(raw.tier || '') || (xianxia ? '下品法器' : '寻常');
+  let stats = sanitizeGearStats(raw.stats, raw, options);
+  if (slot === 'accessory') {
+    const hasNumericStat = stats && GEAR_NUMERIC_STAT_KEYS.some((k) => Number.isFinite(stats[k]) && stats[k] !== 0);
+    if (!hasNumericStat) {
+      stats = {
+        ...(Array.isArray(stats?.traits) && stats.traits.length > 0 ? { traits: stats.traits } : {}),
+        ...inferAccessoryFallbackStats(gName, tier)
+      };
+    }
+  }
   return {
     id: (typeof raw.id === 'string' && raw.id.trim()) ? raw.id.trim() : `eq_${normalizeName(gName)}`,
-    name: gName, slot, tier: stripLayerSuffix(raw.tier || '') || (xianxia ? '下品法器' : '寻常'),
+    name: gName, slot, tier,
     gearBonus: Number.isFinite(bonus) ? Math.max(0, bonus) : 0,
     ...(stats ? { stats } : {}), summary: stripLayerSuffix(raw.summary || '')
   };
@@ -698,15 +726,36 @@ export function sanitizeDynamicEntry(kind, raw, playerNeili = 0, options = {}) {
       stats.maxHpBonus = clamp(Math.round(Number(src.maxHpBonus ?? raw.maxHpBonus ?? bounds.armor.maxHpBonus[0]) || 0), ...bounds.armor.maxHpBonus);
       stats.stealthMod = clamp(Math.round(Number(src.stealthMod ?? raw.stealthMod ?? 0) || 0), ...bounds.armor.stealthMod);
     } else {
+      const accAliasMap = [
+        ['neiliBonus', ['neiliBonus', 'neili', 'mana']],
+        ['compBonus', ['compBonus', 'comprehension', 'spirit']],
+        ['def', ['def']],
+        ['maxHpBonus', ['maxHpBonus', 'hp']],
+        ['karmaBonus', ['karmaBonus']],
+        ['notorietyMod', ['notorietyMod']]
+      ];
       let count = 0;
-      for (const k of ACCESSORY_STAT_KEYS) {
+      for (const [key, aliases] of accAliasMap) {
         if (count >= bounds.accessory.maxCount) break;
-        const val = src[k] ?? raw[k];
-        if (val === undefined || !Number.isFinite(Number(val))) continue;
-        stats[k] = k === 'notorietyMod'
-          ? clamp(Math.round(Number(val)), ...bounds.accessory.notorietyRange)
-          : clamp(Math.round(Number(val)), 0, bounds.accessory.statMax);
-        count += 1;
+        const rawVal = aliases.map((a) => src[a] ?? raw[a]).find((v) => v !== undefined && v !== null && Number.isFinite(Number(v)));
+        if (rawVal === undefined) continue;
+        if (key === 'notorietyMod') {
+          const val = clamp(Math.round(Number(rawVal)), ...bounds.accessory.notorietyRange);
+          if (val !== 0) {
+            stats[key] = val;
+            count += 1;
+          }
+        } else {
+          const statMax = key === 'maxHpBonus' ? bounds.accessory.statMax * 3 : bounds.accessory.statMax;
+          const val = clamp(Math.round(Number(rawVal)), 0, statMax);
+          if (val > 0) {
+            stats[key] = val;
+            count += 1;
+          }
+        }
+      }
+      if (count === 0) {
+        Object.assign(stats, inferAccessoryFallbackStats(safeName, tier));
       }
     }
     const rawId = typeof raw.id === 'string' ? raw.id.trim() : '';

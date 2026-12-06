@@ -1185,7 +1185,7 @@ describe('StatusPanel & NPC Inner OS', () => {
     expect(findPillByAttrName('灵石')).toBeNull();
   });
 
-  it('labels pure gearBonus with 器威/器重 and backfills equipped gear summary from compendium', () => {
+  it('omits 器威 and shows 待查属性 in xianxia mode while preserving 器重 in wuxia mode, plus backfills equipped gear summary', () => {
     const dossierWithPureBonusAndEquipped = {
       martialArts: [],
       neigong: { activeId: null, learned: [] },
@@ -1212,7 +1212,8 @@ describe('StatusPanel & NPC Inner OS', () => {
     );
 
     fireEvent.click(screen.getByRole('tab', { name: '储物袋' }));
-    expect(screen.getByText('器威 +20')).toBeDefined();
+    expect(screen.queryByText(/器威/)).toBeNull();
+    expect(screen.getByText('待查属性')).toBeDefined();
     const equippedSlot = container.querySelector('.jy-dossier-equip-slot.is-filled');
     expect(equippedSlot).not.toBeNull();
     const equippedDesc = equippedSlot.querySelector('.jy-dossier-item-desc');
@@ -1238,5 +1239,56 @@ describe('StatusPanel & NPC Inner OS', () => {
     );
     fireEvent.click(screen.getByRole('tab', { name: '行囊' }));
     expect(screen.getByText('器重 +20')).toBeDefined();
+  });
+
+  it('renders accessory compBonus/neiliBonus in derived summary bar and two-row NPC header layout', () => {
+    const { container } = render(
+      <StatusPanel
+        enableDossier={true}
+        storyKey="fanren_xiuxian"
+        npcs={{
+          npc_han: {
+            name: '韩师兄',
+            tier: 'core',
+            sectId: 'qingshuanggu',
+            sectName: '青霜谷',
+            disposition: 'friendly',
+            location: '青霜谷外山药园'
+          }
+        }}
+        activeNpcs={['npc_han']}
+        playerDossier={{
+          martialArts: [],
+          neigong: { activeId: null, learned: [] },
+          equipment: {
+            weapon: null,
+            armor: null,
+            accessory: {
+              id: 'dyn_eq_acc_test',
+              name: '聚灵定神佩',
+              slot: 'accessory',
+              tier: '下品法器',
+              stats: { compBonus: 4, neiliBonus: 4 }
+            }
+          },
+          bag: { gears: [], items: [] },
+          sectProfile: { sectId: 'none', sectName: '散修', rank: 'none', contribution: 0, status: 'free' }
+        }}
+      />
+    );
+
+    const npcCard = container.querySelector('.npc-card');
+    expect(npcCard).not.toBeNull();
+    const headMain = npcCard.querySelector('.npc-head-main');
+    const headMeta = npcCard.querySelector('.npc-head-meta');
+    expect(headMain).not.toBeNull();
+    expect(headMeta).not.toBeNull();
+    expect(headMain.textContent).toContain('韩师兄');
+    expect(headMain.textContent).toContain('在场');
+    expect(headMeta.textContent).toContain('青霜谷');
+
+    fireEvent.click(screen.getByRole('tab', { name: '储物袋' }));
+    expect(screen.getByText('神识加成 +4')).toBeDefined();
+    expect(screen.getByText('法力加成 +4')).toBeDefined();
   });
 });

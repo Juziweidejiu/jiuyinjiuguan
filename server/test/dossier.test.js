@@ -895,4 +895,93 @@ test('consumeItems 安全兜底匹配（去括号唯一命中、多义不误扣�
   assert.equal(discarded.nextDossier.bag.items.some((i) => i.id === 'dyn_item_dan_a'), false);
 });
 
+test('FIX-008: 灵饰字段别名兼容、空 stats 按名保底回填与老存档 sanitizePlayerDossier 清洗', () => {
+  const xianxiaOpts = { storyId: 'fanren_xiuxian', genre: 'xianxia' };
+
+  // 1. 灵饰槽字段别名兼容：comprehension / neili / hp
+  const aliasAcc1 = sanitizeDynamicEntry('gear', {
+    name: '清心指环',
+    slot: 'accessory',
+    tier: '下品法器',
+    stats: { comprehension: 4, neili: 3 }
+  }, 15, xianxiaOpts);
+  assert.equal(aliasAcc1.stats.compBonus, 4);
+  assert.equal(aliasAcc1.stats.neiliBonus, 3);
+
+  const aliasAcc2 = sanitizeDynamicEntry('gear', {
+    name: '固元手钏',
+    slot: 'accessory',
+    tier: '下品法器',
+    stats: { hp: 12 }
+  }, 15, xianxiaOpts);
+  assert.equal(aliasAcc2.stats.maxHpBonus, 12);
+
+  // 2. 空 stats 自动按名保底（青玉定神簪 -> compBonus: 4，聚灵玉佩 -> neiliBonus: 4）
+  const hairpin = sanitizeDynamicEntry('gear', {
+    name: '青玉定神簪',
+    slot: 'accessory',
+    tier: '下品法器',
+    stats: {}
+  }, 15, xianxiaOpts);
+  assert.equal(hairpin.stats.compBonus, 4);
+
+  const jadePendant = sanitizeDynamicEntry('gear', {
+    name: '聚灵玉佩',
+    slot: 'accessory',
+    tier: '下品法器'
+  }, 15, xianxiaOpts);
+  assert.equal(jadePendant.stats.neiliBonus, 4);
+
+  // 3. 老存档 sanitizePlayerDossier 清洗回填真实灵饰属性并可被 computeDerivedStats 聚合
+  const legacyDossier = sanitizePlayerDossier({
+    equipment: {
+      weapon: null,
+      armor: null,
+      accessory: {
+        id: 'dyn_eq_zhan',
+        name: '青玉定神簪',
+        slot: 'accessory',
+        tier: '下品法器',
+        gearBonus: 12
+      }
+    },
+    bag: {
+      gears: [
+        {
+          id: 'dyn_eq_yupei',
+          name: '聚灵玉佩',
+          slot: 'accessory',
+          tier: '下品法器',
+          gearBonus: 12,
+          stats: {}
+        }
+      ],
+      items: []
+    }
+  }, xianxiaOpts);
+
+  assert.equal(legacyDossier.equipment.accessory.stats.compBonus, 4);
+  assert.equal(legacyDossier.bag.gears[0].stats.neiliBonus, 4);
+  const derived = computeDerivedStats(legacyDossier);
+  assert.equal(derived.compBonus, 4);
+
+  // 4. 老存档带别名 stats 经 sanitizePlayerDossier 清洗保留真实属性，且护身玉符不被「玉」抢占
+  const legacyAliasDossier = sanitizePlayerDossier({
+    equipment: {
+      weapon: null,
+      armor: null,
+      accessory: { id: 'dyn_eq_alias_acc', name: '无名玉牌', slot: 'accessory', tier: '下品法器', stats: { neili: 5, comprehension: 3, hp: 9 } }
+    },
+    bag: {
+      gears: [{ id: 'dyn_eq_guard', name: '护身玉符', slot: 'accessory', tier: '下品法器', stats: {} }],
+      items: []
+    }
+  }, xianxiaOpts);
+  assert.equal(legacyAliasDossier.equipment.accessory.stats.neiliBonus, 5);
+  assert.equal(legacyAliasDossier.equipment.accessory.stats.compBonus, 3);
+  assert.equal(legacyAliasDossier.equipment.accessory.stats.maxHpBonus, 9);
+  assert.equal(legacyAliasDossier.bag.gears[0].stats.def, 2);
+  assert.equal(legacyAliasDossier.bag.gears[0].stats.maxHpBonus, 12);
+});
+
 

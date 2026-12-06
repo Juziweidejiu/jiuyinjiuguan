@@ -236,6 +236,7 @@ export function WorldSituationPanel({
               const quirkText = typeof safeNpc.quirk === 'string' ? safeNpc.quirk.trim() : '';
               const canPromote = isDynamicNpc && typeof onPromoteCodex === 'function';
               const promoted = canPromote && isIdPromoted(npcId, promotedCodexIds);
+              const hasHeadMeta = Boolean(sectLabel || (isExpanded && isTemp) || (!isExpanded && safeNpc.location));
 
               return (
                 <div
@@ -248,17 +249,12 @@ export function WorldSituationPanel({
                     aria-expanded={isExpanded}
                     onClick={() => toggleNpcExpanded(npcId, isExpanded)}
                   >
-                    <span className="npc-title-row">
-                      <span className="npc-name">{safeNpc.name || npcId}</span>
-                      <span style={{ display: 'flex', gap: '0.35rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <span className="npc-head-main">
+                      <span className="npc-head-left">
+                        <span className="npc-name">{safeNpc.name || npcId}</span>
                         {tierLabel && (
                           <span className="npc-badge npc-tier-tag" data-tier={safeNpc.tier}>
                             {tierLabel}
-                          </span>
-                        )}
-                        {sectLabel && (
-                          <span className="npc-badge npc-sect-tag">
-                            {sectLabel}
                           </span>
                         )}
                         {dispositionLabel && (
@@ -271,17 +267,26 @@ export function WorldSituationPanel({
                             🟢 在场
                           </span>
                         )}
+                      </span>
+                      <span className="npc-chevron" aria-hidden="true">
+                        {isExpanded ? '▾' : '▸'}
+                      </span>
+                    </span>
+                    {hasHeadMeta && (
+                      <span className="npc-head-meta">
+                        {sectLabel && (
+                          <span className="npc-badge npc-sect-tag">
+                            {sectLabel}
+                          </span>
+                        )}
                         {isExpanded && isTemp && (
                           <span className="npc-badge">萍水相逢</span>
                         )}
                         {!isExpanded && safeNpc.location && (
                           <span className="npc-location-compact">{safeNpc.location}</span>
                         )}
-                        <span className="npc-chevron" aria-hidden="true">
-                          {isExpanded ? '▾' : '▸'}
-                        </span>
                       </span>
-                    </span>
+                    )}
                   </button>
 
                   {isExpanded && (
