@@ -150,14 +150,6 @@ body {
   --chat-letter-spacing: 0.035em;
 }
 
-.font-serif-cn {
-  font-family: var(--font-serif-cn);
-}
-
-.font-calligraphy-cn {
-  font-family: var(--font-calligraphy-cn);
-}
-
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -187,19 +179,6 @@ body {
 
 .hud-panel::before {
   display: none;
-}
-
-.hud-header {
-  border-bottom: 1px solid var(--jy-border-inner);
-  padding-bottom: 0.6rem;
-  margin-bottom: 0.85rem;
-}
-
-.hud-title {
-  font-family: var(--font-serif-cn);
-  color: var(--jy-text-primary);
-  font-weight: 700;
-  letter-spacing: 0.08em;
 }
 
 /* 统一印鉴按钮风格：去霓虹、重框线与金石质感 */
@@ -2418,15 +2397,6 @@ html[data-theme="xuantan"] .jy-drawing-pill {
   font-weight: 700;
 }
 
-.jy-dossier-equip-body {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.34rem;
-  min-width: 0;
-  flex: 1;
-}
-
 .jy-dossier-equip-info {
   display: flex;
   align-items: center;
@@ -2891,24 +2861,9 @@ html[data-theme="xuantan"] .jy-choice-custom .jy-choice-key {
   transition: width 0.25s ease;
 }
 
-.attr-name-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  min-width: 0;
-}
-
 .jy-realm-badge {
   font-weight: 600;
   white-space: nowrap;
-}
-
-.jy-realm-badge-inline {
-  font-size: 0.68rem;
-  padding: 0.03rem 0.32rem;
-  border-radius: 2px;
-  border: 1px solid var(--jy-border-inner);
-  line-height: 1.25;
 }
 
 .jy-realm-badge.is-lianqi {

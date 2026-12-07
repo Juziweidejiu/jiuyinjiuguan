@@ -1,9 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   DISPOSITION_LABELS,
   STANCE_CONFIG,
@@ -20,6 +19,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CHAOS_ENGINE_PATH = path.join(__dirname, '../utils/chaosEngine.js');
 const CLIENT_CHAOS_ENGINE_PATH = path.join(__dirname, '../../client/src/utils/chaosEngine.js');
+const SHARED_CHAOS_ENGINE_PATH = path.join(__dirname, '../../shared/chaosEngine.js');
 
 const L0_L1_BLACKLIST_RE = /灵气|灵力|灵脉|灵石|筑基|炼气|金丹|元婴|化神|渡劫|飞升|法宝|飞剑|雷劫|洞天福地|灵根|叮|宿主|系统面板|任务已发放|奖励已到账|恭喜宿主|签到|抽卡|氪金|属性点|经验值|魂穿|金币|银币|元宝|钻石|点券|魔力|法力值|血瓶|哥布林|史莱姆|超古代|远古文明|失落科技|先祖遗迹|青铜守卫|古代傀儡|瞳孔骤缩|倒吸一口凉气|桀桀|血雾弥漫|脑浆迸裂|嘴角勾起一抹弧度|恐怖如斯|气息暴涨|节节攀升|传世|走火入魔|石桥镇|六合行会|天工匠门|芦洲|漕帮|发条木甲|山魈|胶妖|箱魅/;
 const XIANXIA_BLACKLIST_RE = /系统|叮|宿主|任务已发放|奖励已到账|恭喜宿主|签到|抽卡|氪金|属性点|经验值|魂穿|金币|银币|元宝|钻石|点券|魔力|法力值|血瓶|哥布林|史莱姆|超古代|远古文明|失落科技|先祖遗迹|青铜守卫|古代傀儡|瞳孔骤缩|倒吸一口凉气|桀桀|血雾弥漫|脑浆迸裂|嘴角勾起一抹弧度|恐怖如斯|气息暴涨|节节攀升|石桥镇|六合行会|天工匠门|芦洲|漕帮|发条木甲|山魈|胶妖|箱魅/;
@@ -468,13 +468,23 @@ test('enforceFateOutcomeGuard 剥离下签非法收益、补扣代价与非致�
   assert.equal(nearDeath.guardedDirector.attributeChanges.player.hp, -9); // 10 + (-9) === 1
 });
 
-test('L0/L1 禁用词红线及双端 chaosEngine.js 逐字节 SHA256 一致', () => {
-  const sourceText = fs.readFileSync(CHAOS_ENGINE_PATH, 'utf8');
+test('L0/L1 禁用词红线及双端 chaosEngine.js 单源同构一致', async () => {
+  assert.equal(fs.existsSync(SHARED_CHAOS_ENGINE_PATH), true, 'shared/chaosEngine.js 必须存在');
+  const sourceText = fs.readFileSync(SHARED_CHAOS_ENGINE_PATH, 'utf8');
+  assert.ok(sourceText.trim().length > 0, 'shared/chaosEngine.js 不得为空');
   assert.equal(XIANXIA_BLACKLIST_RE.test(sourceText), false, 'chaosEngine.js 不得包含任何系统/油腻禁用词');
 
-  const serverHash = crypto.createHash('sha256').update(fs.readFileSync(CHAOS_ENGINE_PATH)).digest('hex');
-  const clientHash = crypto.createHash('sha256').update(fs.readFileSync(CLIENT_CHAOS_ENGINE_PATH)).digest('hex');
-  assert.equal(serverHash, clientHash, '服务端与前端 chaosEngine.js 必须逐字节 SHA256 一致');
+  const [serverMod, clientMod] = await Promise.all([
+    import(pathToFileURL(CHAOS_ENGINE_PATH).href),
+    import(pathToFileURL(CLIENT_CHAOS_ENGINE_PATH).href)
+  ]);
+  const serverKeys = Object.keys(serverMod).sort();
+  const clientKeys = Object.keys(clientMod).sort();
+  assert.ok(serverKeys.length > 0, 'chaosEngine.js 导出不得为空');
+  assert.deepEqual(serverKeys, clientKeys, '服务端与前端 chaosEngine.js 导出键必须完全一致');
+  for (const key of serverKeys) {
+    assert.equal(serverMod[key], clientMod[key], `服务端与前端 chaosEngine.js 导出成员 ${key} 引用必须严格相等`);
+  }
 
   // 逐一抽取 jiuyin_sandbox 池并检查 Prompt 组装结果
   for (let i = 0; i < 8; i += 1) {

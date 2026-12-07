@@ -2,8 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'fs';
 import path from 'path';
-import crypto from 'crypto';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 
 import {
   FANREN_REALMS,
@@ -20,17 +19,25 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-test('server and client fanrenCompendium.js must be byte-for-byte SHA256 identical', () => {
+test('server and client fanrenCompendium.js must share single source with strictly identical exports', async () => {
+  const sharedFile = path.join(__dirname, '../../shared/fanrenCompendium.js');
   const serverFile = path.join(__dirname, '../utils/fanrenCompendium.js');
   const clientFile = path.join(__dirname, '../../client/src/utils/fanrenCompendium.js');
 
-  const serverBuf = fs.readFileSync(serverFile);
-  const clientBuf = fs.readFileSync(clientFile);
+  assert.strictEqual(fs.existsSync(sharedFile), true, 'shared/fanrenCompendium.js 必须存在');
+  assert.ok(fs.readFileSync(sharedFile, 'utf8').trim().length > 0, 'shared/fanrenCompendium.js 不得为空');
 
-  const serverHash = crypto.createHash('sha256').update(serverBuf).digest('hex');
-  const clientHash = crypto.createHash('sha256').update(clientBuf).digest('hex');
-
-  assert.strictEqual(serverHash, clientHash, '双端 fanrenCompendium.js SHA256 必须一致');
+  const [serverMod, clientMod] = await Promise.all([
+    import(pathToFileURL(serverFile).href),
+    import(pathToFileURL(clientFile).href),
+  ]);
+  const serverKeys = Object.keys(serverMod).sort();
+  const clientKeys = Object.keys(clientMod).sort();
+  assert.ok(serverKeys.length > 0, 'fanrenCompendium.js 导出不得为空');
+  assert.deepStrictEqual(serverKeys, clientKeys, '双端 fanrenCompendium.js 导出键必须完全一致');
+  for (const key of serverKeys) {
+    assert.strictEqual(serverMod[key], clientMod[key], `双端 fanrenCompendium.js 导出成员 ${key} 引用必须严格相等`);
+  }
 });
 
 test('fanrenCompendium contains exact 100 entries (19 main neigong + 11 spells) with unique IDs, names, and valid stats', () => {

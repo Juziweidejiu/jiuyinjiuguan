@@ -4,6 +4,8 @@ import StatusPanel from './components/StatusPanel';
 import WorldSituationPanel from './components/WorldSituationPanel';
 import StoryCreator from './components/StoryCreator';
 import ActionChoicesPanel from './components/ActionChoicesPanel';
+import StorySwitcherModal from './components/StorySwitcherModal';
+import LoadGameModal from './components/LoadGameModal';
 import { getStoredLLMConfig, saveLLMConfig, fetchAndSyncConfig, getStoredUiTheme, applyUiTheme } from './utils/storage';
 import { ttsPlayer } from './utils/ttsPlayer';
 import { reconcileGameStateWithStory, sanitizeTrackerState, isDossierEnabledStory } from './utils/gameState';
@@ -14,13 +16,18 @@ import {
   getStoryDetail as getStandaloneStoryDetail,
   initGameState as initStandaloneGame,
   executeAction as executeStandaloneAction,
-  fetchWorldStateTracker as fetchStandaloneWorldStateTracker,
-  useOfflineDossierItem as applyOfflineDossierItem,
-  previewStandaloneNeigongRespec,
-  respecStandaloneNeigong,
-  promoteOfflineCodexEntry,
-  getOfflineCodexOverlay
+  fetchWorldStateTracker as fetchStandaloneWorldStateTracker
 } from './services/standaloneEngine';
+import {
+  fetchServerSavesApi,
+  syncSaveToServerApi,
+  deleteServerSaveApi,
+  previewNeigongRespecClient,
+  respecNeigongClient,
+  useDossierItemClient as applyDossierItemClient,
+  fetchCodexOverlayClient,
+  promoteCodexClient
+} from './services/gameClient';
 
 const extractCodexOverlayIds = (overlay) => {
   if (!overlay || typeof overlay !== 'object') return [];
@@ -290,34 +297,19 @@ function App() {
   const [serverSaves, setServerSaves] = useState([]);
 
   const fetchServerSaves = useCallback(async () => {
-    try {
-      const res = await fetch('/api/game/saves');
-      if (res.ok) {
-        const data = await res.json();
-        if (data.saves) {
-          setServerSaves(data.saves);
-          return data.saves;
-        }
-      }
-    } catch (e) {
-      console.error('Failed to fetch server saves:', e);
+    const saves = await fetchServerSavesApi();
+    if (saves) {
+      setServerSaves(saves);
+      return saves;
     }
     return [];
   }, []);
 
-  const syncSaveToServer = async (payload) => {
-    if (!payload || !payload.storyId) return;
-    try {
-      await fetch('/api/game/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ storyId: payload.storyId, savePayload: payload })
-      });
+  const syncSaveToServer = useCallback(async (payload) => {
+    if (await syncSaveToServerApi(payload)) {
       fetchServerSaves();
-    } catch (err) {
-      console.error('Sync save to server error:', err);
     }
-  };
+  }, [fetchServerSaves]);
 
   const persistGameState = useCallback((storyId, updatedState, customTitle = null) => {
     if (!storyId || !updatedState) return null;
@@ -342,7 +334,7 @@ function App() {
     setSavedSavesVersion(v => v + 1);
     syncSaveToServer(savePayload);
     return savePayload;
-  }, [availableStories, activeStoryTitle, fetchServerSaves]);
+  }, [availableStories, activeStoryTitle, syncSaveToServer]);
 
   const getAllLocalSaves = useCallback(() => {
     const savesMap = new Map();
@@ -490,11 +482,8 @@ function App() {
   const deleteGameSave = async (storyId, storyTitle) => {
     if (window.confirm(`确定要删除剧本《${storyTitle || storyId}》的本地与云端存档吗？此操作无法恢复。`)) {
       localStorage.removeItem(`trpg_save_${storyId}`);
-      try {
-        await fetch(`/api/game/save/${storyId}`, { method: 'DELETE' });
+      if (await deleteServerSaveApi(storyId)) {
         await fetchServerSaves();
-      } catch (e) {
-        console.error('Delete save error:', e);
       }
       setSavedSavesVersion(v => v + 1);
     }
@@ -1012,44 +1001,15 @@ function App() {
   }, [isSubmitting, gameState, activeStoryDetail, persistGameState]);
 
   const handlePreviewRespecNeigong = useCallback(async (neigongId) => {
-    if (!gameState || !neigongId) {
-      return { ok: false, reason: '当前状态不可转修' };
-    }
-    const storyId = gameState.storyId || selectedStoryId || '';
-    const runOfflinePreview = () => previewStandaloneNeigongRespec(activeStoryDetail, gameState, neigongId);
-    if (standaloneMode) {
-      return runOfflinePreview();
-    }
-    try {
-      const postPreview = () => fetch('/api/dossier/respec-neigong', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ storyId, neigongId, preview: true })
-      });
-      let res = await postPreview();
-      if (res.status === 404 && storyId) {
-        await fetch('/api/game/save', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            storyId,
-            savePayload: {
-              storyId,
-              storyTitle: activeStoryTitle || storyId,
-              gameState,
-              savedAt: new Date().toISOString()
-            }
-          })
-        });
-        res = await postPreview();
-      }
-      const data = await res.json();
-      if (data?.preview) return data.preview;
-      return { ok: false, reason: data?.error || '无法获取转修预览' };
-    } catch {
-      setStandaloneMode(true);
-      return runOfflinePreview();
-    }
+    const storyId = gameState?.storyId || selectedStoryId || '';
+    const { preview, fallbackToStandalone } = await previewNeigongRespecClient({
+      gameState,
+      targetNeigongId: neigongId,
+      standaloneMode,
+      saveContext: { storyId, storyTitle: activeStoryTitle || storyId, gameState, storyDetail: activeStoryDetail }
+    });
+    if (fallbackToStandalone) setStandaloneMode(true);
+    return preview;
   }, [gameState, selectedStoryId, activeStoryDetail, standaloneMode, activeStoryTitle]);
 
   const handleRespecNeigong = useCallback(async (neigongId) => {
@@ -1057,61 +1017,24 @@ function App() {
       return { ok: false, reason: '当前无法执行转修' };
     }
     const storyId = gameState.storyId || selectedStoryId || '';
-    const applyRespecSuccess = (nextGameState, preview) => {
-      setGameState(nextGameState);
-      setLastAttrDeltas(computeAttrDeltas(gameState?.playerAttributes, nextGameState?.playerAttributes));
-      persistGameState(nextGameState.storyId || storyId, nextGameState);
-      const targetName = preview?.target?.name || '新功法';
-      const label = preview?.label || '散功转修';
-      showStatusBanner('success', `【${label}】已改修《${targetName}》，法力 ${preview?.curNeili ?? ''}→${preview?.nextNeili ?? ''}`);
-    };
-    const runOfflineRespec = () => {
-      const res = respecStandaloneNeigong(activeStoryDetail, gameState, neigongId);
-      if (!res.ok) {
-        showStatusBanner('error', res.reason || '转修失败');
-        return { ok: false, reason: res.reason || '转修失败' };
-      }
-      applyRespecSuccess(res.gameState, res.preview);
-      return { ok: true, gameState: res.gameState, preview: res.preview };
-    };
-    if (standaloneMode) {
-      return runOfflineRespec();
+    const result = await respecNeigongClient({
+      gameState,
+      targetNeigongId: neigongId,
+      standaloneMode,
+      saveContext: { storyId, storyTitle: activeStoryTitle || storyId, gameState, storyDetail: activeStoryDetail }
+    });
+    if (result.fallbackToStandalone) setStandaloneMode(true);
+    if (!result.ok) {
+      showStatusBanner('error', result.reason || '转修失败');
+      return { ok: false, reason: result.reason || '转修失败' };
     }
-    try {
-      const postRespec = () => fetch('/api/dossier/respec-neigong', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ storyId, neigongId, preview: false })
-      });
-      let res = await postRespec();
-      if (res.status === 404 && storyId) {
-        await fetch('/api/game/save', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            storyId,
-            savePayload: {
-              storyId,
-              storyTitle: activeStoryTitle || storyId,
-              gameState,
-              savedAt: new Date().toISOString()
-            }
-          })
-        });
-        res = await postRespec();
-      }
-      const data = await res.json();
-      if (!res.ok || !data?.ok || !data?.gameState) {
-        const reason = data?.error || '转修失败';
-        showStatusBanner('error', reason);
-        return { ok: false, reason };
-      }
-      applyRespecSuccess(data.gameState, data.preview);
-      return { ok: true, gameState: data.gameState, preview: data.preview };
-    } catch {
-      setStandaloneMode(true);
-      return runOfflineRespec();
-    }
+    setGameState(result.gameState);
+    setLastAttrDeltas(computeAttrDeltas(gameState?.playerAttributes, result.gameState?.playerAttributes));
+    persistGameState(result.gameState.storyId || storyId, result.gameState);
+    const targetName = result.preview?.target?.name || '新功法';
+    const label = result.preview?.label || '散功转修';
+    showStatusBanner('success', `【${label}】已改修《${targetName}》，法力 ${result.preview?.curNeili ?? ''}→${result.preview?.nextNeili ?? ''}`);
+    return { ok: true, gameState: result.gameState, preview: result.preview };
   }, [isSubmitting, gameState, selectedStoryId, activeStoryDetail, standaloneMode, activeStoryTitle, persistGameState, showStatusBanner]);
 
   const activeStoryKey = gameState?.storyId || '';
@@ -1122,23 +1045,9 @@ function App() {
     }
     let cancelled = false;
     const loadPromotedCodex = async () => {
-      if (standaloneMode) {
-        if (!cancelled) {
-          setPromotedCodexIds(extractCodexOverlayIds(getOfflineCodexOverlay(activeStoryKey)));
-        }
-        return;
-      }
-      try {
-        const res = await fetch(`/api/codex/${encodeURIComponent(activeStoryKey)}`);
-        if (!res.ok) throw new Error('获取收录志失败');
-        const data = await res.json();
-        if (!cancelled) {
-          setPromotedCodexIds(extractCodexOverlayIds(data?.overlay));
-        }
-      } catch {
-        if (!cancelled) {
-          setPromotedCodexIds(extractCodexOverlayIds(getOfflineCodexOverlay(activeStoryKey)));
-        }
+      const { overlay } = await fetchCodexOverlayClient(activeStoryKey, standaloneMode);
+      if (!cancelled) {
+        setPromotedCodexIds(extractCodexOverlayIds(overlay));
       }
     };
     loadPromotedCodex();
@@ -1150,109 +1059,44 @@ function App() {
   const handleUseItem = useCallback(async (itemId) => {
     if (isSubmitting || !gameState || !itemId) return;
     const storyId = gameState.storyId || selectedStoryId || '';
-
-    const runOfflineUse = () => {
-      const res = applyOfflineDossierItem(gameState, itemId);
-      if (!res.ok) {
-        showStatusBanner('error', res.reason || '物品使用失败');
-        return;
-      }
-      setGameState(res.gameState);
-      setLastAttrDeltas(computeAttrDeltas(gameState?.playerAttributes, res.gameState?.playerAttributes));
-      persistGameState(res.gameState.storyId || storyId, res.gameState);
-      showStatusBanner('success', res.itemEvent || '已使用行囊物品');
-    };
-
-    if (standaloneMode) {
-      runOfflineUse();
+    const result = await applyDossierItemClient({
+      gameState,
+      itemId,
+      standaloneMode,
+      saveContext: { storyId, storyTitle: activeStoryTitle || storyId, gameState }
+    });
+    if (result.fallbackToStandalone) setStandaloneMode(true);
+    if (!result.ok) {
+      showStatusBanner('error', result.reason || '物品使用失败');
       return;
     }
-
-    try {
-      const postUseItem = () => fetch('/api/game/use-item', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ storyId, itemId })
-      });
-
-      let res = await postUseItem();
-      if (res.status === 404 && storyId) {
-        await fetch('/api/game/save', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            storyId,
-            savePayload: {
-              storyId,
-              storyTitle: activeStoryTitle || storyId,
-              gameState,
-              savedAt: new Date().toISOString()
-            }
-          })
-        });
-        res = await postUseItem();
-      }
-
-      const data = await res.json();
-      if (!res.ok || !data?.ok || !data?.gameState) {
-        showStatusBanner('error', data?.error || '物品使用失败');
-        return;
-      }
-      setGameState(data.gameState);
-      setLastAttrDeltas(computeAttrDeltas(gameState?.playerAttributes, data.gameState?.playerAttributes));
-      persistGameState(data.gameState.storyId || storyId, data.gameState);
-      showStatusBanner('success', data.itemEvent || '已使用行囊物品');
-    } catch {
-      setStandaloneMode(true);
-      runOfflineUse();
-    }
+    setGameState(result.gameState);
+    setLastAttrDeltas(computeAttrDeltas(gameState?.playerAttributes, result.gameState?.playerAttributes));
+    persistGameState(result.gameState.storyId || storyId, result.gameState);
+    showStatusBanner('success', result.itemEvent || '已使用行囊物品');
   }, [isSubmitting, gameState, selectedStoryId, standaloneMode, activeStoryTitle, persistGameState, showStatusBanner]);
 
   const handlePromoteCodex = useCallback(async (bucket, entry) => {
     if (!gameState?.storyId || !bucket || !entry) return;
-    const storyId = gameState.storyId;
-
-    const recordSuccess = (promotedEntry) => {
-      setPromotedCodexIds((prev) => {
-        const next = new Set(prev);
-        if (typeof entry?.id === 'string' && entry.id.trim()) next.add(entry.id.trim());
-        if (typeof promotedEntry?.id === 'string' && promotedEntry.id.trim()) next.add(promotedEntry.id.trim());
-        return Array.from(next);
-      });
-      const displayName = promotedEntry?.name || entry?.name || '条目';
-      showStatusBanner('success', `「${displayName}」已收录入志，新开档可复用`);
-    };
-
-    const runOfflinePromote = () => {
-      const res = promoteOfflineCodexEntry(storyId, bucket, entry);
-      if (!res?.ok) {
-        showStatusBanner('error', res?.error || '收录失败');
-        return;
-      }
-      recordSuccess(res.entry);
-    };
-
-    if (standaloneMode) {
-      runOfflinePromote();
+    const result = await promoteCodexClient({
+      storyId: gameState.storyId,
+      bucket,
+      entry,
+      standaloneMode
+    });
+    if (result.fallbackToStandalone) setStandaloneMode(true);
+    if (!result.ok) {
+      showStatusBanner('error', result.error || '收录失败');
       return;
     }
-
-    try {
-      const res = await fetch('/api/codex/promote', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ storyId, bucket, entry })
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.ok) {
-        showStatusBanner('error', data?.error || '收录失败');
-        return;
-      }
-      recordSuccess(data.entry);
-    } catch {
-      setStandaloneMode(true);
-      runOfflinePromote();
-    }
+    setPromotedCodexIds((prev) => {
+      const next = new Set(prev);
+      if (typeof entry?.id === 'string' && entry.id.trim()) next.add(entry.id.trim());
+      if (typeof result.entry?.id === 'string' && result.entry.id.trim()) next.add(result.entry.id.trim());
+      return Array.from(next);
+    });
+    const displayName = result.entry?.name || entry?.name || '条目';
+    showStatusBanner('success', `「${displayName}」已收录入志，新开档可复用`);
   }, [gameState?.storyId, standaloneMode, showStatusBanner]);
 
   const handleQuickInsert = useCallback((payload) => {
@@ -2167,477 +2011,49 @@ function App() {
       </nav>
 
       {/* Story Switcher Modal */}
-      {isStoryModalOpen && (() => {
-        const selectedStory = availableStories.find(s => s.id === selectedStoryId) || availableStories[0];
-        return (
-          <div className="modal-overlay">
-            <div className="modal-content modal-content-large" onClick={(e) => e.stopPropagation()}>
-              <div className="modal-header">
-                <h3>📂 选择故事剧本</h3>
-                <button
-                  type="button"
-                  className="modal-close"
-                  onClick={() => setIsStoryModalOpen(false)}
-                >
-                  ✕
-                </button>
-              </div>
-              <div className="modal-body modal-body-split">
-                {/* Left side: list of stories */}
-                <div className="story-list-panel">
-                  {availableStories.map((story) => {
-                    const storySave = getAllLocalSaves().find(s => s.storyId === story.id);
-                    const hasSave = Boolean(storySave);
-                    const isSelected = selectedStoryId === story.id;
-                    return (
-                      <div
-                        key={story.id}
-                        className={`story-select-card ${isSelected ? 'active' : ''}`}
-                        onClick={() => setSelectedStoryId(story.id)}
-                      >
-                        <div className="story-select-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span>📖 {story.title}</span>
-                          <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
-                            {hasSave && (
-                              <span className="save-indicator-badge">
-                                {storySave?.isCloud ? '🌐 云存档' : '💾 有存档'}
-                              </span>
-                            )}
-                            {isSelected && (
-                              <span style={{ fontSize: '0.72rem', color: 'var(--hud-blue)', fontWeight: 600 }}>✓ 选中</span>
-                            )}
-                          </div>
-                        </div>
-                        <div className="story-select-desc">
-                          {story.description}
-                        </div>
-                        <div className="story-card-quick-actions" style={{ display: 'flex', gap: '0.35rem', marginTop: '0.45rem', flexWrap: 'wrap' }}>
-                          {hasSave ? (
-                            <button
-                              type="button"
-                              className="hud-button hud-button-sm hud-button-success"
-                              style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                loadGameProgress(story.id, storySave);
-                              }}
-                            >
-                              ⏳ 读档继续
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className="hud-button hud-button-sm hud-button-primary"
-                              style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                initGame(story.id);
-                              }}
-                            >
-                              🚀 开始游戏
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="hud-button hud-button-sm"
-                            style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              initGame(story.id);
-                            }}
-                          >
-                            🔄 新开局
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                  <div
-                    className="story-select-card"
-                    onClick={() => {
-                      setIsStoryModalOpen(false);
-                      setCreatorStoryId('__new__');
-                      setCurrentView('creator');
-                    }}
-                    style={{ borderColor: 'var(--jy-gold)', borderStyle: 'dashed' }}
-                  >
-                    <div className="story-select-title" style={{ color: 'var(--jy-gold)' }}>
-                      ✨ 可视化创建新剧本 (工坊)
-                    </div>
-                    <div className="story-select-desc">
-                      可视化配置世界观、NPC与软触发器。
-                    </div>
-                  </div>
-                  <div
-                    className={`story-select-card ${selectedStoryId === '__import__' ? 'active' : ''}`}
-                    onClick={() => {
-                      setSelectedStoryId('__import__');
-                      setImportError('');
-                      setImportSuccess(false);
-                    }}
-                    style={{ borderColor: 'var(--jy-indigo)', borderStyle: 'dashed' }}
-                  >
-                    <div className="story-select-title" style={{ color: 'var(--jy-indigo)' }}>
-                      ➕ 导入新故事剧本 (代码)
-                    </div>
-                    <div className="story-select-desc">
-                      通过编写 Markdown 或 JSON 文本一键生成/导入游戏。
-                    </div>
-                  </div>
-                </div>
-
-                {/* Right side: details preview */}
-                <div className="story-detail-panel">
-                  {selectedStoryId === '__import__' ? (
-                    <div className="story-preview-container" style={{ width: '100%' }}>
-                      <h4 className="preview-section-title" style={{ color: 'var(--hud-blue)' }}>➕ 导入新剧本 (JSON)</h4>
-                      <p className="preview-desc">
-                        粘贴一份符合规范的 JSON (或 Markdown) 剧本配置，系统将自动编译并加载为新的可切换剧本。
-                      </p>
-
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '0.5rem' }}>
-                        <div className="form-group" style={{ margin: 0 }}>
-                          <label className="hud-label" htmlFor="import-story-id" style={{ fontSize: '0.8rem' }}>剧本 ID (英文字母/数字/下划线)</label>
-                          <input
-                            id="import-story-id"
-                            type="text"
-                            className="hud-input"
-                            placeholder="e.g. wuxia_journey, darkness_palace"
-                            value={importId}
-                            onChange={(e) => setImportId(e.target.value.replace(/[^a-zA-Z0-9_-]/g, ''))}
-                            style={{ padding: '0.5rem 0.75rem', fontSize: '0.85rem' }}
-                          />
-                        </div>
-
-                        <div className="form-group" style={{ margin: 0, display: 'flex', flexDirection: 'column', flex: 1 }}>
-                          <label className="hud-label" htmlFor="import-story-md" style={{ fontSize: '0.8rem', display: 'flex', justifyContent: 'space-between' }}>
-                            <span>剧本配置文本 (JSON / Markdown)</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setImportMd(DEFAULT_JSON_TEMPLATE);
-                                setImportError('');
-                              }}
-                              style={{ background: 'none', border: 'none', color: 'var(--hud-blue)', cursor: 'pointer', padding: 0, fontSize: '0.75rem', textDecoration: 'underline' }}
-                            >
-                              载入模版示例
-                            </button>
-                          </label>
-                          <textarea
-                            id="import-story-md"
-                            className="hud-input"
-                            rows={12}
-                            placeholder="请在这里编写或粘贴 JSON 或 Markdown 剧本配置..."
-                            value={importMd}
-                            onChange={(e) => setImportMd(e.target.value)}
-                            style={{
-                              fontFamily: 'var(--font-mono)',
-                              fontSize: '0.78rem',
-                              lineHeight: '1.4',
-                              resize: 'vertical',
-                              padding: '0.75rem'
-                            }}
-                          />
-                        </div>
-
-                        {importError && (
-                          <div style={{ color: 'var(--hud-red)', fontSize: '0.8rem', marginTop: '0.25rem' }}>
-                            ✕ 导入失败: {importError}
-                          </div>
-                        )}
-
-                        {importSuccess && (
-                          <div style={{ color: 'var(--hud-green)', fontSize: '0.85rem', marginTop: '0.25rem', fontWeight: '500' }}>
-                            ✓ 剧本编译并导入成功！已添加到您的剧本库中。
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ) : selectedStory ? (
-                    <div className="story-preview-container">
-                      <div className="pane-header-row" style={{ marginBottom: '0.5rem' }}>
-                        <h4 className="preview-section-title" style={{ margin: 0 }}>📖 剧本：{selectedStory.title}</h4>
-                        <button
-                          type="button"
-                          className="hud-button hud-button-sm hud-button-blue"
-                          style={{ fontSize: '0.75rem' }}
-                          onClick={() => {
-                            setIsStoryModalOpen(false);
-                            setCreatorStoryId(selectedStory.id);
-                            setCurrentView('creator');
-                          }}
-                        >
-                          🖋️ 在工坊中编辑此剧本
-                        </button>
-                      </div>
-                      <p className="preview-desc">{selectedStory.description}</p>
-                      
-                      {/* Save Game Snapshot preview banner if available */}
-                      {(() => {
-                        const storySave = getAllLocalSaves().find(s => s.storyId === selectedStory.id);
-                        if (!storySave) return null;
-                        const saveTime = storySave.savedAtFormatted || (storySave.savedAt ? new Date(storySave.savedAt).toLocaleString() : '云端存档');
-                        const turns = storySave.turnCount !== undefined ? storySave.turnCount : 0;
-                        const loc = storySave.currentLocation || '未知地点';
-                        const curTime = storySave.currentTime || '';
-                        return (
-                          <div className="story-save-preview-card">
-                            <div className="story-save-preview-header">
-                              <div className="story-save-preview-title">
-                                {storySave.isCloud ? '🌐 发现局域网云端历史存档' : '💾 发现本地历史存档'}
-                              </div>
-                              <span className="story-save-preview-time">🕒 {saveTime}</span>
-                            </div>
-                            <div className="story-save-preview-meta">
-                              <span>📍 地点: <strong>{loc}</strong></span>
-                              {curTime && <span>⏱️ 时间: <strong>{curTime}</strong></span>}
-                              <span>⚔️ 进度: <strong>{turns} 轮行动</strong></span>
-                            </div>
-                            <div className="story-save-preview-actions">
-                              <button
-                                type="button"
-                                className="hud-button hud-button-sm hud-button-primary"
-                                onClick={() => loadGameProgress(selectedStory.id, storySave)}
-                              >
-                                ⏳ 立即读取此存档继续游戏
-                              </button>
-                              <button
-                                type="button"
-                                className="hud-button hud-button-sm hud-button-danger"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  deleteGameSave(selectedStory.id, selectedStory.title);
-                                }}
-                              >
-                                🗑️ 删除存档
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })()}
-
-                      <div className="preview-grid">
-                        {/* Global Attributes */}
-                        <div className="preview-item">
-                          <span className="preview-label">👤 主角属性定义:</span>
-                          <div className="preview-tags">
-                            {selectedStory.globalAttributes?.map(attr => (
-                              <span key={attr.key} className="preview-tag-badge">
-                                {attr.name} ({attr.min}-{attr.max})
-                              </span>
-                            )) || '无'}
-                          </div>
-                        </div>
-
-                        {/* NPCs */}
-                        <div className="preview-item">
-                          <span className="preview-label">🎭 预设 NPC 阵容:</span>
-                          <div className="preview-tags">
-                            {selectedStory.npcTemplates?.map(npc => (
-                              <span key={npc.id} className="preview-tag-badge npc-tag">
-                                👤 {npc.name}
-                              </span>
-                            )) || '无'}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Start Node Preview (What story triggers) */}
-                      {selectedStory.startNode && (
-                        <div className="preview-start-node">
-                          <span className="preview-label">🎬 开局第一幕剧情:</span>
-                          <div className="preview-node-text text-bubble bubble-system">
-                            {selectedStory.startNode.text}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="story-preview-empty">
-                      请选择左侧的故事剧本以预览详细信息。
-                    </div>
-                  )}
-                </div>
-              </div>
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  className="hud-button"
-                  onClick={() => setIsStoryModalOpen(false)}
-                >
-                  关闭
-                </button>
-                {selectedStoryId === '__import__' ? (
-                  <button
-                    type="button"
-                    className="hud-button hud-button-blue"
-                    disabled={isSubmitting || !importId.trim() || !importMd.trim()}
-                    onClick={handleImportStory}
-                  >
-                    {isSubmitting ? '编译中...' : '🚀 编译并导入'}
-                  </button>
-                ) : (
-                  <>
-                    {selectedStoryId && (
-                      <button
-                        type="button"
-                        className="hud-button hud-button-blue"
-                        onClick={() => {
-                          setIsStoryModalOpen(false);
-                          setCreatorStoryId(selectedStoryId);
-                          setCurrentView('creator');
-                        }}
-                      >
-                        🖋️ 在工坊中编辑
-                      </button>
-                    )}
-                    {selectedStoryId && Boolean(getAllLocalSaves().find(s => s.storyId === selectedStoryId)) && (
-                      <button
-                        type="button"
-                        className="hud-button hud-button-success"
-                        disabled={isSubmitting}
-                        onClick={() => loadGameProgress(selectedStoryId)}
-                      >
-                        ⏳ 恢复上次进度 (Load)
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="hud-button hud-button-primary"
-                      disabled={!selectedStoryId || isSubmitting}
-                      onClick={() => selectedStoryId && initGame(selectedStoryId)}
-                    >
-                      {isSubmitting ? '加载中...' : '🚀 全新开局'}
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      <StorySwitcherModal
+        isOpen={isStoryModalOpen}
+        onClose={() => setIsStoryModalOpen(false)}
+        availableStories={availableStories}
+        selectedStoryId={selectedStoryId}
+        onSelectStory={setSelectedStoryId}
+        saves={isStoryModalOpen ? getAllLocalSaves() : []}
+        onLoadSave={loadGameProgress}
+        onDeleteSave={deleteGameSave}
+        onInitGame={initGame}
+        onOpenCreator={(storyId) => {
+          setIsStoryModalOpen(false);
+          setCreatorStoryId(storyId);
+          setCurrentView('creator');
+        }}
+        importId={importId}
+        onChangeImportId={setImportId}
+        importMd={importMd}
+        onChangeImportMd={setImportMd}
+        importError={importError}
+        importSuccess={importSuccess}
+        onSelectImportMode={() => {
+          setSelectedStoryId('__import__');
+          setImportError('');
+          setImportSuccess(false);
+        }}
+        onLoadTemplate={() => {
+          setImportMd(DEFAULT_JSON_TEMPLATE);
+          setImportError('');
+        }}
+        onImportStory={handleImportStory}
+        isSubmitting={isSubmitting}
+      />
 
       {/* Dedicated Load Game Progress Modal */}
-      {isLoadModalOpen && (
-        <div className="modal-overlay" onClick={() => setIsLoadModalOpen(false)}>
-          <div className="modal-content load-modal-content" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 style={{ margin: 0, color: 'var(--hud-cyan)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                ⏳ 游戏存档管理器 (Load Game)
-              </h3>
-              <button
-                type="button"
-                className="modal-close"
-                onClick={() => setIsLoadModalOpen(false)}
-                aria-label="Close"
-              >
-                ✕
-              </button>
-            </div>
-            <div className="modal-body load-modal-body">
-              {(() => {
-                const allSaves = getAllLocalSaves();
-                if (allSaves.length === 0) {
-                  return (
-                    <div className="empty-saves-container">
-                      <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>📭</div>
-                      <div style={{ color: 'var(--text-main)', fontSize: '1rem', fontWeight: '600', marginBottom: '0.5rem' }}>
-                        暂无任何游戏存档
-                      </div>
-                      <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem', lineHeight: '1.5', maxWidth: '360px', margin: '0 auto' }}>
-                        在游玩过程中，点击顶部导航栏的「💾 存档」按钮即可将当前跑团进度保存到本地。
-                      </div>
-                    </div>
-                  );
-                }
-
-                return (
-                  <div className="saves-list-container">
-                    <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', margin: '0 0 0.75rem 0' }}>
-                      已发现 {allSaves.length} 个本地游戏存档，点击「🚀 读取」即可直接恢复冒险：
-                    </p>
-                    {allSaves.map((save) => {
-                      const isCurrentActive = gameState?.storyId === save.storyId;
-                      return (
-                        <div key={save.key} className={`save-item-card ${isCurrentActive ? 'save-item-current' : ''}`}>
-                          <div className="save-item-header">
-                            <div className="save-item-title-group">
-                              <span className="save-item-title">📖 {save.storyTitle}</span>
-                              {save.isCloud && (
-                                <span className="save-cloud-badge" style={{ background: 'var(--jy-indigo-soft)', color: 'var(--jy-indigo)', padding: '2px 6px', borderRadius: '2px', fontSize: '0.72rem', border: '1px solid var(--jy-indigo)' }}>
-                                  🌐 局域网云同步
-                                </span>
-                              )}
-                              {isCurrentActive && <span className="save-current-badge">当前运行中</span>}
-                            </div>
-                            <span className="save-item-timestamp">🕒 {save.savedAtFormatted}</span>
-                          </div>
-                          
-                          <div className="save-item-details">
-                            <div className="save-detail-col">
-                              <span className="save-detail-label">📍 地点:</span>
-                              <span className="save-detail-value">{save.currentLocation}</span>
-                            </div>
-                            {save.currentTime && (
-                              <div className="save-detail-col">
-                                <span className="save-detail-label">⏱️ 时间:</span>
-                                <span className="save-detail-value">{save.currentTime}</span>
-                              </div>
-                            )}
-                            <div className="save-detail-col">
-                              <span className="save-detail-label">⚔️ 进度:</span>
-                              <span className="save-detail-value">{save.turnCount} 轮行动 ({save.totalMessages} 条对话)</span>
-                            </div>
-                          </div>
-
-                          {save.playerAttributes && Object.keys(save.playerAttributes).length > 0 && (
-                            <div className="save-item-attributes">
-                              <span className="save-attr-label">状态快照:</span>
-                              <div className="save-attr-tags">
-                                {Object.entries(save.playerAttributes).map(([k, v]) => (
-                                  <span key={k} className="save-attr-tag">
-                                    {k}: {typeof v === 'object' ? v.current ?? JSON.stringify(v) : v}
-                                  </span>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-
-                          <div className="save-item-actions">
-                            <button
-                              type="button"
-                              className="hud-button hud-button-primary save-btn-load"
-                              onClick={() => loadGameProgress(save.storyId)}
-                            >
-                              🚀 读取此存档 (Load)
-                            </button>
-                            <button
-                              type="button"
-                              className="hud-button save-btn-delete"
-                              onClick={() => deleteGameSave(save.storyId, save.storyTitle)}
-                            >
-                              🗑️ 删除
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })()}
-            </div>
-            <div className="modal-footer">
-              <button
-                type="button"
-                className="hud-button"
-                onClick={() => setIsLoadModalOpen(false)}
-              >
-                关闭
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <LoadGameModal
+        isOpen={isLoadModalOpen}
+        onClose={() => setIsLoadModalOpen(false)}
+        saves={isLoadModalOpen ? getAllLocalSaves() : []}
+        activeStoryId={gameState?.storyId}
+        onLoadSave={loadGameProgress}
+        onDeleteSave={deleteGameSave}
+      />
 
       {/* Settings Modal */}
       <SettingsModal

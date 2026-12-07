@@ -7,33 +7,23 @@ import { fileURLToPath } from 'url';
 import { parseMarkdownStory } from './utils/storyParser.js';
 import { reconcileGameStateWithStory, sanitizeTrackerState, getEffectiveAttrMax, applyAttributeMaxChanges, VALID_DISPOSITIONS, resolveFallbackDisposition, isDossierEnabledStory, sanitizeNpcExtensions } from './utils/gameState.js';
 import {
-  sanitizePlayerDossier,
   applyDossierChanges,
   sanitizeNarrativeText,
-  formatLayerLabel,
   computeDerivedStats,
   useDossierItem,
   discardDossierItem,
   autoUseMentionedCombatItems,
   autoConsumeMentionedPills,
   refinePendingMeditationPower,
-  XIANXIA_CRAFT_KEYS,
-  XIANXIA_CRAFT_META,
-  XIANXIA_BLUEPRINT_KIND_LABELS,
-  getCraftTierInfo,
-  getXianxiaRealmInfo,
   getXianxiaMajorBreakthroughCap,
   syncXianxiaNeigongLayers,
-  formatNeigongEffectTags,
   previewNeigongRespec,
   respecActiveNeigong,
-  getSpellProficiencyInfo,
   advanceSpellProficiency
 } from './utils/dossierEngine.js';
-import { createCompendiumLookup, buildCompendiumContextBlock, GEAR_SEED, ITEM_SEED, normalizeCompendiumName } from './utils/jiuyinCompendium.js';
+import { createCompendiumLookup, GEAR_SEED, ITEM_SEED, normalizeCompendiumName } from './utils/jiuyinCompendium.js';
 import {
   createFanrenCompendiumLookup,
-  buildFanrenCompendiumPrompt,
   FANREN_ARTS,
   FANREN_EQUIPMENT,
   FANREN_TALISMANS,
@@ -49,6 +39,29 @@ import {
   enforceFateOutcomeGuard
 } from './utils/chaosEngine.js';
 import { probeTtsStatus, synthesizeTtsSpeech } from './utils/ttsProxy.js';
+import {
+  NON_RETRYABLE_STATUSES,
+  sleepMs,
+  normalizeLlmBaseUrl,
+  isGoogleGeminiEndpoint,
+  buildLlmHeaders,
+  extractJson,
+  trimHistoryForBudget,
+  compressHistory
+} from '../shared/llmClient.js';
+import {
+  XIANXIA_BREAKTHROUGH_RE,
+  isXianxiaStory,
+  settleXianxiaMeditationPreTurn,
+  buildXianxiaEffectiveRollBuffs,
+  buildInitialGameState,
+  applyAttributeChanges,
+  evaluateActiveTriggers
+} from '../shared/turnRules.js';
+import {
+  buildDirectorPromptPayload,
+  buildTrackerPromptPayload
+} from '../shared/prompts.js';
 export { getEffectiveAttrMax, applyAttributeMaxChanges };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -290,112 +303,19 @@ app.post('/api/game/init', (req, res) => {
     const story = loadStoryFile(storyId);
     if (!story) return res.status(404).json({ error: 'Story not found' });
 
-    // Init Player Attributes & Dynamic Caps
-    const playerAttributes = {};
-    const playerAttributeMax = {};
-    story.globalAttributes.forEach(attr => {
-      playerAttributes[attr.key] = attr.default;
-      if (attr.max !== undefined) {
-        playerAttributeMax[attr.key] = attr.max;
-      }
-    });
-
-    // Init NPCs status (overlay NPCs stay off-stage and never overwrite main story IDs)
-    const npcs = {};
-    story.npcTemplates.forEach(npc => {
-      const status = {};
-      Object.entries(npc.attributes).forEach(([k, v]) => {
-        status[k] = v.default;
-      });
-      npcs[npc.id] = {
-        name: npc.name,
-        description: npc.description,
-        status,
-        ...(story.genre === 'xianxia' ? {
-          ...(npc.tier !== undefined ? { tier: npc.tier } : {}),
-          ...(npc.sectId !== undefined ? { sectId: npc.sectId } : {}),
-          ...(npc.quirk !== undefined ? { quirk: npc.quirk } : {}),
-          ...(Array.isArray(npc.teachableArts) ? { teachableArts: [...npc.teachableArts] } : {}),
-          ...(Array.isArray(npc.lootTags) ? { lootTags: [...npc.lootTags] } : {}),
-          ...(VALID_DISPOSITIONS.has(npc.disposition) ? { disposition: npc.disposition } : {})
-        } : {})
-      };
-    });
     const overlay = readCodexOverlay(storyId);
-    if (Array.isArray(overlay?.npcs)) {
-      overlay.npcs.forEach((npc) => {
-        if (!npc || typeof npc !== 'object' || !npc.id || npcs[npc.id]) return;
-        npcs[npc.id] = {
-          name: npc.name || npc.id,
-          description: npc.bio || npc.description || '',
-          title: npc.title || '',
-          sectId: npc.sectId || 'none',
-          tier: npc.tier || 'mortal',
-          quirk: npc.quirk || '',
-          teachableArts: Array.isArray(npc.teachableArts) ? npc.teachableArts : [],
-          lootTags: Array.isArray(npc.lootTags) ? npc.lootTags : [],
-          disposition: VALID_DISPOSITIONS.has(npc.disposition) ? npc.disposition : 'neutral',
-          status: (npc.status && typeof npc.status === 'object' && !Array.isArray(npc.status)) ? npc.status : {},
-          isDynamic: true,
-          isCodexOverlay: true
-        };
-      });
-    }
-
-    const rawStartChoices = Array.isArray(story.startNode?.choices) ? story.startNode.choices : [];
-    const startChoices = rawStartChoices
-      .map(c => {
-        if (typeof c === 'string') {
-          const text = c.trim();
-          return text ? { text } : null;
-        }
-        if (c && typeof c === 'object') {
-          const text = typeof c.text === 'string' ? c.text.trim() : '';
-          if (!text) return null;
-          return { ...c, text };
-        }
-        return null;
-      })
-      .filter(Boolean);
-
-    const newGameState = {
+    const finalInitGameState = buildInitialGameState(story, {
       storyId,
-      ...(story.genre ? { genre: story.genre } : {}),
-      currentNodeId: 'start',
-      playerAttributes,
-      playerAttributeMax,
-      npcs,
-      triggeredEvents: [],
-      turnCount: 0,
-      chaosLevel: 20,
-      chaosCooldown: 0,
-      pendingHooks: [],
-      worldClocks: Array.isArray(story.worldClocks)
-        ? story.worldClocks.map((c) => (c && typeof c === 'object' ? { ...c } : null)).filter(Boolean)
-        : [],
-      activeBuffs: [],
-      pendingItemEvents: [],
-      currentTime: story.startNode.currentTime || "第1天 开始",
-      currentLocation: story.startNode.currentLocation || "诊所前大厅",
-      questStatus: story.startNode.questStatus || "探索世界",
-      activeNpcs: story.startNode.activeNpcs || [],
-      currentChoices: startChoices,
-      history: [
-        { role: 'system', content: story.startNode.text }
-      ],
-      ...(isDossierEnabledStory(story, null) ? { playerDossier: sanitizePlayerDossier(null, { storyId: story.id, genre: story.genre }) } : {})
-    };
-
-    const finalInitGameState = isXianxiaStory(story, newGameState)
-      ? syncXianxiaNeigongLayers(newGameState, createFanrenCompendiumLookup())
-      : newGameState;
+      overlayNpcs: overlay?.npcs,
+      defaultLocation: '诊所前大厅'
+    });
 
     res.json({
       gameState: finalInitGameState,
       title: story.title,
       startNode: story.startNode,
       globalAttributes: story.globalAttributes,
-      choices: startChoices
+      choices: finalInitGameState.currentChoices
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -407,13 +327,6 @@ const SAVES_DIR = path.join(__dirname, 'saves');
 if (!fs.existsSync(SAVES_DIR)) {
   fs.mkdirSync(SAVES_DIR, { recursive: true });
 }
-
-const isXianxiaStory = (story, gameState = null) => Boolean(
-  story?.genre === 'xianxia'
-  || story?.id === 'fanren_xiuxian'
-  || gameState?.storyId === 'fanren_xiuxian'
-  || gameState?.genre === 'xianxia'
-);
 
 const buildMergedCompendiumLookup = (storyId, story = null) => {
   const overlay = readCodexOverlay(storyId);
@@ -440,163 +353,6 @@ const buildMergedCompendiumLookup = (storyId, story = null) => {
     findGear: (q) => findMerged(merged.gears, q) || baseLookup.findGear(q),
     findItem: (q) => findMerged(merged.items, q) || baseLookup.findItem(q)
   };
-};
-
-const XIANXIA_MEDITATION_RE = /打坐|吐纳|闭关|炼化|运转|吸收药力|修炼|调息|引气/;
-const XIANXIA_BREAKTHROUGH_RE = /筑基|结丹|凝丹|破境|冲关|突破瓶颈|大境界/;
-
-const getActiveXianxiaNeigong = (gameState) => {
-  const learned = Array.isArray(gameState?.playerDossier?.neigong?.learned)
-    ? gameState.playerDossier.neigong.learned
-    : [];
-  if (learned.length === 0) return null;
-  const activeId = gameState?.playerDossier?.neigong?.activeId;
-  return learned.find((n) => n && n.id === activeId) || learned[0] || null;
-};
-
-const getXianxiaEffectiveCultivationRate = (gameState, activeNg) => {
-  const baseRate = Number(activeNg?.cultivationRate) > 0 ? Number(activeNg.cultivationRate) : 1.0;
-  const curNeili = Number(gameState?.playerAttributes?.neili ?? 0) || 0;
-  const peakNeili = Number(gameState?.peakNeili || 0) || 0;
-  return curNeili < peakNeili ? Number((baseRate + 0.25).toFixed(2)) : baseRate;
-};
-
-const settleXianxiaMeditationPreTurn = (gameState, playerInput, story) => {
-  const events = [];
-  if (!isXianxiaStory(story, gameState) || typeof playerInput !== 'string' || !XIANXIA_MEDITATION_RE.test(playerInput)) {
-    return { isMeditating: false, activeNg: null, effectiveRate: 1, hardNeiliCap: Infinity, cappedAtNeigong: false, events };
-  }
-  const activeNg = getActiveXianxiaNeigong(gameState);
-  const attrs = gameState.playerAttributes || (gameState.playerAttributes = {});
-  const curNeili = Math.max(0, Math.round(Number(attrs.neili ?? 0) || 0));
-  const majorCap = getXianxiaMajorBreakthroughCap(curNeili);
-  const ngMaxNeili = Number(activeNg?.maxNeili) > 0 ? Math.round(Number(activeNg.maxNeili)) : Infinity;
-  const attrMaxNeili = Number(gameState?.playerAttributeMax?.neili);
-  const hardNeiliCap = Math.min(majorCap, ngMaxNeili, Number.isFinite(attrMaxNeili) ? attrMaxNeili : Infinity);
-  const effectiveRate = getXianxiaEffectiveCultivationRate(gameState, activeNg);
-  const pendingNeili = Math.max(0, Math.round(Number(gameState?.pendingRefinement?.neili || 0)));
-  let cappedAtNeigong = curNeili >= ngMaxNeili;
-
-  if (pendingNeili > 0) {
-    if (cappedAtNeigong) {
-      events.push(`已至《${activeNg?.name || '当前功法'}》极境，打坐不再增修为，需转修高阶功法`);
-    } else {
-      const scaledGain = Math.max(1, Math.round(pendingNeili * effectiveRate));
-      const nextNeili = Math.max(curNeili, Math.min(hardNeiliCap, curNeili + scaledGain));
-      const gained = Math.max(0, nextNeili - curNeili);
-      attrs.neili = nextNeili;
-      gameState.pendingRefinement = null;
-      if (nextNeili >= ngMaxNeili) {
-        cappedAtNeigong = true;
-        events.push(`本次打坐炼化丹药药力（修为+${gained}），已至《${activeNg?.name || '当前功法'}》极境，打坐不再增修为，需转修高阶功法`);
-      } else if (curNeili + scaledGain > majorCap) {
-        events.push(`本次打坐炼化丹药药力（修为+${gained}），已抵当前大境界圆满瓶颈（${majorCap}），须闭关冲关方能破境（系统已精确结算，切勿在 attributeChanges 中重复加算丹药修为）`);
-      } else {
-        const rateHint = effectiveRate !== 1 ? `（功法与明悟倍率×${effectiveRate}）` : '';
-        events.push(`本次打坐已将体内丹药药力尽数炼化（修为+${gained}）${rateHint}（系统已精确结算，切勿在 attributeChanges 中重复加算丹药修为）`);
-      }
-    }
-  } else if (cappedAtNeigong && activeNg?.name) {
-    events.push(`已至《${activeNg.name}》极境，打坐不再增修为，需转修高阶功法`);
-  }
-
-  const side = activeNg?.meditateSideEffect && typeof activeNg.meditateSideEffect === 'object'
-    ? activeNg.meditateSideEffect
-    : null;
-  if (side) {
-    const sideNotes = [];
-    const attrMax = gameState.playerAttributeMax || {};
-    const getAttrMax = (key, fallback) => {
-      if (Number.isFinite(Number(attrMax[key]))) return Number(attrMax[key]);
-      const def = Array.isArray(story?.globalAttributes) ? story.globalAttributes.find((a) => a?.key === key) : null;
-      return Number.isFinite(Number(def?.max)) ? Number(def.max) : fallback;
-    };
-    const injDelta = Math.round(Number(side.injuryDelta) || 0);
-    if (injDelta !== 0 && attrs.injury !== undefined) {
-      const prev = Number(attrs.injury) || 0;
-      const maxInj = getAttrMax('injury', 100);
-      const next = Math.max(0, Math.min(maxInj, prev + injDelta));
-      if (next !== prev) {
-        attrs.injury = next;
-        sideNotes.push(`丹毒/道伤${next - prev > 0 ? `+${next - prev}` : next - prev}`);
-      }
-    }
-    const karmaDelta = Math.round(Number(side.karmaDelta) || 0);
-    if (karmaDelta !== 0 && attrs.karma !== undefined) {
-      const prev = Number(attrs.karma) || 0;
-      const maxK = getAttrMax('karma', Infinity);
-      const next = Math.max(0, Math.min(maxK, prev + karmaDelta));
-      if (next !== prev) {
-        attrs.karma = next;
-        sideNotes.push(`煞气${next - prev > 0 ? `+${next - prev}` : next - prev}`);
-      }
-    }
-    const lingliBonus = Math.round(Number(side.lingliBonus) || 0);
-    if (lingliBonus > 0 && attrs.lingli !== undefined) {
-      const prev = Number(attrs.lingli) || 0;
-      const maxL = getAttrMax('lingli', 100);
-      const next = Math.max(0, Math.min(maxL, prev + lingliBonus));
-      if (next !== prev) {
-        attrs.lingli = next;
-        sideNotes.push(`灵力+${next - prev}`);
-      }
-    }
-    if (sideNotes.length > 0) {
-      events.push(`运转《${activeNg.name}》吐纳余韵：${sideNotes.join('，')}`);
-    }
-  }
-
-  return { isMeditating: true, activeNg, effectiveRate, hardNeiliCap, ngMaxNeili, cappedAtNeigong, events };
-};
-
-const buildXianxiaEffectiveRollBuffs = (gameState, playerInput, story) => {
-  const baseBuffs = Array.isArray(gameState?.activeBuffs) ? gameState.activeBuffs : [];
-  if (!isXianxiaStory(story, gameState)) return baseBuffs;
-  const text = String(playerInput || '');
-  const isBreakthrough = XIANXIA_BREAKTHROUGH_RE.test(text);
-  const mappedBuffs = baseBuffs.map((b) => (
-    b && b.actionClass === 'breakthrough' && isBreakthrough
-      ? { ...b, actionClass: 'all' }
-      : b
-  ));
-  const virtualBuffs = [];
-  const activeNg = getActiveXianxiaNeigong(gameState);
-  if (activeNg) {
-    const rb = activeNg.rollBonus && typeof activeNg.rollBonus === 'object' ? activeNg.rollBonus : null;
-    if (rb && Number(rb.mod) > 0 && Array.isArray(rb.scopes) && rb.scopes.length > 0) {
-      virtualBuffs.push({
-        label: `功法·${activeNg.name}`,
-        actionClasses: rb.scopes,
-        rollMod: Math.round(Number(rb.mod))
-      });
-    }
-    if (isBreakthrough && Number(activeNg.breakthroughMod) > 0) {
-      virtualBuffs.push({
-        label: `破境·${activeNg.name}`,
-        actionClass: 'all',
-        rollMod: Math.round(Number(activeNg.breakthroughMod))
-      });
-    }
-  }
-  const arts = Array.isArray(gameState?.playerDossier?.martialArts) ? gameState.playerDossier.martialArts : [];
-  const matchedArt = arts.find((art) => {
-    if (!art || typeof art !== 'object') return false;
-    const profInfo = getSpellProficiencyInfo(art.proficiency);
-    if (profInfo.rollMod <= 0) return false;
-    if (art.name && text.includes(art.name)) return true;
-    const moves = art.moves && typeof art.moves === 'object' ? art.moves : {};
-    return ['real', 'feint', 'parry', 'rage'].some((slot) => (
-      Array.isArray(moves[slot]) && moves[slot].some((m) => m?.name && text.includes(m.name))
-    ));
-  });
-  if (matchedArt) {
-    virtualBuffs.push({
-      label: `术法火候·${matchedArt.name}`,
-      actionClass: 'all',
-      rollMod: 1
-    });
-  }
-  return [...mappedBuffs, ...virtualBuffs];
 };
 
 // API: Get all saves across all stories from server
@@ -1478,194 +1234,6 @@ app.post('/api/game/choice', async (req, res) => {
   }
 });
 
-export const extractJson = (text) => {
-  if (!text || typeof text !== 'string') return null;
-
-  // 1. Scrub thinking tags aggressively (including unclosed <think> blocks)
-  let cleaned = text.replace(/<think>[\s\S]*?<\/think>/g, '');
-  cleaned = cleaned.replace(/<think>[\s\S]*/g, '');
-  cleaned = cleaned.trim();
-
-  const match = cleaned.match(/\{[\s\S]*\}/);
-  if (!match) return null;
-
-  const jsonStr = match[0];
-  try {
-    return JSON.parse(jsonStr);
-  } catch (err) {
-    // 2. Fallback fix: try to patch missing trailing braces due to mid-token truncation
-    let fixedStr = jsonStr;
-    const openBraces = (fixedStr.match(/\{/g) || []).length;
-    const closeBraces = (fixedStr.match(/\}/g) || []).length;
-    if (openBraces > closeBraces) {
-      fixedStr += '}'.repeat(openBraces - closeBraces);
-    }
-    try {
-      return JSON.parse(fixedStr);
-    } catch (innerErr) {
-      // 3. Fallback fix: strip non-printable ASCII control characters
-      try {
-        const sanitized = jsonStr.replace(/[\u0000-\u0019]+/g, "").trim();
-        return JSON.parse(sanitized);
-      } catch (e) {
-        return null;
-      }
-    }
-  }
-};
-
-// Helper to apply attribute updates and clamp player attributes within script bounds
-export const applyAttributeChanges = (currentGameState, story, attributeChanges) => {
-  if (!attributeChanges || typeof attributeChanges !== 'object') return;
-
-  const globalAttrs = story.globalAttributes || [];
-
-  const updatePlayerAttr = (key, delta) => {
-    const attrDef = globalAttrs.find(a => a.key === key);
-    if (!attrDef) return; // Guard clause: never write undeclared properties
-
-    let curVal = currentGameState.playerAttributes[key] !== undefined
-      ? currentGameState.playerAttributes[key]
-      : (attrDef.default !== undefined ? attrDef.default : 0);
-    curVal += (Number(delta) || 0);
-    if (attrDef.min !== undefined) curVal = Math.max(attrDef.min, curVal);
-    const effectiveMax = getEffectiveAttrMax(currentGameState, attrDef);
-    if (effectiveMax !== undefined) curVal = Math.min(effectiveMax, curVal);
-    currentGameState.playerAttributes[key] = curVal;
-  };
-
-  const updateNpcStatus = (npcId, key, delta) => {
-    if (!Object.prototype.hasOwnProperty.call(currentGameState.npcs, npcId)) return;
-    const npcObj = currentGameState.npcs[npcId];
-    if (!npcObj || !npcObj.status) return;
-
-    let curVal = npcObj.status[key] !== undefined ? npcObj.status[key] : 0;
-    curVal += (Number(delta) || 0);
-
-    const npcTemplates = story.npcTemplates || [];
-    const template = npcTemplates.find(t => t.id === npcId);
-    if (template && template.attributes && template.attributes[key]) {
-      const attrDef = template.attributes[key];
-      if (attrDef.min !== undefined) curVal = Math.max(attrDef.min, curVal);
-      if (attrDef.max !== undefined) curVal = Math.min(attrDef.max, curVal);
-    }
-
-    npcObj.status[key] = curVal;
-  };
-
-  if (attributeChanges.player && typeof attributeChanges.player === 'object') {
-    Object.entries(attributeChanges.player).forEach(([key, delta]) => {
-      updatePlayerAttr(key, delta);
-    });
-  }
-
-  Object.entries(attributeChanges).forEach(([target, updates]) => {
-    if (target === 'player') return;
-
-    if (Object.prototype.hasOwnProperty.call(currentGameState.npcs, target) && typeof updates === 'object' && updates !== null) {
-      Object.entries(updates).forEach(([key, delta]) => {
-        updateNpcStatus(target, key, delta);
-      });
-    } else if (globalAttrs.some(a => a.key === target) && !isNaN(Number(updates))) {
-      updatePlayerAttr(target, updates);
-    }
-  });
-};
-
-// Evaluate all active triggers (location, time, keyword, attributes) and collect details
-export const evaluateActiveTriggers = (currentGameState, story, playerInput) => {
-  const triggers = story.triggers || [];
-  if (triggers.length === 0) return { activePromptsText: '', matchedTriggers: [] };
-
-  if (!Array.isArray(currentGameState.triggeredEvents)) {
-    currentGameState.triggeredEvents = [];
-  }
-
-  const activePrompts = [];
-  const matchedTriggers = [];
-
-  for (const trigger of triggers) {
-    if (trigger.once && currentGameState.triggeredEvents.includes(trigger.id)) {
-      continue;
-    }
-
-    const cond = trigger.conditions || {};
-    let allSatisfied = true;
-
-    // 1. Location Condition Check
-    if (cond.location) {
-      const curLoc = currentGameState.currentLocation || '';
-      if (curLoc !== cond.location && !curLoc.includes(cond.location)) {
-        allSatisfied = false;
-      }
-    }
-
-    // 2. Time Condition Check
-    if (cond.time && allSatisfied) {
-      const curTime = currentGameState.currentTime || '';
-      if (curTime !== cond.time && !curTime.includes(cond.time)) {
-        allSatisfied = false;
-      }
-    }
-
-    // 3. Keyword / Contains Condition Check (supports both string and array of strings)
-    const rawKeyword = cond.contains !== undefined ? cond.contains : cond.keyword;
-    if (rawKeyword && allSatisfied) {
-      const inputVal = (playerInput || '').toLowerCase();
-      if (Array.isArray(rawKeyword)) {
-        const matched = rawKeyword.some(kw => inputVal.includes((kw || '').toLowerCase()));
-        if (!matched) {
-          allSatisfied = false;
-        }
-      } else {
-        const targetKw = String(rawKeyword).toLowerCase();
-        if (!inputVal.includes(targetKw)) {
-          allSatisfied = false;
-        }
-      }
-    }
-
-    // 4. Attributes Condition Check
-    if (cond.attributes && allSatisfied) {
-      const playerAttrs = currentGameState.playerAttributes || {};
-      for (const [attrKey, rules] of Object.entries(cond.attributes)) {
-        const val = playerAttrs[attrKey] !== undefined ? playerAttrs[attrKey] : 0;
-
-        if (typeof rules === 'object' && rules !== null) {
-          const gt = rules['>'] !== undefined ? rules['>'] : rules.gt;
-          const lt = rules['<'] !== undefined ? rules['<'] : rules.lt;
-          const gte = rules['>='] !== undefined ? rules['>='] : rules.gte;
-          const lte = rules['<='] !== undefined ? rules['<='] : rules.lte;
-          const eq = rules['='] !== undefined ? rules['='] : (rules['=='] !== undefined ? rules['=='] : rules.eq);
-
-          if (gt !== undefined && !(val > gt)) allSatisfied = false;
-          if (lt !== undefined && !(val < lt)) allSatisfied = false;
-          if (gte !== undefined && !(val >= gte)) allSatisfied = false;
-          if (lte !== undefined && !(val <= lte)) allSatisfied = false;
-          if (eq !== undefined && !(val === eq)) allSatisfied = false;
-        } else {
-          if (val !== rules) allSatisfied = false;
-        }
-      }
-    }
-
-    if (allSatisfied) {
-      currentGameState.triggeredEvents.push(trigger.id);
-      matchedTriggers.push(trigger);
-      if (trigger.prompt) {
-        activePrompts.push(`- [事件: ${trigger.name || trigger.id}] ${trigger.prompt}`);
-      }
-    }
-  }
-
-  let activePromptsText = '';
-  if (activePrompts.length > 0) {
-    activePromptsText = `\n【⚠️ 世界突发事件/环境设定已激活。请务必在本次推演中将其非常自然、逻辑合理地融入到剧情发展中，并在 attributeChanges 里体现对应属性扣减与角色状态影响，在新选项中增加后续行为】：\n${activePrompts.join('\n')}\n`;
-  }
-
-  return { activePromptsText, matchedTriggers };
-};
-
 // Check for all active triggers (location, time, keyword, attributes) and collect prompts for LLM context
 export const checkAndCollectActiveTriggers = (currentGameState, story, playerInput) => {
   const { activePromptsText } = evaluateActiveTriggers(currentGameState, story, playerInput);
@@ -1882,74 +1450,6 @@ export const buildVisualPromptFallback = ({ story, gameState, currentSceneText =
   return { positivePrompt, negativePrompt };
 };
 
-const NON_RETRYABLE_STATUSES = new Set([400, 401, 403, 404]);
-const MAX_HISTORY_CONTEXT_CHARS = 16000;
-
-const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const normalizeLlmBaseUrl = (baseUrl) => {
-  let clean = (baseUrl || 'https://openrouter.ai/api/v1').trim().replace(/\/+$/, '');
-  if (clean.endsWith('/chat/completions')) {
-    clean = clean.slice(0, -'/chat/completions'.length).replace(/\/+$/, '');
-  }
-  if (clean === 'https://openrouter.ai' || clean === 'http://openrouter.ai' ||
-      clean === 'https://openrouter.ai/api' || clean === 'http://openrouter.ai/api') {
-    clean = 'https://openrouter.ai/api/v1';
-  }
-  return clean;
-};
-
-const isGoogleGeminiEndpoint = (cleanBaseUrl) =>
-  cleanBaseUrl.includes('generativelanguage.googleapis.com');
-
-const buildLlmHeaders = (apiKey, cleanBaseUrl) => {
-  const headers = {
-    'Content-Type': 'application/json',
-    'Authorization': `Bearer ${apiKey}`
-  };
-  if (cleanBaseUrl.includes('openrouter.ai')) {
-    headers['HTTP-Referer'] = 'https://github.com/google/trpg-frame';
-    headers['X-Title'] = 'L-TRPG Engine';
-  }
-  return headers;
-};
-
-/** Keep opening node, latest summary, and newest turns within a char budget. */
-const trimHistoryForBudget = (history, maxChars = MAX_HISTORY_CONTEXT_CHARS) => {
-  if (!Array.isArray(history) || history.length === 0) return [];
-  const totalChars = history.reduce((sum, item) => sum + (item?.content?.length || 0), 0);
-  if (totalChars <= maxChars) return history;
-
-  const pinned = [];
-  const restStart = 1;
-  pinned.push(history[0]);
-  let usedChars = history[0]?.content?.length || 0;
-
-  // Preserve the most recent summary rollup if present
-  let latestSummaryIdx = -1;
-  for (let i = history.length - 1; i >= restStart; i--) {
-    if (history[i]?.content?.startsWith('🎬 [前情提要]')) {
-      latestSummaryIdx = i;
-      break;
-    }
-  }
-  if (latestSummaryIdx > 0) {
-    pinned.push(history[latestSummaryIdx]);
-    usedChars += history[latestSummaryIdx]?.content?.length || 0;
-  }
-
-  const tail = [];
-  for (let i = history.length - 1; i >= restStart; i--) {
-    if (i === latestSummaryIdx) continue;
-    const len = history[i]?.content?.length || 0;
-    if (tail.length > 0 && usedChars + len > maxChars) break;
-    tail.unshift(history[i]);
-    usedChars += len;
-  }
-
-  return [...pinned, ...tail];
-};
-
 // Synthesize rich, context-aware visual illustration prompts using the Painting LLM
 export const generateIllustrationPrompt = async ({
   story,
@@ -2104,215 +1604,14 @@ Your goal is to transform the provided TRPG game context into an extraordinary, 
   return fallback;
 };
 
-const buildDossierRuleBudgetBlock = (gameState, story = null) => {
-  const isXianxia = isXianxiaStory(story, gameState);
-  const dossier = gameState?.playerDossier;
-  const sp = dossier?.sectProfile || {};
-  const sectLabel = sp.status === 'active' && sp.sectId && sp.sectId !== 'none'
-    ? `${sp.sectName}(${sp.rank || '外门弟子'}, 贡献${sp.contribution ?? 0})`
-    : `${sp.sectName || (isXianxia ? '无宗散修' : '江湖散人')}(${sp.status === 'traitor' ? '叛出师门' : sp.status === 'graduated' ? '已出师' : '无门无派'})`;
-  const d = computeDerivedStats(dossier, { storyId: story?.id || gameState?.storyId, genre: story?.genre || gameState?.genre });
-  const derivedSummary = `攻+${d.totalAtk} 防+${d.totalDef} 气血上限+${d.maxHpBonus} 战骰${d.combatRollMod >= 0 ? '+' : ''}${d.combatRollMod} 潜行${d.stealthRollMod >= 0 ? '+' : ''}${d.stealthRollMod}`;
-  const bagItems = Array.isArray(dossier?.bag?.items) ? dossier.bag.items : [];
-  const bagGears = Array.isArray(dossier?.bag?.gears) ? dossier.bag.gears : [];
-  const eq = dossier?.equipment || {};
-  const equippedSlots = ['weapon', 'armor', 'accessory'];
-  const equippedText = equippedSlots.some((slot) => eq[slot]?.name)
-    ? equippedSlots.map((slot) => {
-      const gear = eq[slot];
-      if (!gear || !gear.name) return `${slot}:空`;
-      return `${slot}:${gear.name}${gear.tier ? `(${gear.tier})` : ''}`;
-    }).join('；')
-    : '无';
-  const itemAttrLabels = isXianxia
-    ? { neili: '修为', injury: '丹毒', lingli: '灵力', hp: '气血', comprehension: '神识', lifespan: '寿元', silver: '灵石' }
-    : { neili: '内力', injury: '内伤', hp: '气血', comprehension: '悟性', silver: '银两' };
-  const formatItemEffectTag = (item) => {
-    const eff = item?.effects;
-    if (!eff || typeof eff !== 'object') return '';
-    const parts = [];
-    if (eff.attrDelta && typeof eff.attrDelta === 'object') {
-      for (const [k, v] of Object.entries(eff.attrDelta)) {
-        const n = Math.round(Number(v) || 0);
-        if (!n) continue;
-        parts.push(`${itemAttrLabels[k] || k}${n > 0 ? `+${n}` : n}`);
-      }
-    }
-    const buff = eff.nextRollBuff || eff.combatBuff;
-    if (buff && typeof buff === 'object' && Number.isFinite(Number(buff.rollMod)) && Number(buff.rollMod) !== 0) {
-      const rm = Math.round(Number(buff.rollMod));
-      parts.push(`检定${rm > 0 ? `+${rm}` : rm}`);
-    }
-    return parts.length > 0 ? `[${parts.join(',')}]` : '';
-  };
-  const inventoryItemsText = bagItems.length > 0
-    ? bagItems.map((i) => `${i.id}|${i.name}×${Math.max(1, Number(i.qty) || 1)}${formatItemEffectTag(i)}`).join('；')
-    : '空';
-  const inventoryGearsText = bagGears.length > 0
-    ? bagGears.map((g) => `${g.id}|${g.name}(${g.slot || 'gear'})`).join('；')
-    : '无';
-  const consumeRuleLine = `- 【储物/行囊消耗与置换铁律】：严格依据上方实时库存演义，材料库存为 0 时严禁凭空继续炼丹/画符/炼器，须先采买。凡在正文中售出、赠与、施用或作耗材消耗的物品，必须在同回合 dossierChanges.consumeItems 中按原 id 扣除（格式：[{"id":"原id","name":"原名","qty":1}]）；凡售出、赠与、损毁或融炼消耗的备用法器/装备，必须在同回合 dossierChanges.removeGears 中移除（格式：[{"id":"原id","name":"原名"}]）；凡物品形态转化（如抹除印记、开启储物袋、丹药精炼），必须同回合先 consumeItems 扣旧物再 addItems 添新物，严禁新旧共存！同类符丹与法器均保持纯净原名，严禁随意加“（自制上品）”“(锋锐)”“(修缮)”等括号后缀；锻造/修缮尚未完工交付到手前严禁提前 addGears，若台账已持有该法器则切勿重复 addGears。`;
-  if (isXianxia) {
-    const curNeiliVal = Number(gameState?.playerAttributes?.neili ?? 0) || 0;
-    const realm = getXianxiaRealmInfo(curNeiliVal);
-    const realmHint = realm.nextMin ? `法力${realm.neili}，距${realm.nextLabel}需${realm.nextMin}` : `法力${realm.neili}，已臻极境`;
-    const activeNg = getActiveXianxiaNeigong(gameState);
-    const activeNgLine = activeNg
-      ? (() => {
-        const ngTags = formatNeigongEffectTags(activeNg);
-        const capNote = Number(activeNg.maxNeili) > 0 && curNeiliVal >= Number(activeNg.maxNeili)
-          ? '【已至本卷极境，需转修】'
-          : '';
-        return `【主修功法】：《${activeNg.name}》（${formatLayerLabel(activeNg.layer)}${ngTags.length > 0 ? ` · ${ngTags.join(' / ')}` : ''}）${capNote}`;
-      })()
-      : null;
-    const xianxiaArts = Array.isArray(dossier?.martialArts) ? dossier.martialArts : [];
-    const spellsLine = xianxiaArts.length > 0
-      ? `【已学术法神通】：[${xianxiaArts.map((a) => {
-        const pInfo = getSpellProficiencyInfo(a?.proficiency);
-        const realmSuffix = pInfo.value >= 100 ? '·已臻化境·可施意境变招' : '';
-        return `${a.name}(${pInfo.label}·${pInfo.value}/100${realmSuffix})`;
-      }).join('；')}]`
-      : null;
-    const crafts = dossier?.crafts || {};
-    const craftSummary = XIANXIA_CRAFT_KEYS.map((k) => {
-      const info = getCraftTierInfo(crafts[k] ?? 5);
-      const modStr = info.rollMod > 0 ? `·+${info.rollMod}` : '';
-      return `${XIANXIA_CRAFT_META[k].name} ${info.value}(${info.label}${modStr})`;
-    }).join(' | ');
-    const blueprints = Array.isArray(dossier?.blueprints) ? dossier.blueprints : [];
-    const blueprintsLine = blueprints.length > 0
-      ? `【已悟丹方与阵诀】：[${blueprints.map((bp) => `${XIANXIA_BLUEPRINT_KIND_LABELS[bp.kind] || '图谱'}:${bp.name}${bp.summary ? `(${bp.summary})` : ''}`).join('；')}]`
-      : null;
-    const pendingRefinementNeili = Math.max(0, Math.round(Number(gameState?.pendingRefinement?.neili || 0)));
-    const pendingRefinementLine = pendingRefinementNeili > 0
-      ? `【体内待炼化药力】：修为 +${pendingRefinementNeili}（待主角打坐吐纳炼化，严禁未经打坐直接在 attributeChanges 中加算）`
-      : null;
-    return [
-      `【宗门与修为态势】：境界=${realm.label}（${realmHint}） | 宗门=${sectLabel} | 功法与法器加成：${derivedSummary}`,
-      ...(activeNgLine ? [activeNgLine] : []),
-      ...(spellsLine ? [spellsLine] : []),
-      `【当前储物袋实时台账（严禁超库存消耗）】：已佩身法器=[${equippedText}] | 物品=[${inventoryItemsText}] | 备用法器=[${inventoryGearsText}]`,
-      `【修仙百艺熟练度】：${craftSummary}`,
-      ...(blueprintsLine ? [blueprintsLine] : []),
-      ...(pendingRefinementLine ? [pendingRefinementLine] : []),
-      '【四档法器与凡人修仙铁律】：',
-      consumeRuleLine,
-      '- 【已悟图谱与炼丹/布阵兑现铁律】：主角已收录的丹方/阵诀/器谱/符录见上方【已悟丹方与阵诀】，开炉炼丹、布阵、炼器或画符时须对照已悟图谱与储物袋实有灵材演义；若通过传授、拆解或顿悟习得新丹方/阵诀/器谱/符录，可通过 dossierChanges.addBlueprints（数组，单回合最多 2 条，格式 [{"name":"名称","kind":"alchemy|formation|forging|talisman","summary":"功效与主材简介"}]）落账。',
-      '- 【灵力与修为分离铁律】：lingli（灵力）是日常施法、御器、炼丹、画符、布阵消耗与打坐调息/回气散回复的常规蓝条（见底力竭但绝不掉境界）；neili（修为）是境界道行积累，日常斗法/施法/画符绝不可扣减 neili（仅冲关失败/散功等极端重创可扣），亦不可因单纯回气刷高 neili，唯有静坐吐纳、修炼灵丹或悟道方可稳步微增 neili。',
-      '- 凡已佩身法器即视为已认主生效，严禁在 nextSuggestedChoices 或正文中反复安排「初次祭炼/认主」，仅可安排进阶温养、修补或实战御使；新增法器须尽量附带明确 stats（atk/def/rollMod/maxHpBonus）。',
-      '- 百艺品阶门槛：初窥(0~14)仅能试手低阶杂物且易废；入门(15~44)可炼一阶低品丹/修补下品法器/画初阶符/布小聚灵阵；熟练(45~99)稳出黄龙丹/中阶符/下品~上品法器且丹毒略减；精通(100~179)可触筑基辅助丹/符宝临摹/古阵破禁；宗师(180+)方触结丹丹药与本命法宝温养。炼丹/炼器/画符/布阵实践后可通过 dossierChanges.craftDelta({alchemy,forging,talisman,formation}) 增加熟练度（下签损炉亦可得 +1~+3，中/上签 +2~+8）。',
-      '- 法器分「下品法器/上品法器/符宝/法宝」四档：炼气（法力<80）至多上品法器，80~199至多符宝，>=200方许法宝；自创法器/丹药/符箓须附合理 stats/effects 并严守境界数值上限。凡通过 addItems 新增自创物品，必须填写 category（consumable=丹药/符箓, manual=玉简/残图/丹方, curio=灵材/灵草/储物袋/信符）与简洁 summary（10~25字直白说明具体效果或用途），丹药/符箓尽量附带 effects（如 attrDelta 或 nextRollBuff）。凡正文明确清点入袋的战利品（含残缺丹方、残篇、残破法器等）须逐一写入 addItems 或 addGears，且单回合勿一次生成超过 6 种战利品，避免正文写了却超限漏记。',
-      '- 单宗门锁与大境界瓶颈：青霜谷/赤焰门/百药堂/玄阴宗受单宗门锁约束（未结丹出师或叛宗不可另投）；炼气→筑基→结丹大境界突破须受丹毒、煞气与寿元大限约束。',
-      '- 夺宝残存印记：来历不明的储物袋/法器若未经隔绝抹印或鬼市销赃便直接佩戴露面，数回合后必招原主同门循迹追杀。',
-      '- 文案红线：放行古典修仙词（灵气、灵石、筑基、结丹、符宝、阵盘、寿元、心魔等），严禁系统面板/签到/抽卡/网文油腻词与顾/陆/裴/墨/楚/季/洛/慕容/南宫/沈姓氏。',
-      '- 动态人物(newNpc)须定性 tier(mortal/novice/adept/master/grandmaster)、disposition 与 sectId；坊市起步期忌空降元婴大佬强行入队。',
-      '- 功法与术法落账：主修吐纳功法通过 dossierChanges.addNeigong 落账（带 summary）；御剑/控火/灵盾/敛息等术法神通通过 dossierChanges.addMartialArts 落账（含 summary 与 moves.real[攻]/feint[破]/parry[护]/rage[绝] 法诀）。',
-      '- 宗门变动通过 dossierChanges.sectChange (action: join/promote/contribute/graduate/betray) 落账。'
-    ].join('\n');
-  }
-  return [
-    `【门派与器物态势】：师门=${sectLabel} | 装备加成：${derivedSummary}`,
-    `【当前行囊实时台账（严禁超库存消耗）】：已佩身装备=[${equippedText}] | 物品=[${inventoryItemsText}] | 备用器具=[${inventoryGearsText}]`,
-    '【四档器物与动态人物预算铁律】：',
-    consumeRuleLine,
-    '- 装备分「凡品/良品/百炼/奇珍」四档：内力<20至多良品，20~79至多百炼，>=80方许奇珍；自创新装备/物品须附合理 stats/effects 并符合 tier/category/useMode 约束。',
-    '- 动态人物(newNpc)须定性 tier(mortal/novice/adept/master/grandmaster)、disposition 与 sectId；凡夫草莽期忌空降绝顶宗师强行入队。',
-    '- 门派变动通过 dossierChanges.sectChange (action: join/promote/contribute/graduate/betray) 落账，尚在师门者不可未出师/叛师另投新门。'
-  ].join('\n');
-};
-
 const fetchLLMDirector = async ({ playerInput, gameState, story, apiKey, baseUrl, modelName, activeTriggersText, chaosPromptBlock = '', matchedTriggers = [] }) => {
-  const triggersNotice = activeTriggersText || '';
-  const chaosNotice = chaosPromptBlock ? `\n${chaosPromptBlock}\n` : '';
-  const dossierEnabled = isDossierEnabledStory(story, gameState);
-  const isXianxia = isXianxiaStory(story, gameState);
-  const compendiumBlock = dossierEnabled
-    ? (isXianxia
-      ? buildFanrenCompendiumPrompt({ gameState, playerInput, matchedTriggers })
-      : buildCompendiumContextBlock({ gameState, playerInput, matchedTriggers, storyId: story?.id, story }))
-    : '';
-  const compendiumNotice = compendiumBlock ? `\n${compendiumBlock}\n` : '';
-  const dossierBudgetNotice = dossierEnabled ? `\n${buildDossierRuleBudgetBlock(gameState, story)}\n` : '';
-  const pendingEvents = Array.isArray(gameState?.pendingItemEvents)
-    ? gameState.pendingItemEvents.filter((e) => typeof e === 'string' && e.trim())
-    : [];
-  const pendingItemNotice = pendingEvents.length > 0
-    ? `\n【本回合前已生效的物件/研习事件（请自然顺笔融入开篇叙事，勿生硬播报数值；若标注已自动扣除，切勿在 dossierChanges.consumeItems 中重复扣除）】：\n${pendingEvents.map((e) => `- ${e}`).join('\n')}\n`
-    : '';
-  const currentTime = gameState?.currentTime || '第1天 开始';
-  const currentLocation = gameState?.currentLocation || '未知地点';
-  const questStatus = gameState?.questStatus || '探索世界中';
-  const activeNpcIds = Array.isArray(gameState?.activeNpcs) ? gameState.activeNpcs : [];
-  const activeNpcsDesc = activeNpcIds.length > 0
-    ? activeNpcIds.map(id => gameState?.npcs?.[id]?.name ? `${gameState.npcs[id].name} (${id})` : id).join(', ')
-    : '无在场特定NPC';
-  const dossierRuleText = dossierEnabled
-    ? (isXianxia
-      ? `\n8. 【修仙账本与斗法演义铁律】：\n   - 新增可选隐藏字段 "combatEval": { "playerMoveType": "real|feint|parry|rage|none", "enemyMoveType": "real|feint|parry|rage|none", "attrMatch": "counter|countered|even|none", "note": "20字内斗法推演手记" }（仅作后台逻辑推演，绝不展示给玩家）。\n   - 严正规定：放行古典修仙词（灵气/灵石/筑基/结丹/符宝/阵盘/寿元/心魔等），但严禁网游系统面板/签到/抽卡/网文油腻词与顾/陆/裴/墨/楚/季/洛/慕容/南宫/沈姓氏，亦严禁出现“实招、虚招、架招、怒招、(第X层)”等机械术语。\n   - 新增可选增量字段 "dossierChanges"（仅在实际习得功法术法、层数突破、获得/换装法器、获丹药符箓或百艺熟练度变动时返回，未变则省略或传 {}；普通回合循序渐进，功法名保持纯净勿加括号后缀）：支持 addMartialArts、addNeigong、upgradeLayers、setActiveNeigong、addGears、removeGears、equipSlot、addItems、consumeItems、addBlueprints、sectChange、craftDelta。`
-      : `\n8. 【武学账本与拆招演义铁律】：\n   - 新增可选隐藏字段 "combatEval": { "playerMoveType": "real|feint|parry|rage|none", "enemyMoveType": "real|feint|parry|rage|none", "attrMatch": "counter|countered|even|none", "note": "20字内拆招手记" }（仅作后台逻辑推演，绝不展示给玩家）。\n   - 严正规定：storyText 与 NPC 对白严禁出现“实招、虚招、架招、怒招、阳刚属性、阴柔属性、太极相性、(第X层)”等机械术语，必须写出具体武学名与招式名配肢体前摇白描。\n   - 新增可选增量字段 "dossierChanges"（仅在实际习得招式/内功、重数突破、获得/换装器具、获消耗品时返回，未变则省略或传 {}；普通回合循序渐进，切勿一次发满全套；功法名保持纯净，勿加括号后缀）：支持 addMartialArts、addNeigong、upgradeLayers、setActiveNeigong、addGears、removeGears、equipSlot、addItems、consumeItems。`)
-    : '';
-  const dossierJsonExample = dossierEnabled
-    ? `,\n  "combatEval": {\n    "playerMoveType": "none",\n    "enemyMoveType": "none",\n    "attrMatch": "none",\n    "note": "20字内拆招手记"\n  },\n  "dossierChanges": {}`
-    : '';
-
-  const systemPrompt = `你是一个文字RPG游戏的AI游戏主持人（Game Master，简称 GM）。
-故事标题：${story.title}
-故事背景描述：${story.description}
-全局属性规则定义：${JSON.stringify(story.globalAttributes)}
-
-【当前环境与世界状态】：
-- 当前游戏时间：${currentTime}
-- 当前所处地点：${currentLocation}
-- 当前核心目标/任务：${questStatus}
-- 当前在场交互的NPC：${activeNpcsDesc}
-
-【当前玩家属性数值】：${JSON.stringify(gameState.playerAttributes)}
-【当前玩家属性上限】：${JSON.stringify(gameState.playerAttributeMax || {})}
-【当前NPC列表及各角色状态/好感度】：${JSON.stringify(gameState.npcs)}
-${triggersNotice}${chaosNotice}${compendiumNotice}${dossierBudgetNotice}${pendingItemNotice}
-请扮演游戏 GM，根据当前故事背景、环境时空地点、玩家属性、NPC状态、历史记录以及玩家最新的自由输入行动或对话，生动而富有沉浸感地推动故事剧情发展。
-要求：
-1. 生成接下来的故事叙述 (storyText)。叙述需严格符合当前的时间、地点、在场角色以及主角的状态。
-2. 生成一段简短精炼的画面视觉描述英文提示词 (imagePrompt)，用于AI生图模型绘制当前故事场景的插图（描述场景、人物、光影构图与氛围，50词以内，纯英文）。
-3. 如有必要，修改玩家属性或NPC状态 (attributeChanges)。注意：常规历练/交手/修炼的增减需循序渐进（通常 ±1~±8，切勿一两回合就将修为、心得、兵刃或威望加满）。
-4. 若全局属性规则中含有 hardMax（可成长上限），仅当主角达成【境界突破、习得/换修更高品阶武学或内功、锻造或换装更强兵刃、声望跨越阶层】时，方可通过 attributeMaxChanges 给予对应属性上限合理正向增量（不超过 hardMax），否则为 {}。
-5. 如果引入了新NPC，可以通过 newNpc (包含 id, name, description, status) 注册新角色，否则为 null。
-6. 若剧情推进需要新建或增减暗流时钟，可在返回 JSON 中附带可选轻量数组 clockUpdates（每项含 title, category["threat"|"faction"|"injury"|"opportunity"], segments[4|6], delta, consequence），无变化可省略或传 []。
-7. 必须结合当前情景、主角已有武学与行囊，在 nextSuggestedChoices 中给出 3 个截然不同、具体可感的下一步行动选项（每条 22 字以内，禁含实招/虚招/架招/怒招等出戏词，也不剧透成败结果）。${dossierRuleText}
-
-你必须仅输出格式规范的JSON对象，不要有任何多余文字或markdown包裹之外的解释：
-{
-  "storyText": "故事后续段落...",
-  "imagePrompt": "cinematic shot of cybernetic doctor in dark neon rain-slicked clinic holding a glowing encrypted data chip, highly detailed, 8k",
-  "attributeChanges": {
-    "player": { "属性名": 增量数值 },
-    "npcId": { "状态名": 增量数值 }
-  },
-  "attributeMaxChanges": {
-    "属性名": 上限增量数值
-  },
-  "clockUpdates": [],
-  "newNpc": {
-    "id": "npc-id",
-    "name": "名字",
-    "description": "描述",
-    "status": { "好感度": 50 }
-  },
-  "nextSuggestedChoices": ["行动选项一", "行动选项二", "行动选项三"]${dossierJsonExample}
-}`;
-
-  const budgetedHistory = trimHistoryForBudget(gameState.history || []);
-  const historyMessages = budgetedHistory.map(item => {
-    let role = 'user';
-    if (item.role === 'player') {
-      role = 'user';
-    } else if (item.role === 'system' || item.role === 'director') {
-      role = 'assistant';
-    } else if (item.role === 'assistant' || item.role === 'user') {
-      role = item.role;
-    }
-    return { role, content: item.content };
+  const { messages } = buildDirectorPromptPayload({
+    playerInput,
+    gameState,
+    story,
+    activeTriggersText,
+    chaosPromptBlock,
+    matchedTriggers
   });
 
   const cleanBaseUrl = normalizeLlmBaseUrl(baseUrl);
@@ -2322,11 +1621,7 @@ ${triggersNotice}${chaosNotice}${compendiumNotice}${dossierBudgetNotice}${pendin
 
   const requestParams = {
     model: modelName || 'deepseek/deepseek-r1:free',
-    messages: [
-      { role: 'system', content: systemPrompt },
-      ...historyMessages,
-      { role: 'user', content: playerInput }
-    ],
+    messages,
     max_tokens: 4096
   };
 
@@ -2366,26 +1661,6 @@ ${triggersNotice}${chaosNotice}${compendiumNotice}${dossierBudgetNotice}${pendin
   return data.choices?.[0]?.message?.content || '';
 };
 
-const buildTrackerDossierSummary = (dossier) => {
-  if (!dossier || typeof dossier !== 'object') return '';
-  const learnedNg = Array.isArray(dossier.neigong?.learned) ? dossier.neigong.learned : [];
-  const activeNg = learnedNg.find((n) => n.id === dossier.neigong?.activeId) || learnedNg[0];
-  const ngText = activeNg ? `${activeNg.name}(${formatLayerLabel(activeNg.layer)})` : '无';
-  const arts = Array.isArray(dossier.martialArts) ? dossier.martialArts : [];
-  const artsText = arts.length > 0
-    ? arts.map((a) => {
-      const cnt = ['real', 'feint', 'parry', 'rage'].reduce((s, k) => s + (Array.isArray(a.moves?.[k]) ? a.moves[k].length : 0), 0);
-      return `${a.name}${formatLayerLabel(a.layer)}[${cnt}招]`;
-    }).join('、')
-    : '无';
-  const weaponName = dossier.equipment?.weapon?.name || '空手';
-  const items = Array.isArray(dossier.bag?.items) ? dossier.bag.items : [];
-  const itemText = items.length > 0
-    ? items.slice(0, 5).map((it) => `${it.name}×${Math.max(1, Number(it.qty) || 1)}`).join('、')
-    : '无';
-  return `主修内功：${ngText} | 已学武学：${artsText} | 佩带兵刃：${weaponName} | 重要物品：${itemText}`;
-};
-
 // Helper to update world state tracking (time, location, npcs, quests) using independent config
 export const fetchWorldStateTracker = async ({
   playerInput,
@@ -2400,107 +1675,14 @@ export const fetchWorldStateTracker = async ({
   const resolvedBaseUrl = normalizeLlmBaseUrl(trackerConfig?.baseUrl || mainConfig.baseUrl);
   const resolvedModel = (trackerConfig?.modelName || mainConfig.modelName || 'google/gemini-2.5-flash').trim();
   const endpoint = `${resolvedBaseUrl}/chat/completions`;
-
-  const oldTime = currentGameState.currentTime || '第1天 开始';
-  const oldLoc = currentGameState.currentLocation || '未知地点';
-  const oldQuest = currentGameState.questStatus || '暂无核心目标';
-  const oldPlayerOs = currentGameState.playerInnerThought || '';
-  const oldPlayerShort = currentGameState.playerShortTermGoal || '';
-  const oldPlayerLong = currentGameState.playerLongTermGoal || '';
-  const playerAttrs = currentGameState.playerAttributes || {};
-  const dossierSummary = currentGameState?.playerDossier ? buildTrackerDossierSummary(currentGameState.playerDossier) : '';
-  const dossierLine = dossierSummary ? `\n- 主角武学与行囊只读摘要（仅供语境参考，切勿修改）: ${dossierSummary}` : '';
-  const currentNpcs = currentGameState.npcs || {};
-  const availableNpcIds = Object.keys(currentNpcs);
-
-  const npcsContext = {};
-  Object.entries(currentNpcs).forEach(([id, npc]) => {
-    npcsContext[id] = {
-      name: npc.name || id,
-      location: npc.location || oldLoc,
-      disposition: npc.disposition || 'neutral',
-      stanceIntent: npc.stanceIntent || '',
-      innerThought: npc.innerThought || '',
-      shortTermGoal: npc.shortTermGoal || '',
-      longTermGoal: npc.longTermGoal || '',
-      status: npc.status || {}
-    };
-  });
-
-  const systemPrompt = `你是一个高精度的 TRPG 游戏世界与角色状态追踪器。
-你的职责是仔细阅读最新发生的一幕剧情（玩家做出的选择行动与导演推演出的最新剧情），精准提取并更新【世界状态】、【主角心理与目标】以及【登场 NPC 的全套动态追踪信息】。
-
-【系统上一轮状态】：
-1. 世界环境：
-- 当前时间 (currentTime): "${oldTime}"
-- 当前地点 (currentLocation): "${oldLoc}"
-- 核心任务 (questStatus): "${oldQuest}"
-- 系统已注册的 NPC ID 列表: ${JSON.stringify(availableNpcIds)}
-
-2. 主角全套状态：
-- 主角当前所有属性数值: ${JSON.stringify(playerAttrs)}
-- 上一轮主角内心OS: "${oldPlayerOs}"
-- 上一轮主角短期目标: "${oldPlayerShort}"
-- 上一轮主角长期目标: "${oldPlayerLong}"${dossierLine}
-
-3. 登场 NPC 上一轮状态：
-${JSON.stringify(npcsContext, null, 2)}
-
-请结合上一轮状态，阅读最新发生的这一幕，提取更新以下状态（如果某项信息在剧情中未涉及或无法推断，必须严格维持上一轮状态）：
-一、世界环境：
-1. "currentTime": 时间是否有明显推移？（若无明显推移维持原样，10字以内）
-2. "currentLocation": 主角当前所在的新地点？（未移动则维持原样，15字以内）
-3. "questStatus": 当前全局核心目标（25字以内）
-4. "activeNpcs": 当前场景中在场、正与主角对话或参与互动的 NPC ID 数组
-
-二、主角心理与目标：
-5. "playerInnerThought": 主角此时此刻表面之下的内心OS/隐秘心理活动（30字以内）
-6. "playerShortTermGoal": 主角当下的即时/短期行动目的（20字以内）
-7. "playerLongTermGoal": 主角的长远执念或终极目标（20字以内）
-
-三、登场 NPC 深度追踪 (npcs)：
-8. "npcs": 以 NPC ID 为键的对象，更新每个涉及或在场 NPC 的动态信息：
-   - "location": 该 NPC 当前所在地（具体场景位置）
-   - "disposition": 该 NPC 对主角的态度立场，严格取自 "friendly" | "neutral" | "wary" | "hostile" 之一
-   - "stanceIntent": 该 NPC 此刻对主角的盘算或戒备意图（20字以内）
-   - "innerThought": 该 NPC 此刻表面之下的内心真实OS/心理活动（30字以内）
-   - "shortTermGoal": 该 NPC 当前的即时/短期目的（20字以内）
-   - "longTermGoal": 该 NPC 的长远目标/执念图谋（20字以内）
-
-你必须只输出如下格式的严格合规 JSON 块，不要有任何 Markdown 包裹，不要有任何其他文字：
-{
-  "currentTime": "...",
-  "currentLocation": "...",
-  "questStatus": "...",
-  "playerInnerThought": "...",
-  "playerShortTermGoal": "...",
-  "playerLongTermGoal": "...",
-  "activeNpcs": ["..."],
-  "npcs": {
-    "npcId": {
-      "location": "...",
-      "disposition": "neutral",
-      "stanceIntent": "...",
-      "innerThought": "...",
-      "shortTermGoal": "...",
-      "longTermGoal": "..."
-    }
-  }
-}`;
-
-  const promptContent = `最新发生的剧情如下：
-[玩家选择/行动]: "${playerInput}"
-[导演演义剧情]: "${storyText}"`;
+  const { messages } = buildTrackerPromptPayload({ playerInput, storyText, currentGameState });
 
   const modelLower = resolvedModel.toLowerCase();
   const isReasoning = modelLower.includes('r1') || modelLower.includes('thinking') || modelLower.includes('o1') || modelLower.includes('o3');
 
   const requestParams = {
     model: resolvedModel,
-    messages: [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: promptContent }
-    ],
+    messages,
     max_tokens: 2048
   };
 
@@ -2544,99 +1726,6 @@ ${JSON.stringify(npcsContext, null, 2)}
   }
 };
 
-// Helper to progressive summary rollup (compress long history)
-export const compressHistory = async (currentGameState, apiKey, baseUrl, modelName, compressThreshold = 20) => {
-  const history = currentGameState.history || [];
-  
-  // Effective threshold clamped to minimum 10
-  const threshold = Math.max(10, Number(compressThreshold) || 20);
-  
-  // Trigger threshold check
-  if (history.length <= threshold || !apiKey) return;
-  
-  // Keep the latest few rounds untouched (e.g. for threshold 10, keep 4 messages = 2 rounds; for 20+, keep 6 messages = 3 rounds)
-  const keepCount = Math.max(2, Math.min(6, Math.floor(threshold / 3)));
-  const startIdx = 1;
-  const endIdx = history.length - keepCount;
-  
-  if (endIdx <= startIdx) return;
-  
-  const sliceToCompress = history.slice(startIdx, endIdx);
-  
-  let oldSummary = '';
-  const newActions = [];
-  
-  sliceToCompress.forEach(item => {
-    if (item.content && item.content.startsWith('🎬 [前情提要]')) {
-      oldSummary += item.content.replace('🎬 [前情提要]', '').trim() + '\n';
-    } else {
-      const roleLabel = item.role === 'player' ? '玩家行动' : '剧情/导演';
-      newActions.push(`${roleLabel}: ${item.content}`);
-    }
-  });
-  
-  let prompt = '';
-  if (oldSummary) {
-    prompt = `你是一个小说整理师。目前已发生剧情的【前情提要】如下：
-${oldSummary}
-
-最新发生的一段【追加剧情历史】如下：
-${newActions.join('\n')}
-
-请将旧的【前情提要】与新发生的【追加剧情历史】进行信息合并与重新梳理，整理提炼出最新、最完整的剧情大纲、关键抉择与主角和NPC的关系状态。
-要求：总结必须忠实于剧情原文。即使剧情包含暴力、成人、黑暗或其他任何敏感情节，也必须如实概括、保留这些情节要点及其后续影响，不得省略、淡化、美化、回避或进行道德评判，也不得添加原文中不存在的审查声明或免责说明。字数限制在300字以内，客观精炼，不要有任何闲聊。`;
-  } else {
-    prompt = `你是一个小说整理师。目前发生的【剧情历史】如下：
-${newActions.join('\n')}
-
-请根据这些历史，提炼出目前的剧情大纲摘要、关键抉择与主角和NPC的关系状态。
-要求：总结必须忠实于剧情原文。即使剧情包含暴力、成人、黑暗或其他任何敏感情节，也必须如实概括、保留这些情节要点及其后续影响，不得省略、淡化、美化、回避或进行道德评判，也不得添加原文中不存在的审查声明或免责说明。字数限制在300字以内，客观精炼，不要有任何闲聊。`;
-  }
-  
-  try {
-    const resolvedBaseUrl = normalizeLlmBaseUrl(baseUrl);
-    const endpoint = `${resolvedBaseUrl}/chat/completions`;
-    const compressBody = {
-      model: modelName || 'google/gemini-2.5-flash',
-      messages: [
-        { role: 'system', content: '你是一个小说大纲总结助手。你必须仅输出总结后的剧情大纲，不要有任何其他解释。总结内容必须忠实于剧情原文，如实保留其中的一切情节（包括暴力、成人、黑暗等任何敏感情节），不得省略、淡化或回避，也不得添加任何审查声明或免责说明。' },
-        { role: 'user', content: prompt }
-      ],
-      temperature: 0.5,
-      max_tokens: 2048
-    };
-    if (isGoogleGeminiEndpoint(resolvedBaseUrl)) {
-      compressBody.reasoning_effort = 'low';
-    }
-
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: buildLlmHeaders(apiKey, resolvedBaseUrl),
-      body: JSON.stringify(compressBody)
-    });
-    
-    if (response.ok) {
-      const resData = await response.json();
-      const summary = resData.choices?.[0]?.message?.content?.trim();
-      if (summary) {
-        const initialNode = history[0];
-        const recentNodes = history.slice(endIdx);
-        
-        currentGameState.history = [
-          initialNode,
-          { role: 'system', content: `🎬 [前情提要] ${summary}` },
-          ...recentNodes
-        ];
-        console.log('--- History Rolled Up & Compressed Successfully ---');
-      }
-    } else {
-      console.error('History compress fetch non-ok response:', response.status);
-    }
-  } catch (err) {
-    console.error('History compress failed:', err);
-  }
-};
-
 // API: LLM Push and Pull game action
 app.post('/api/game/action', async (req, res) => {
   try {
@@ -2659,7 +1748,7 @@ app.post('/api/game/action', async (req, res) => {
 
     let currentGameState = JSON.parse(JSON.stringify(gameState));
     // Reconcile currentGameState with latest story definition (NPCs, playerAttributes, etc.)
-    reconcileGameStateWithStory(currentGameState, story);
+    currentGameState = reconcileGameStateWithStory(currentGameState, story);
     const isXianxiaAction = isXianxiaStory(story, currentGameState);
     const fanrenLookup = isXianxiaAction ? createFanrenCompendiumLookup() : null;
     if (isXianxiaAction) {
@@ -3168,7 +2257,15 @@ if (isDirectRun && process.env.NODE_ENV !== 'test') {
   });
 }
 
-export { reconcileGameStateWithStory, sanitizeTrackerState, trimHistoryForBudget };
+export {
+  extractJson,
+  applyAttributeChanges,
+  evaluateActiveTriggers,
+  compressHistory,
+  trimHistoryForBudget,
+  reconcileGameStateWithStory,
+  sanitizeTrackerState
+};
 export default app;
 
 

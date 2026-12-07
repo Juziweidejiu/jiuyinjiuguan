@@ -1,9 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   LAYER_LABELS,
   BRACKET_LAYER_RE,
@@ -42,8 +41,7 @@ import { lookupFanrenEntry } from '../utils/fanrenCompendium.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_ENGINE_PATH = path.join(__dirname, '../utils/dossierEngine.js');
 const CLIENT_ENGINE_PATH = path.join(__dirname, '../../client/src/utils/dossierEngine.js');
-
-const sha256 = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+const SHARED_ENGINE_PATH = path.join(__dirname, '../../shared/dossierEngine.js');
 
 const mockStory = {
   id: 'jiuyin_sandbox',
@@ -95,10 +93,28 @@ const mockCompendium = {
   }
 };
 
-test('双端同构：server 与 client dossierEngine.js SHA256 一致且零外部 import', () => {
-  const serverText = fs.readFileSync(SERVER_ENGINE_PATH, 'utf8');
-  assert.equal(/\bimport\s+/.test(serverText), false, 'dossierEngine.js 必须零外部 import 依赖');
-  assert.equal(sha256(SERVER_ENGINE_PATH), sha256(CLIENT_ENGINE_PATH));
+test('双端同构：shared/dossierEngine.js 零外部 import 且双端薄壳指向同一单源导出', async () => {
+  assert.equal(fs.existsSync(SHARED_ENGINE_PATH), true, 'shared/dossierEngine.js 必须存在');
+  const sharedText = fs.readFileSync(SHARED_ENGINE_PATH, 'utf8');
+  assert.ok(sharedText.trim().length > 0, 'shared/dossierEngine.js 不得为空');
+  assert.equal(/\bimport\s+/.test(sharedText), false, 'shared/dossierEngine.js 必须零外部 import 依赖');
+
+  const serverShellText = fs.readFileSync(SERVER_ENGINE_PATH, 'utf8');
+  const clientShellText = fs.readFileSync(CLIENT_ENGINE_PATH, 'utf8');
+  assert.match(serverShellText, /shared\/dossierEngine\.js/, 'server 壳文件必须指向 shared/dossierEngine.js');
+  assert.match(clientShellText, /shared\/dossierEngine\.js/, 'client 壳文件必须指向 shared/dossierEngine.js');
+
+  const [serverMod, clientMod] = await Promise.all([
+    import(pathToFileURL(SERVER_ENGINE_PATH).href),
+    import(pathToFileURL(CLIENT_ENGINE_PATH).href)
+  ]);
+  const serverKeys = Object.keys(serverMod).sort();
+  const clientKeys = Object.keys(clientMod).sort();
+  assert.ok(serverKeys.length > 0, 'dossierEngine.js 导出不得为空');
+  assert.deepEqual(serverKeys, clientKeys, '双端 dossierEngine.js 导出键必须完全一致');
+  for (const key of serverKeys) {
+    assert.equal(serverMod[key], clientMod[key], `双端 dossierEngine.js 导出成员 ${key} 引用必须严格相等`);
+  }
 });
 
 test('命名与火候工具：formatLayerLabel 越界钳位与 stripLayerSuffix 保留纯名', () => {

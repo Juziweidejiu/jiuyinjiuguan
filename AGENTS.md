@@ -4,10 +4,11 @@
 
 ## 1. 项目定位与目录职责
 - **定位**：AI 文字跑团（TRPG）引擎 + 《问剑九阴：初入江湖（开放沙盒）》孵化器，支持服务端模式与纯前端独立引擎（Android/离线）。
-- `server/`：Express 服务端、`server/index.js`（Director / Tracker / Summary / Illustration / Basic Auth）、`server/utils/gameState.js`、`server/stories/*.json`、`server/test/*.test.js`。
-- `client/`：React 19 + Vite 前端、`client/src/App.jsx`、`client/src/components/`、`client/src/services/standaloneEngine.js`、`client/src/styles/jiuyinTheme.css`。
+- `shared/`：双端单源共享引擎（`package.json` 声明 ESM；含 `gameState.js`、`chaosEngine.js`、`dossierEngine.js`、`jiuyinCompendium.js`、`fanrenCompendium.js`、`llmClient.js`、`turnRules.js`、`prompts.js`，零 Node/DOM 依赖）。
+- `server/`：Express 服务端、`server/index.js`（12 步回合编排 / Summary / ComfyUI / TTS / Basic Auth）、`server/utils/*`（5 组 `shared/` 1 行转发壳 + `codexOverlay`/`storyParser`/`ttsProxy`）、`server/stories/*.json`、`server/test/*.test.js`。
+- `client/`：React 19 + Vite 前端、`client/src/App.jsx`、`client/src/components/`、`client/src/services/gameClient.js` & `standaloneEngine.js`、`client/src/utils/*`（5 组 `shared/` 1 行转发壳 + TTS/存储工具）、`client/src/styles/jiuyinTheme.css`。
 - `scripts/`：工程与运维脚本（含 `comfy-tunnel.ps1`、`check-scope.mjs`）。
-- **双端对齐约束**：`server/utils/gameState.js` 与 `client/src/utils/gameState.js`、服务端 Director 与 `client/src/services/standaloneEngine.js` 涉及核心规则时须保持行为一致。
+- **双端对齐约束**：**优先修改 `shared/` 单源**（核心规则、数值钳制、Prompt 与 LLM 工具统一在 `shared/` 维护，严禁在 `server/utils/*` 或 `client/src/utils/*` 的 1 行转发壳写逻辑）；编排层 `server/index.js` 与 `client/src/services/standaloneEngine.js` 须保持 12 步流水线顺序一致。
 
 ## 2. 分层验证命令（Windows PowerShell）
 - **开发期快测（1~5s）**：
@@ -26,6 +27,7 @@
 5. **诚实汇报与证据闭环**：所有完成声明必须附带实际运行后的命令结果与文件范围核对。
 
 ## 4. Harness 文档索引
+- AI 功能速查与精准定位地图：[docs/engineering/FEATURE_MAP.md](./docs/engineering/FEATURE_MAP.md)
 - 权威任务与缺陷台账：[TODO.md](./TODO.md)
 - 当前迭代接力棒（≤ 100 行）：[docs/engineering/CURRENT_SPRINT.md](./docs/engineering/CURRENT_SPRINT.md)
 - 完整基线与回归红线：[docs/engineering/HARNESS_AND_BASELINE.md](./docs/engineering/HARNESS_AND_BASELINE.md)

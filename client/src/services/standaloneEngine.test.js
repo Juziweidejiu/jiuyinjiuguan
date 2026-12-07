@@ -1,6 +1,5 @@
 /* @vitest-environment jsdom */
 
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,7 +26,6 @@ import * as clientChaosEngine from '../utils/chaosEngine';
 import * as serverChaosEngine from '../../../server/utils/chaosEngine';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const sha256File = (relPath) => crypto.createHash('sha256').update(fs.readFileSync(path.resolve(__dirname, relPath))).digest('hex');
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -169,7 +167,7 @@ describe('standaloneEngine', () => {
     expect(directorSystemPrompt).toContain('此人来意不明，不可轻信');
     expect(directorSystemPrompt).toContain('暗中试探底细');
     expect(directorSystemPrompt).toContain('守住矿洞秘辛');
-    expect(directorSystemPrompt).toContain('"disposition": "wary"');
+    expect(directorSystemPrompt).toContain('"disposition":"wary"');
     expect(directorSystemPrompt).toContain('按剑戒备退后半步');
     expect(directorSystemPrompt).toContain('【测试天命铁律块】');
 
@@ -414,9 +412,32 @@ describe('standaloneEngine', () => {
     expect(lastDirector.content).toBe(result.storyText);
   });
 
-  it('verifies byte-for-byte SHA256 isomorphism for jiuyinCompendium.js and dossierEngine.js', () => {
-    expect(sha256File('../utils/jiuyinCompendium.js')).toBe(sha256File('../../../server/utils/jiuyinCompendium.js'));
-    expect(sha256File('../utils/dossierEngine.js')).toBe(sha256File('../../../server/utils/dossierEngine.js'));
+  it('verifies single-source isomorphism for jiuyinCompendium.js and dossierEngine.js', async () => {
+    for (const name of ['jiuyinCompendium', 'dossierEngine']) {
+      const sharedPath = path.resolve(__dirname, `../../../shared/${name}.js`);
+      expect(fs.existsSync(sharedPath)).toBe(true);
+      expect(fs.readFileSync(sharedPath, 'utf8').trim().length).toBeGreaterThan(0);
+    }
+
+    const [clientCompendium, serverCompendium, clientDossier, serverDossier] = await Promise.all([
+      import('../utils/jiuyinCompendium.js'),
+      import('../../../server/utils/jiuyinCompendium.js'),
+      import('../utils/dossierEngine.js'),
+      import('../../../server/utils/dossierEngine.js')
+    ]);
+
+    for (const [clientMod, serverMod] of [
+      [clientCompendium, serverCompendium],
+      [clientDossier, serverDossier]
+    ]) {
+      const clientKeys = Object.keys(clientMod).sort();
+      const serverKeys = Object.keys(serverMod).sort();
+      expect(clientKeys.length).toBeGreaterThan(0);
+      expect(clientKeys).toEqual(serverKeys);
+      for (const key of clientKeys) {
+        expect(clientMod[key]).toBe(serverMod[key]);
+      }
+    }
   });
 
   it('initializes empty playerDossier only for enableDossier / jiuyin_sandbox stories', () => {
@@ -532,7 +553,7 @@ describe('standaloneEngine', () => {
         mainConfig: { apiKey: 'test-key', baseUrl: 'https://api.example.com/v1' }
       });
       const trackerPrompt = JSON.parse(fetchMock.mock.calls[1][1].body).messages[0].content;
-      expect(trackerPrompt).toContain('主角只读武学行囊摘要');
+      expect(trackerPrompt).toContain('主角武学与行囊只读摘要');
       expect(trackerPrompt).toContain('降龙十八掌');
       expect(trackerPrompt).toContain('百炼钢剑');
       expect(tracked.playerDossier).toBeUndefined();
@@ -984,8 +1005,8 @@ describe('standaloneEngine', () => {
     const prompt1 = JSON.parse(fetchMock.mock.calls[0][1].body).messages[0].content;
     expect(prompt1).toContain('壮胆烧刀子');
     expect(prompt1).toContain('少林派');
-    expect(prompt1).toContain('攻击+10');
-    expect(prompt1).toContain('四档品阶装备/物品/动态 NPC 生成规则预算表');
+    expect(prompt1).toContain('攻+10');
+    expect(prompt1).toContain('四档器物与动态人物预算铁律');
 
     expect(res1.fateResult.consumedBuffIds.length).toBe(1);
     expect(res1.fateResult.modifierBreakdown.some(m => m.label === '兵刃态势' && m.value === 1)).toBe(true);

@@ -2,8 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   MARTIAL_SEED,
   NEIGONG_SEED,
@@ -18,19 +17,27 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_COMPENDIUM_PATH = path.join(__dirname, '../utils/jiuyinCompendium.js');
 const CLIENT_COMPENDIUM_PATH = path.join(__dirname, '../../client/src/utils/jiuyinCompendium.js');
+const SHARED_COMPENDIUM_PATH = path.join(__dirname, '../../shared/jiuyinCompendium.js');
 
 const L0_L1_BLACKLIST_RE = /灵气|灵力|灵脉|灵石|筑基|炼气|金丹|元婴|化神|渡劫|飞升|法宝|飞剑|雷劫|洞天福地|灵根|叮|宿主|系统面板|任务已发放|奖励已到账|恭喜宿主|签到|抽卡|氪金|属性点|经验值|魂穿|金币|银币|元宝|钻石|点券|魔力|法力值|血瓶|哥布林|史莱姆|超古代|远古文明|失落科技|先祖遗迹|青铜守卫|古代傀儡|瞳孔骤缩|倒吸一口凉气|桀桀|血雾弥漫|脑浆迸裂|嘴角勾起一抹弧度|恐怖如斯|气息暴涨|节节攀升|传世|走火入魔|石桥镇|六合行会|天工匠门|芦洲|漕帮|发条木甲|山魈|胶妖|箱魅/;
 const OUT_OF_LORE_RE = /(?:实|虚|架|怒)招|第\s*\d+\s*[层重阶]|[（(]\s*(?:一|二|三|四|五|六|七|八|九)重\s*[)）]|属性|相性|加成/;
 
-function sha256File(filePath) {
-  const buf = fs.readFileSync(filePath);
-  return crypto.createHash('sha256').update(buf).digest('hex');
-}
+test('双端典籍库单源同构一致（shared 存在且双端导出引用严格相等）', async () => {
+  assert.equal(fs.existsSync(SHARED_COMPENDIUM_PATH), true, 'shared/jiuyinCompendium.js 必须存在');
+  const sharedText = fs.readFileSync(SHARED_COMPENDIUM_PATH, 'utf8');
+  assert.ok(sharedText.trim().length > 0, 'shared/jiuyinCompendium.js 不得为空');
 
-test('双端典籍库文件内容逐字节一致（SHA256 相同）', () => {
-  const serverHash = sha256File(SERVER_COMPENDIUM_PATH);
-  const clientHash = sha256File(CLIENT_COMPENDIUM_PATH);
-  assert.equal(serverHash, clientHash);
+  const [serverMod, clientMod] = await Promise.all([
+    import(pathToFileURL(SERVER_COMPENDIUM_PATH).href),
+    import(pathToFileURL(CLIENT_COMPENDIUM_PATH).href),
+  ]);
+  const serverKeys = Object.keys(serverMod).sort();
+  const clientKeys = Object.keys(clientMod).sort();
+  assert.ok(serverKeys.length > 0, 'jiuyinCompendium.js 导出不得为空');
+  assert.deepEqual(serverKeys, clientKeys, '双端 jiuyinCompendium.js 导出键必须完全一致');
+  for (const key of serverKeys) {
+    assert.equal(serverMod[key], clientMod[key], `双端 jiuyinCompendium.js 导出成员 ${key} 引用必须严格相等`);
+  }
 });
 
 test('种子数量、精确 ID、必填字段与已拍板规则完整', () => {

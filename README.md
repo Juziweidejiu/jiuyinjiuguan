@@ -222,8 +222,9 @@ The launcher will automatically install dependencies, start the services, and op
 
 ### 📚 进阶开发者技术文档 (Developer Docs)
 
-- 📖 **[深度技术架构与开发文档 (TECHNICAL_DOCS.md)](docs/TECHNICAL_DOCS.md)**：架构设计、状态机推演流水线、REST API 规范与测试套件；
-- 📊 **[项目进度与演进里程碑 (PROJECT_PROGRESS.md)](docs/PROJECT_PROGRESS.md)**：开发演进历程与路线图。
+- 🗺️ **[AI 功能速查与精准定位地图 (FEATURE_MAP.md)](docs/engineering/FEATURE_MAP.md)**：`shared/` 单源架构、单回合 12 步推演流水线、核心玩法模块反查与排障索引；
+- 📦 **[公共模块与引擎登记表 (CODE_REGISTRY.md)](docs/engineering/CODE_REGISTRY.md)**：全仓共享层、服务端、前端组件与脚本导出清单；
+- 📋 **[当前迭代与待办台账 (TODO.md)](TODO.md)**：最新里程碑与 Backlog 追踪。
 
 ---
 

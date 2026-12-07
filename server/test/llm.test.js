@@ -1468,11 +1468,11 @@ test('dynamic attribute caps expand via realm/gear progression and reconcile leg
   };
 
   // 1. Legacy save reconciliation initializes missing caps and clamps safely
-  const legacyState = {
+  let legacyState = {
     playerAttributes: { hp: 100, neili: 50, karma: 60 },
     playerAttributeMax: { hp: 220, obsolete_key: 99 }
   };
-  reconcileGameStateWithStory(legacyState, story);
+  legacyState = reconcileGameStateWithStory(legacyState, story);
   assert.strictEqual(legacyState.playerAttributeMax.hp, 220);
   assert.strictEqual(legacyState.playerAttributeMax.neili, 300);
   assert.strictEqual(legacyState.playerAttributeMax.obsolete_key, undefined);
