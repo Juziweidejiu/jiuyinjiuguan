@@ -1623,7 +1623,12 @@ describe('StatusPanel & NPC Inner OS', () => {
     expect(craftDeltas).toContain('+3');
     expect(craftDeltas).toContain('-1');
 
-    // 2) 行迹页洞府折叠卡片：已布阵法、成熟灵田一键采收、空闲灵田展开播种、布设阵法
+    // 2) 行迹页不再挤占洞府卡片；切到独立「洞府」Tab 后展示已布阵法、成熟灵田一键采收、空闲灵田展开播种、布设阵法
+    expect(container.querySelector('.jy-abode-section')).toBeNull();
+    const abodeTab = screen.getByRole('tab', { name: '洞府' });
+    expect(abodeTab).toBeDefined();
+    fireEvent.click(abodeTab);
+
     expect(container.querySelector('.jy-abode-section')).not.toBeNull();
     expect(screen.getByText('洞府 · 青松坊市·青瓦小院')).toBeDefined();
     expect(screen.getByText('隔绝敛气阵')).toBeDefined();
@@ -1653,7 +1658,7 @@ describe('StatusPanel & NPC Inner OS', () => {
     expect(priceTags[0].getAttribute('title')).toContain('百宝阁收购');
     expect(priceTags[0].getAttribute('title')).toContain('鬼市');
 
-    // 4) 武侠模式完全不渲染洞府卡片与估价标签
+    // 4) 武侠模式完全不渲染洞府 Tab、洞府卡片与估价标签
     rerender(
       <StatusPanel
         enableDossier={true}
@@ -1666,9 +1671,89 @@ describe('StatusPanel & NPC Inner OS', () => {
         abode={abodeState}
       />
     );
+    expect(screen.queryByRole('tab', { name: '洞府' })).toBeNull();
     expect(container.querySelector('.jy-abode-section')).toBeNull();
     expect(container.querySelector('.jy-crafts-section')).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: '行囊' }));
     expect(container.querySelectorAll('.jy-price-tag').length).toBe(0);
+  });
+
+  it('Wave 2B-1: supports controlledTab, hideInternalTabs, onTabChange, abode fallback, and world map trigger', () => {
+    const onTabChange = vi.fn();
+    const onOpenWorldMap = vi.fn();
+    const abodeState = {
+      name: '青松坊市·青瓦小院',
+      tier: 1,
+      patrolTier: 1,
+      auraBonus: 0.1,
+      maxFormationSlots: 2,
+      formations: [{ id: 'form_1', name: '小聚灵阵', role: 'gather', tier: 1, status: 'active' }],
+      maxHerbPlots: 2,
+      maxHerbTier: 1,
+      plots: [
+        { slotIndex: 0, seedId: null, herbName: null, tier: 1, plantedTurn: 0, growTurns: 0, elapsedTurns: 0, soilFertility: 100, restTurnsLeft: 0 }
+      ]
+    };
+
+    const { container, rerender } = render(
+      <StatusPanel
+        enableDossier={true}
+        story={{ id: 'fanren_xiuxian', genre: 'xianxia' }}
+        storyKey="fanren_xiuxian"
+        currentLocation="青松坊市"
+        abode={abodeState}
+        hideInternalTabs={true}
+        controlledTab="abode"
+        onTabChange={onTabChange}
+        hasWorldMap={true}
+        onOpenWorldMap={onOpenWorldMap}
+      />
+    );
+
+    // hideInternalTabs 隐藏顶部横排 Tab 条，controlledTab="abode" 直接驱动洞府渲染
+    expect(container.querySelector('.jy-dossier-tabs')).toBeNull();
+    expect(container.querySelector('.jy-abode-section')).not.toBeNull();
+    expect(screen.getByText('洞府 · 青松坊市·青瓦小院')).toBeDefined();
+    expect(screen.getByText('小聚灵阵')).toBeDefined();
+
+    // controlledTab="stats" 时展示「舆图」按钮并触发 onOpenWorldMap
+    rerender(
+      <StatusPanel
+        enableDossier={true}
+        story={{ id: 'fanren_xiuxian', genre: 'xianxia' }}
+        storyKey="fanren_xiuxian"
+        currentLocation="青松坊市"
+        abode={abodeState}
+        hideInternalTabs={false}
+        controlledTab="stats"
+        onTabChange={onTabChange}
+        hasWorldMap={true}
+        onOpenWorldMap={onOpenWorldMap}
+      />
+    );
+    expect(container.querySelector('.jy-abode-section')).toBeNull();
+    const mapBtn = screen.getByRole('button', { name: '舆图' });
+    fireEvent.click(mapBtn);
+    expect(onOpenWorldMap).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('tab', { name: '洞府' }));
+    expect(onTabChange).toHaveBeenCalledWith('abode');
+
+    // 武侠/无洞府场景即使传入 controlledTab="abode" 也回退到 stats（行迹）且不渲染洞府 Tab
+    rerender(
+      <StatusPanel
+        enableDossier={true}
+        story={{ id: 'jiuyin_sandbox', genre: 'wuxia' }}
+        storyKey="jiuyin_sandbox"
+        currentLocation="临安城"
+        abode={abodeState}
+        controlledTab="abode"
+        hasWorldMap={false}
+      />
+    );
+    expect(screen.queryByRole('tab', { name: '洞府' })).toBeNull();
+    expect(container.querySelector('.jy-abode-section')).toBeNull();
+    expect(screen.getByText('行迹与志向')).toBeDefined();
+    expect(screen.queryByRole('button', { name: '舆图' })).toBeNull();
   });
 });

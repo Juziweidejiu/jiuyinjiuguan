@@ -73,6 +73,10 @@ import {
   buildDirectorPromptPayload,
   buildTrackerPromptPayload
 } from '../../../shared/prompts.js';
+import {
+  getStoryWorldMap,
+  resolveLocationNode
+} from '../../../shared/worldMap.js';
 
 export {
   normalizeLlmBaseUrl as normalizeBaseUrl,
@@ -895,6 +899,7 @@ export const executeAction = async ({
     history: Array.isArray(gameState?.history) ? [...gameState.history] : []
   }, story);
   const isXianxiaAction = isXianxiaStory(story, currentGameState);
+  const worldMap = getStoryWorldMap(story || currentGameState?.storyId);
   const fanrenLookup = isXianxiaAction ? createFanrenCompendiumLookup() : null;
   if (isXianxiaAction) {
     currentGameState = ensureXianxiaAbode(syncXianxiaNeigongLayers(currentGameState, fanrenLookup), story);
@@ -1295,6 +1300,9 @@ export const executeAction = async ({
       .filter(Boolean)
       .slice(0, 3);
     currentGameState.currentChoices = choices;
+    if (worldMap) {
+      currentGameState.mapState = resolveLocationNode(currentGameState.currentLocation, worldMap, currentGameState.mapState).nextMapState;
+    }
 
     return {
       gameState: currentGameState,
@@ -1376,6 +1384,9 @@ export const executeAction = async ({
     { text: "小心警惕地前行" }
   ];
   currentGameState.currentChoices = safeChoices;
+  if (worldMap) {
+    currentGameState.mapState = resolveLocationNode(currentGameState.currentLocation, worldMap, currentGameState.mapState).nextMapState;
+  }
 
   return {
     gameState: currentGameState,

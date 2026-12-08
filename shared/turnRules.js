@@ -15,6 +15,7 @@ import {
   normalizeName
 } from './dossierEngine.js';
 import { createFanrenCompendiumLookup } from './fanrenCompendium.js';
+import { getStoryWorldMap, createInitialMapState } from './worldMap.js';
 
 export const XIANXIA_MEDITATION_RE = /打坐|吐纳|闭关|炼化|运转|吸收药力|修炼|调息|引气/;
 export const XIANXIA_BREAKTHROUGH_RE = /筑基|结丹|凝丹|破境|冲关|突破瓶颈|大境界/;
@@ -303,6 +304,8 @@ export const buildInitialGameState = (story, options = {}) => {
     })
     .filter(Boolean);
 
+  const worldMap = getStoryWorldMap(safeStory) || getStoryWorldMap(storyId);
+
   const gameState = {
     storyId,
     title: safeStory.title || '',
@@ -333,6 +336,9 @@ export const buildInitialGameState = (story, options = {}) => {
     currentChoices,
     ...(isDossierEnabledStory(safeStory, null)
       ? { playerDossier: sanitizePlayerDossier(null, { storyId, genre: safeStory.genre }) }
+      : {}),
+    ...(worldMap
+      ? { mapState: createInitialMapState(worldMap, startNode.currentLocation || '') }
       : {})
   };
 

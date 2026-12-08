@@ -6,6 +6,10 @@ import StoryCreator from './components/StoryCreator';
 import ActionChoicesPanel from './components/ActionChoicesPanel';
 import StorySwitcherModal from './components/StorySwitcherModal';
 import LoadGameModal from './components/LoadGameModal';
+import DeskTopBar from './components/DeskTopBar';
+import WorldMapModal from './components/WorldMapModal';
+import MiniMapCard from './components/MiniMapCard';
+import { getStoryWorldMap } from './utils/worldMap';
 import { getStoredLLMConfig, saveLLMConfig, fetchAndSyncConfig, getStoredUiTheme, applyUiTheme } from './utils/storage';
 import { ttsPlayer } from './utils/ttsPlayer';
 import { reconcileGameStateWithStory, sanitizeTrackerState, isDossierEnabledStory } from './utils/gameState';
@@ -55,12 +59,6 @@ const extractCodexOverlayIds = (overlay) => {
   }
   return Array.from(new Set(ids));
 };
-
-const READING_FONT_MODES = [
-  { key: 'sans', label: '雅黑', title: '清朗雅黑（最清晰省眼）' },
-  { key: 'serif', label: '宋体', title: '书卷宋体（纸书小说感）' },
-  { key: 'kai', label: '楷韵', title: '古籍楷韵（古典墨卷感）' }
-];
 
 const STANCE_OPTIONS = [
   { value: 'cautious', label: '稳妥', hint: '求稳避险，算筹 +1，减缓变数攀升（Alt+1）' },
@@ -203,6 +201,12 @@ function App() {
   const [isStoryModalOpen, setIsStoryModalOpen] = useState(false);
   const [isLoadModalOpen, setIsLoadModalOpen] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [mobileSheetMode, setMobileSheetMode] = useState('dossier'); // 'dossier' | 'world'
+  const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
+  const [leftDeskTab, setLeftDeskTab] = useState('stats');
+  const [leftPanelOpen, setLeftPanelOpen] = useState(true);
+  const [rightPanelOpen, setRightPanelOpen] = useState(true);
+  const [isWorldMapOpen, setIsWorldMapOpen] = useState(false);
   const [isThreeColumnDesktop, setIsThreeColumnDesktop] = useState(() => (
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(min-width: 1280px)').matches
@@ -218,6 +222,7 @@ function App() {
       setIsThreeColumnDesktop(matches);
       if (matches) {
         setIsMobileSidebarOpen(false);
+        setIsMobileMoreOpen(false);
       }
     };
     handleChange(mediaQuery);
@@ -994,6 +999,34 @@ function App() {
   }, [gameState?.storyId, availableStories, globalAttributes]);
 
   const dossierEnabled = Boolean(gameState && isDossierEnabledStory(activeStoryDetail, gameState));
+  const activeWorldMap = useMemo(
+    () => getStoryWorldMap(activeStoryDetail || gameState?.storyId),
+    [activeStoryDetail, gameState?.storyId]
+  );
+  const isXianxiaStory = Boolean(
+    activeStoryDetail?.genre === 'xianxia'
+    || activeStoryDetail?.id === 'fanren_xiuxian'
+    || gameState?.storyId === 'fanren_xiuxian'
+    || gameState?.genre === 'xianxia'
+  );
+  const hasAbodeTab = Boolean(isXianxiaStory && dossierEnabled && gameState?.abode);
+
+  useEffect(() => {
+    if (!dossierEnabled && leftDeskTab !== 'stats') {
+      setLeftDeskTab('stats');
+    } else if (!hasAbodeTab && leftDeskTab === 'abode') {
+      setLeftDeskTab('stats');
+    }
+  }, [dossierEnabled, hasAbodeTab, leftDeskTab]);
+
+  const handleRailTabClick = useCallback((tabId) => {
+    if (leftDeskTab === tabId) {
+      setLeftPanelOpen((prev) => !prev);
+    } else {
+      setLeftDeskTab(tabId);
+      setLeftPanelOpen(true);
+    }
+  }, [leftDeskTab]);
 
   const activeChoices = useMemo(() => {
     if (Array.isArray(gameState?.currentChoices) && gameState.currentChoices.length > 0) {
@@ -1513,161 +1546,127 @@ function App() {
           {statusBanner.text}
         </div>
       )}
-      <header className="top-navbar">
-        <div className="top-navbar-left">
-          <button
-            type="button"
-            className="mobile-sidebar-toggle-btn hud-button hud-button-blue"
-            onClick={() => setIsMobileSidebarOpen(prev => !prev)}
-            title="查看角色卷宗与江湖名录"
-          >
-            📜 <span className="btn-text">卷宗</span>
-          </button>
-          <div className="app-logo">
-            <span className="jy-seal-mark" aria-hidden="true">卷</span>
-            <span className="logo-text">九阴跑团录</span>
-          </div>
-          {activeStoryTitle && (
-            <div className="active-story-badge" title={activeStoryTitle}>
-              <span>{activeStoryTitle}</span>
-            </div>
-          )}
-        </div>
-        <div className="top-navbar-right">
-          {/* Quick Font Size Controls */}
-          <div className="font-size-quick-ctrl" title="快捷调节叙事字号">
-            <button
-              type="button"
-              className="hud-button font-quick-btn"
-              onClick={() => {
-                const next = Math.max(12, chatFontSize - 1);
-                setChatFontSize(next);
-                saveLLMConfig({ ...getStoredLLMConfig(), chatFontSize: next });
-              }}
-              title="缩小字号 (A-)"
-              aria-label="缩小字号"
-            >
-              A-
-            </button>
-            <span
-              className="font-quick-badge"
-              onClick={() => setIsSettingsOpen(true)}
-              title="当前字号，点击进入排版设置"
-            >
-              {chatFontSize}px
-            </span>
-            <button
-              type="button"
-              className="hud-button font-quick-btn"
-              onClick={() => {
-                const next = Math.min(26, chatFontSize + 1);
-                setChatFontSize(next);
-                saveLLMConfig({ ...getStoredLLMConfig(), chatFontSize: next });
-              }}
-              title="放大字号 (A+)"
-              aria-label="放大字号"
-            >
-              A+
-            </button>
-            <button
-              type="button"
-              className="hud-button font-quick-btn font-family-quick-btn"
-              onClick={() => {
-                const idx = READING_FONT_MODES.findIndex(m => m.key === chatFontFamily);
-                const next = READING_FONT_MODES[(idx + 1) % READING_FONT_MODES.length].key;
-                setChatFontFamily(next);
-                saveLLMConfig({ ...getStoredLLMConfig(), chatFontFamily: next });
-              }}
-              title={`切换正文字体（当前：${(READING_FONT_MODES.find(m => m.key === chatFontFamily) || READING_FONT_MODES[0]).title}）`}
-              aria-label="切换阅读字体"
-            >
-              {(READING_FONT_MODES.find(m => m.key === chatFontFamily) || READING_FONT_MODES[0]).label}
-            </button>
-          </div>
-
-          <button
-            type="button"
-            className={`hud-button navbar-btn navbar-btn-tts ${ttsEnabled ? 'is-enabled' : 'is-muted'}`}
-            onClick={handleToggleTts}
-            aria-pressed={ttsEnabled}
-            title={ttsEnabled ? '关闭语音配音（当前：已开启）' : '开启语音配音（当前：已静音）'}
-          >
-            <span className="btn-icon">{ttsEnabled ? '🔊' : '🔇'}</span>
-            <span className="btn-text">{ttsEnabled ? '配音' : '静音'}</span>
-          </button>
-
-          <button
-            type="button"
-            className="hud-button navbar-btn jy-theme-toggle-btn"
-            onClick={() => setUiTheme(prev => (prev === 'gujuan' ? 'xuantan' : 'gujuan'))}
-            title="切换界面画卷风格（古卷苍黄 / 玄檀夜读）"
-          >
-            <span className="btn-icon">{uiTheme === 'gujuan' ? '🏮' : '📜'}</span>
-            <span className="btn-text">{uiTheme === 'gujuan' ? '玄檀' : '古卷'}</span>
-          </button>
-
-          <button
-            type="button"
-            className="hud-button navbar-btn jy-nav-btn-subtle navbar-btn-creator"
-            onClick={() => {
-              setCreatorStoryId(gameState?.storyId || '__new__');
-              setCurrentView('creator');
-              setIsMobileSidebarOpen(false);
-            }}
-            title="故事工坊 (可视化创作与节点编辑)"
-          >
-            <span className="btn-icon">🖋️</span> <span className="btn-text">工坊</span>
-          </button>
-          {gameState && (
-            <button
-              type="button"
-              className="hud-button navbar-btn jy-nav-btn-subtle navbar-btn-save"
-              onClick={saveGameProgress}
-              title="保存当前进度到本地与云端"
-            >
-              <span className="btn-icon">💾</span> <span className="btn-text">存档</span>
-            </button>
-          )}
-          <button
-            type="button"
-            className="hud-button navbar-btn jy-nav-btn-subtle navbar-btn-load"
-            onClick={() => {
-              setIsLoadModalOpen(true);
-              setIsMobileSidebarOpen(false);
-            }}
-            title="查看与读取历史存档"
-          >
-            <span className="btn-icon">⏳</span> <span className="btn-text">读档</span>
-          </button>
-          <button
-            type="button"
-            className="hud-button hud-button-blue navbar-btn navbar-btn-switch"
-            onClick={() => {
-              fetchStories();
-              setSelectedStoryId(gameState?.storyId || null);
-              setIsStoryModalOpen(true);
-              setIsMobileSidebarOpen(false);
-            }}
-            title="切换或导入剧本秘籍"
-          >
-            <span className="btn-icon">📂</span> <span className="btn-text">剧本</span>
-          </button>
-          <button
-            type="button"
-            className="hud-button hud-button-primary navbar-btn navbar-btn-settings"
-            onClick={() => {
-              setIsSettingsOpen(true);
-              setIsMobileSidebarOpen(false);
-            }}
-            title="大模型、界面排版与 ComfyUI 配置"
-          >
-            <span className="btn-icon">⚙️</span> <span className="btn-text">设置</span>
-          </button>
-        </div>
-      </header>
+      <DeskTopBar
+        storyTitle={activeStoryTitle}
+        currentLocation={gameState?.currentLocation || ''}
+        currentTime={gameState?.currentTime || ''}
+        hasWorldMap={Boolean(activeWorldMap)}
+        onOpenWorldMap={() => {
+          setIsWorldMapOpen(true);
+          setIsMobileSidebarOpen(false);
+          setIsMobileMoreOpen(false);
+        }}
+        ttsEnabled={ttsEnabled}
+        onToggleTts={handleToggleTts}
+        hasGameState={Boolean(gameState)}
+        onSaveGame={saveGameProgress}
+        uiTheme={uiTheme}
+        onChangeUiTheme={setUiTheme}
+        chatFontSize={chatFontSize}
+        onChangeFontSize={(nextSize) => {
+          setChatFontSize(nextSize);
+          saveLLMConfig({ ...getStoredLLMConfig(), chatFontSize: nextSize });
+        }}
+        chatFontFamily={chatFontFamily}
+        onChangeFontFamily={(nextFamily) => {
+          setChatFontFamily(nextFamily);
+          saveLLMConfig({ ...getStoredLLMConfig(), chatFontFamily: nextFamily });
+        }}
+        onOpenCreator={() => {
+          setCreatorStoryId(gameState?.storyId || '__new__');
+          setCurrentView('creator');
+          setIsMobileSidebarOpen(false);
+          setIsMobileMoreOpen(false);
+        }}
+        onOpenLoadModal={() => {
+          setIsLoadModalOpen(true);
+          setIsMobileSidebarOpen(false);
+          setIsMobileMoreOpen(false);
+        }}
+        onOpenStoryModal={() => {
+          fetchStories();
+          setSelectedStoryId(gameState?.storyId || null);
+          setIsStoryModalOpen(true);
+          setIsMobileSidebarOpen(false);
+          setIsMobileMoreOpen(false);
+        }}
+        onOpenSettings={() => {
+          setIsSettingsOpen(true);
+          setIsMobileSidebarOpen(false);
+          setIsMobileMoreOpen(false);
+        }}
+        onToggleMobileSidebar={() => {
+          setMobileSheetMode('dossier');
+          setIsMobileMoreOpen(false);
+          setIsMobileSidebarOpen((prev) => !prev);
+        }}
+      />
 
       {/* Main Container */}
-      <div className="main-container">
+      <div className="main-container jy-desk-workspace">
+        {/* Desktop 52px Vertical Left Rail */}
+        {isThreeColumnDesktop && (
+          <nav className="jy-left-rail" aria-label="书案卷签导航">
+            <button
+              type="button"
+              className={`jy-rail-tab ${leftPanelOpen && leftDeskTab === 'stats' ? 'is-active' : ''}`}
+              aria-pressed={leftPanelOpen && leftDeskTab === 'stats'}
+              title={leftPanelOpen && leftDeskTab === 'stats' ? '收起行迹面板' : '展开行迹面板'}
+              onClick={() => handleRailTabClick('stats')}
+            >
+              <span className="jy-rail-icon" aria-hidden="true">🪪</span>
+              <span className="jy-rail-label">行迹</span>
+            </button>
+            {dossierEnabled && (
+              <button
+                type="button"
+                className={`jy-rail-tab ${leftPanelOpen && leftDeskTab === 'martial' ? 'is-active' : ''}`}
+                aria-pressed={leftPanelOpen && leftDeskTab === 'martial'}
+                title={leftPanelOpen && leftDeskTab === 'martial' ? '收起功法面板' : '展开功法面板'}
+                onClick={() => handleRailTabClick('martial')}
+              >
+                <span className="jy-rail-icon" aria-hidden="true">⚔️</span>
+                <span className="jy-rail-label">功法</span>
+              </button>
+            )}
+            {dossierEnabled && (
+              <button
+                type="button"
+                className={`jy-rail-tab ${leftPanelOpen && leftDeskTab === 'gear' ? 'is-active' : ''}`}
+                aria-pressed={leftPanelOpen && leftDeskTab === 'gear'}
+                title={leftPanelOpen && leftDeskTab === 'gear' ? '收起行囊面板' : '展开行囊面板'}
+                onClick={() => handleRailTabClick('gear')}
+              >
+                <span className="jy-rail-icon" aria-hidden="true">🎒</span>
+                <span className="jy-rail-label">行囊</span>
+              </button>
+            )}
+            {hasAbodeTab && (
+              <button
+                type="button"
+                className={`jy-rail-tab ${leftPanelOpen && leftDeskTab === 'abode' ? 'is-active' : ''}`}
+                aria-pressed={leftPanelOpen && leftDeskTab === 'abode'}
+                title={leftPanelOpen && leftDeskTab === 'abode' ? '收起洞府面板' : '展开洞府面板'}
+                onClick={() => handleRailTabClick('abode')}
+              >
+                <span className="jy-rail-icon" aria-hidden="true">🏔️</span>
+                <span className="jy-rail-label">洞府</span>
+              </button>
+            )}
+            {activeWorldMap && (
+              <button
+                type="button"
+                className={`jy-rail-tab jy-rail-tab-map ${isWorldMapOpen ? 'is-active' : ''}`}
+                title="展开《五方山河图》舆图"
+                onClick={() => setIsWorldMapOpen(true)}
+              >
+                <span className="jy-rail-icon" aria-hidden="true">🗺️</span>
+                <span className="jy-rail-label">舆图</span>
+              </button>
+            )}
+          </nav>
+        )}
+
         {/* Mobile Sidebar Backdrop Overlay */}
         {isMobileSidebarOpen && (
           <div
@@ -1678,9 +1677,13 @@ function App() {
         )}
 
         {/* Sidebar */}
-        <aside className={`sidebar-wrapper sidebar-left ${isMobileSidebarOpen ? 'sidebar-mobile-open' : ''}`}>
+        <aside
+          className={`sidebar-wrapper sidebar-left ${isMobileSidebarOpen ? 'sidebar-mobile-open' : ''} ${isThreeColumnDesktop && !leftPanelOpen ? 'is-collapsed' : ''}`}
+        >
           <div className="sidebar-mobile-header">
-            <span className="sidebar-mobile-title">📊 角色与世界状态</span>
+            <span className="sidebar-mobile-title">
+              {mobileSheetMode === 'world' ? '🧭 世局与舆图' : '📜 角色卷册'}
+            </span>
             <button
               type="button"
               className="sidebar-mobile-close-btn"
@@ -1690,6 +1693,20 @@ function App() {
               ✕
             </button>
           </div>
+          {!isThreeColumnDesktop && mobileSheetMode === 'world' && activeWorldMap && (
+            <MiniMapCard
+              worldMap={activeWorldMap}
+              mapState={gameState?.mapState}
+              worldClocks={gameState?.worldClocks || []}
+              turnCount={gameState?.turnCount ?? 0}
+              currentTime={gameState?.currentTime || ''}
+              abode={gameState?.abode || null}
+              onOpenMap={() => {
+                setIsMobileSidebarOpen(false);
+                setIsWorldMapOpen(true);
+              }}
+            />
+          )}
           <StatusPanel
             playerAttributes={gameState?.playerAttributes || {}}
             playerAttributeMax={gameState?.playerAttributeMax || {}}
@@ -1712,7 +1729,15 @@ function App() {
             activeNpcs={gameState?.activeNpcs}
             chaosLevel={gameState?.chaosLevel ?? 20}
             worldClocks={gameState?.worldClocks || []}
-            layoutMode={isThreeColumnDesktop ? 'character' : 'full'}
+            layoutMode={isThreeColumnDesktop ? 'character' : (mobileSheetMode === 'world' ? 'world' : 'character')}
+            controlledTab={leftDeskTab}
+            onTabChange={setLeftDeskTab}
+            hideInternalTabs={isThreeColumnDesktop}
+            hasWorldMap={Boolean(activeWorldMap)}
+            onOpenWorldMap={() => {
+              setIsMobileSidebarOpen(false);
+              setIsWorldMapOpen(true);
+            }}
             storyKey={storyKey}
             drawingStatus={drawingStatus}
             enableDossier={dossierEnabled}
@@ -1734,6 +1759,16 @@ function App() {
 
         {/* Central Game Console */}
         <main className="console-wrapper">
+          {isThreeColumnDesktop && !rightPanelOpen && (
+            <button
+              type="button"
+              className="jy-right-expand-pill"
+              onClick={() => setRightPanelOpen(true)}
+              title="展开右侧世局与舆图栏"
+            >
+              ◂ 展开世局
+            </button>
+          )}
           {/* Message Log History */}
           <div className="chat-log">
             {errorMsg && (
@@ -2050,7 +2085,34 @@ function App() {
         </main>
 
         {isThreeColumnDesktop && (
-          <aside className="sidebar-wrapper sidebar-right" aria-label="江湖局势">
+          <aside
+            className={`sidebar-wrapper sidebar-right ${!rightPanelOpen ? 'is-collapsed' : ''}`}
+            aria-label="江湖局势"
+          >
+            <div className="jy-right-panel-header">
+              <span className="jy-right-panel-title">
+                {activeWorldMap ? '🧭 世局与舆图' : '🧭 江湖世局'}
+              </span>
+              <button
+                type="button"
+                className="jy-right-collapse-btn"
+                onClick={() => setRightPanelOpen(false)}
+                title="收起右侧世局栏，进入宽幅沉浸阅读"
+              >
+                收起 ▸
+              </button>
+            </div>
+            {activeWorldMap && (
+              <MiniMapCard
+                worldMap={activeWorldMap}
+                mapState={gameState?.mapState}
+                worldClocks={gameState?.worldClocks || []}
+                turnCount={gameState?.turnCount ?? 0}
+                currentTime={gameState?.currentTime || ''}
+                abode={gameState?.abode || null}
+                onOpenMap={() => setIsWorldMapOpen(true)}
+              />
+            )}
             <WorldSituationPanel
               npcs={gameState?.npcs || {}}
               activeNpcs={gameState?.activeNpcs}
@@ -2066,53 +2128,206 @@ function App() {
         )}
       </div>
 
-      {/* Mobile Bottom Navigation Bar */}
-      <nav className="mobile-bottom-nav">
+      {/* Mobile More Sheet */}
+      {isMobileMoreOpen && (
+        <>
+          <div
+            className="jy-mobile-more-backdrop"
+            onClick={() => setIsMobileMoreOpen(false)}
+          />
+          <div className="jy-mobile-more-sheet" role="menu" aria-label="更多操作">
+            <div className="jy-mobile-more-grid">
+              {gameState && (
+                <button
+                  type="button"
+                  className="jy-mobile-more-btn"
+                  onClick={() => {
+                    setIsMobileMoreOpen(false);
+                    saveGameProgress();
+                    triggerHaptic(20);
+                  }}
+                >
+                  <span>💾</span>
+                  <span>保存进度</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="jy-mobile-more-btn"
+                onClick={() => {
+                  setUiTheme((prev) => (prev === 'gujuan' ? 'xuantan' : 'gujuan'));
+                  triggerHaptic(12);
+                }}
+              >
+                <span>{uiTheme === 'gujuan' ? '🏮' : '📜'}</span>
+                <span>{uiTheme === 'gujuan' ? '玄檀夜读' : '古卷苍黄'}</span>
+              </button>
+              <button
+                type="button"
+                className="jy-mobile-more-btn"
+                onClick={() => {
+                  setIsMobileMoreOpen(false);
+                  setIsLoadModalOpen(true);
+                }}
+              >
+                <span>⏳</span>
+                <span>读取存档</span>
+              </button>
+              <button
+                type="button"
+                className="jy-mobile-more-btn"
+                onClick={() => {
+                  setIsMobileMoreOpen(false);
+                  fetchStories();
+                  setSelectedStoryId(gameState?.storyId || null);
+                  setIsStoryModalOpen(true);
+                }}
+              >
+                <span>📂</span>
+                <span>切换剧本</span>
+              </button>
+              <button
+                type="button"
+                className="jy-mobile-more-btn"
+                onClick={() => {
+                  setIsMobileMoreOpen(false);
+                  setCreatorStoryId(gameState?.storyId || '__new__');
+                  setCurrentView('creator');
+                }}
+              >
+                <span>🖋️</span>
+                <span>故事工坊</span>
+              </button>
+              <button
+                type="button"
+                className="jy-mobile-more-btn"
+                onClick={() => {
+                  setIsMobileMoreOpen(false);
+                  setIsSettingsOpen(true);
+                }}
+              >
+                <span>⚙️</span>
+                <span>系统设置</span>
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Mobile Bottom 5-Key Navigation Bar */}
+      <nav className="mobile-bottom-nav jy-mobile-nav-5" aria-label="移动端主导航">
         <button
           type="button"
-          className={`bottom-nav-item ${!isMobileSidebarOpen ? 'active' : ''}`}
+          className={`bottom-nav-item ${!isMobileSidebarOpen && !isWorldMapOpen && !isMobileMoreOpen ? 'active' : ''}`}
           onClick={() => {
             setIsMobileSidebarOpen(false);
+            setIsMobileMoreOpen(false);
+            setIsWorldMapOpen(false);
             triggerHaptic(15);
           }}
         >
           <span className="bottom-nav-icon">💬</span>
-          <span className="bottom-nav-label">剧情对话</span>
+          <span className="bottom-nav-label">剧情</span>
         </button>
         <button
           type="button"
-          className={`bottom-nav-item ${isMobileSidebarOpen ? 'active' : ''}`}
+          className={`bottom-nav-item ${isMobileSidebarOpen && mobileSheetMode === 'dossier' ? 'active' : ''}`}
           onClick={() => {
-            setIsMobileSidebarOpen(prev => !prev);
+            setIsMobileMoreOpen(false);
+            if (isMobileSidebarOpen && mobileSheetMode === 'dossier') {
+              setIsMobileSidebarOpen(false);
+            } else {
+              setMobileSheetMode('dossier');
+              setIsMobileSidebarOpen(true);
+            }
             triggerHaptic(15);
           }}
         >
-          <span className="bottom-nav-icon">📊</span>
-          <span className="bottom-nav-label">角色状态</span>
+          <span className="bottom-nav-icon">📜</span>
+          <span className="bottom-nav-label">卷册</span>
         </button>
+        {activeWorldMap ? (
+          <button
+            type="button"
+            className={`bottom-nav-item ${isWorldMapOpen ? 'active' : ''}`}
+            onClick={() => {
+              setIsMobileSidebarOpen(false);
+              setIsMobileMoreOpen(false);
+              setIsWorldMapOpen(true);
+              triggerHaptic(15);
+            }}
+          >
+            <span className="bottom-nav-icon">🗺️</span>
+            <span className="bottom-nav-label">舆图</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={`bottom-nav-item ${isLoadModalOpen ? 'active' : ''}`}
+            onClick={() => {
+              setIsMobileSidebarOpen(false);
+              setIsMobileMoreOpen(false);
+              setIsLoadModalOpen(true);
+              triggerHaptic(15);
+            }}
+          >
+            <span className="bottom-nav-icon">⏳</span>
+            <span className="bottom-nav-label">读档</span>
+          </button>
+        )}
         <button
           type="button"
-          className="bottom-nav-item"
+          className={`bottom-nav-item ${isMobileSidebarOpen && mobileSheetMode === 'world' ? 'active' : ''}`}
           onClick={() => {
-            handleSaveCurrentGame();
-            triggerHaptic(25);
-          }}
-        >
-          <span className="bottom-nav-icon">💾</span>
-          <span className="bottom-nav-label">保存进度</span>
-        </button>
-        <button
-          type="button"
-          className="bottom-nav-item"
-          onClick={() => {
-            setIsSettingsOpen(true);
+            setIsMobileMoreOpen(false);
+            if (isMobileSidebarOpen && mobileSheetMode === 'world') {
+              setIsMobileSidebarOpen(false);
+            } else {
+              setMobileSheetMode('world');
+              setIsMobileSidebarOpen(true);
+            }
             triggerHaptic(15);
           }}
         >
-          <span className="bottom-nav-icon">⚙️</span>
-          <span className="bottom-nav-label">系统设置</span>
+          <span className="bottom-nav-icon">🧭</span>
+          <span className="bottom-nav-label">世局</span>
+        </button>
+        <button
+          type="button"
+          className={`bottom-nav-item ${isMobileMoreOpen ? 'active' : ''}`}
+          onClick={() => {
+            setIsMobileSidebarOpen(false);
+            setIsMobileMoreOpen((prev) => !prev);
+            triggerHaptic(15);
+          }}
+        >
+          <span className="bottom-nav-icon">⋯</span>
+          <span className="bottom-nav-label">更多</span>
         </button>
       </nav>
+
+      {/* World Map Centered Modal */}
+      <WorldMapModal
+        isOpen={isWorldMapOpen}
+        onClose={() => setIsWorldMapOpen(false)}
+        worldMap={activeWorldMap}
+        mapState={gameState?.mapState}
+        worldClocks={gameState?.worldClocks || []}
+        turnCount={gameState?.turnCount ?? 0}
+        currentTime={gameState?.currentTime || ''}
+        currentLocation={gameState?.currentLocation || ''}
+        neili={gameState?.playerAttributes?.neili ?? 0}
+        abode={gameState?.abode || null}
+        onSelectTravel={(text) => {
+          setActionInput(text);
+          setIsWorldMapOpen(false);
+          if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+            window.requestAnimationFrame(() => actionInputRef.current?.focus());
+          } else {
+            actionInputRef.current?.focus();
+          }
+        }}
+      />
 
       {/* Story Switcher Modal */}
       <StorySwitcherModal

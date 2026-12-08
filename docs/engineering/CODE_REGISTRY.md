@@ -18,6 +18,7 @@
 | `shared/llmClient.js` | 双端同构 LLM HTTP 辅助与上下文预算管理（URL 归一化、Gemini/OpenRouter 请求头、容错 JSON 提取、历史裁剪与渐进摘要压缩） | `NON_RETRYABLE_STATUSES`、`MAX_HISTORY_CONTEXT_CHARS`、`sleepMs`、`normalizeLlmBaseUrl`、`isGoogleGeminiEndpoint`、`buildLlmHeaders`、`extractJson`、`trimHistoryForBudget`、`compressHistory` |
 | `shared/turnRules.js` | 双端同构回合核心规则（修仙打坐预结算、功法倍率与虚拟 Buff 组装、初始状态构建、属性变更应用与触发器判定） | `XIANXIA_MEDITATION_RE`、`XIANXIA_BREAKTHROUGH_RE`、`isXianxiaStory`、`getActiveXianxiaNeigong`、`getXianxiaEffectiveCultivationRate`、`settleXianxiaMeditationPreTurn`、`buildXianxiaEffectiveRollBuffs`、`buildInitialGameState`、`applyAttributeChanges`、`evaluateActiveTriggers` |
 | `shared/prompts.js` | 双端同构 Prompt 模板拼装（实时账本/百艺/图谱/待炼化药力预算块、Director 导演上下文与 Tracker 追踪器载荷） | `buildDossierRuleBudgetBlock`、`buildDirectorPromptPayload`、`buildTrackerDossierSummary`、`buildTrackerPromptPayload` |
+| `shared/worldMap.js` | 双端同构世界/区域舆图单源引擎（《五方山河图》5 大域、松川 9 节点、14 条拓扑边、4 类动态秘境、老存档懒迁移、自由文本归口与防幻觉地理 Prompt 预算） | `FANREN_WORLD_MAP`、`getStoryWorldMap`、`createInitialMapState`、`sanitizeMapState`、`resolveLocationNode`、`computeSecretSiteStates`、`getNodeAlerts`、`computeTravelEstimate`、`buildWorldMapPromptBlock`、`formatTravelActionText` |
 
 ---
 
@@ -51,6 +52,7 @@
 | `client/src/utils/jiuyinCompendium.js` | `shared/jiuyinCompendium.js` 的 1 行薄转发壳（`export * from '../../../shared/jiuyinCompendium.js'`，严禁在此写业务） | 转发 `shared/jiuyinCompendium.js` 全量导出 |
 | `client/src/utils/fanrenCompendium.js` | `shared/fanrenCompendium.js` 的 1 行薄转发壳（`export * from '../../../shared/fanrenCompendium.js'`，严禁在此写业务） | 转发 `shared/fanrenCompendium.js` 全量导出 |
 | `client/src/utils/dossierEngine.js` | `shared/dossierEngine.js` 的 1 行薄转发壳（`export * from '../../../shared/dossierEngine.js'`，严禁在此写业务） | 转发 `shared/dossierEngine.js` 全量导出 |
+| `client/src/utils/worldMap.js` | `shared/worldMap.js` 的 1 行薄转发壳（`export * from '../../../shared/worldMap.js'`，严禁在此写业务） | 转发 `shared/worldMap.js` 全量导出 |
 | `client/src/utils/storage.js` | 浏览器本地配置（API/Tracker/ComfyUI/TTS/主题/字体字号）读写与自动纠偏 | `getStoredLLMConfig`、`saveLLMConfig`、`fetchAndSyncConfig`、`TTS_PROVIDER_DEFAULTS`、`DEFAULT_TTS_CONFIG`、`normalizeTtsConfig` |
 | `client/src/utils/ttsSegmenter.js` | 叙事文本 Markdown 剥离与旁白（`narrator`）/对白（`dialogue`）双声线语音切片器 | `cleanNarrativeForTts`、`segmentNarrativeToVoiceChunks` |
 | `client/src/utils/ttsPlayer.js` | 双声线并发预加载音频队列播放器（代理优先自动回落直连、手势解锁、`AbortController` 停播与对象 URL 释放） | `resolveChunkVoice`、`buildDirectTtsRequest`、`createTtsPlayer`、`ttsPlayer` |
@@ -62,7 +64,10 @@
 
 | 文件路径 | 职责说明 | 关键导出 |
 | :--- | :--- | :--- |
-| `client/src/App.jsx` | 主舞台精简接线层（导航栏快捷切换、剧情消息流、ComfyUI 生图与 TTS 播控；在线/离线操作委托 `gameClient.js`，读档与换剧本拆入独立弹窗组件） | `App`、`READING_FONT_MODES` |
+| `client/src/App.jsx` | 主舞台精简接线层（UI 2.0 沉浸书案布局：左侧竖排卷签导航轨与可折叠面板、剧情消息流、右侧世局与迷你舆图、手机 5 键导航、ComfyUI 生图与 TTS 播控） | `App`、`READING_FONT_MODES` |
+| `client/src/components/DeskTopBar.jsx` | UI 2.0 极简 48px 顶部栏组件（卷名印章、可点定位胶囊直达舆图、高频按钮与「书案」收纳下拉菜单） | `DeskTopBar` |
+| `client/src/components/WorldMapModal.jsx` | 《五方山河图》居中可交互舆图大浮层（五方总览↔松川详图切换、宋画水墨底图与 SVG 优雅降级、节点/路径/动态秘境/洞府标与地标签卡启程回填） | `WorldMapModal` |
+| `client/src/components/MiniMapCard.jsx` | 右侧栏顶部迷你松川缩略舆图卡（展示当前节点、直连邻近点与秘境预警，点击展开《五方山河图》） | `MiniMapCard` |
 | `client/src/components/LoadGameModal.jsx` | 游戏存档管理器弹窗组件（展示本地/云端存档列表，支持一键读档与删除存档） | `LoadGameModal` |
 | `client/src/components/StorySwitcherModal.jsx` | 剧本切换与 Markdown 剧本导入弹窗组件（剧本列表、当前存档衔接、新开冒险、导入校验与跳转工坊） | `StorySwitcherModal` |
 | `client/src/components/ActionChoicesPanel.jsx` | 古卷 A/B/C + 自定义末项行动抉择面板（支持折叠收起、点选直接行事、填入输入框微调与聚焦自定义输入） | `ActionChoicesPanel` |

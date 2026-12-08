@@ -74,6 +74,11 @@ import {
   buildDirectorPromptPayload,
   buildTrackerPromptPayload
 } from '../shared/prompts.js';
+import {
+  getStoryWorldMap,
+  resolveLocationNode,
+  sanitizeMapState
+} from '../shared/worldMap.js';
 export { getEffectiveAttrMax, applyAttributeMaxChanges };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1963,6 +1968,7 @@ app.post('/api/game/action', async (req, res) => {
     // Reconcile currentGameState with latest story definition (NPCs, playerAttributes, etc.)
     currentGameState = reconcileGameStateWithStory(currentGameState, story);
     const isXianxiaAction = isXianxiaStory(story, currentGameState);
+    const worldMap = getStoryWorldMap(story || currentGameState?.storyId);
     const fanrenLookup = isXianxiaAction ? createFanrenCompendiumLookup() : null;
     if (isXianxiaAction) {
       currentGameState = ensureXianxiaAbode(syncXianxiaNeigongLayers(currentGameState, fanrenLookup), story);
@@ -2371,6 +2377,10 @@ app.post('/api/game/action', async (req, res) => {
         .filter(Boolean)
         .slice(0, 3);
       currentGameState.currentChoices = choices;
+      if (worldMap) {
+        const sanitizedMap = sanitizeMapState(currentGameState.mapState, worldMap, currentGameState.currentLocation);
+        currentGameState.mapState = resolveLocationNode(currentGameState.currentLocation, worldMap, sanitizedMap).nextMapState;
+      }
 
       return res.json({
         gameState: currentGameState,
@@ -2443,6 +2453,10 @@ app.post('/api/game/action', async (req, res) => {
       { text: "小心警惕地前行" }
     ];
     currentGameState.currentChoices = safeChoices;
+    if (worldMap) {
+      const sanitizedMap = sanitizeMapState(currentGameState.mapState, worldMap, currentGameState.currentLocation);
+      currentGameState.mapState = resolveLocationNode(currentGameState.currentLocation, worldMap, sanitizedMap).nextMapState;
+    }
 
     return res.json({
       gameState: currentGameState,

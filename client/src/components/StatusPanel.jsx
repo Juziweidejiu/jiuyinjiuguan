@@ -25,6 +25,7 @@ const SECT_RANK_LABELS = {
 };
 
 const NEGATIVE_ATTR_KEYS = new Set(['injury', 'karma', 'notoriety']);
+const VALID_DOSSIER_TABS = new Set(['stats', 'martial', 'gear', 'abode']);
 
 const ABODE_FORMATION_ROLE_LABELS = {
   conceal: '隐匿',
@@ -115,7 +116,12 @@ export function StatusPanel({
   onPlantAbodeHerb,
   onHarvestAbodeHerb,
   abodeBusy = false,
-  abodeFeedback = ''
+  abodeFeedback = '',
+  controlledTab = null,
+  onTabChange = null,
+  hideInternalTabs = false,
+  hasWorldMap = false,
+  onOpenWorldMap = null
 }) {
   const [activeTab, setActiveTab] = useState('stats');
   const [craftsExpanded, setCraftsExpanded] = useState(true);
@@ -132,7 +138,6 @@ export function StatusPanel({
 
   const showCharacter = layoutMode !== 'world';
   const showWorld = layoutMode !== 'character';
-  const currentTab = enableDossier ? activeTab : 'stats';
 
   const emptyDossier = createEmptyPlayerDossier();
   const safeDossier = playerDossier && typeof playerDossier === 'object'
@@ -199,17 +204,31 @@ export function StatusPanel({
         }))
     : [];
 
+  const hasAbode = Boolean(isXianxia && enableDossier && safeAbode && abodeDefense);
+  const hasValidControlledTab = typeof controlledTab === 'string' && VALID_DOSSIER_TABS.has(controlledTab);
+  const requestedTab = hasValidControlledTab ? controlledTab : activeTab;
+  const resolvedTab = requestedTab === 'abode' && !hasAbode ? 'stats' : requestedTab;
+  const currentTab = enableDossier ? resolvedTab : 'stats';
+
+  const handleTabSelect = (tabKey) => {
+    setActiveTab(tabKey);
+    if (typeof onTabChange === 'function') {
+      onTabChange(tabKey);
+    }
+  };
+
   const tabs = [
     { key: 'stats', label: '行迹' },
     { key: 'martial', label: isXianxia ? '功法' : '武学' },
-    { key: 'gear', label: isXianxia ? '储物袋' : '行囊' }
+    { key: 'gear', label: isXianxia ? '储物袋' : '行囊' },
+    ...(hasAbode ? [{ key: 'abode', label: '洞府' }] : [])
   ];
 
   return (
     <div className="status-panel hud-panel">
       {showCharacter && (
         <>
-          {enableDossier && (
+          {enableDossier && !hideInternalTabs && (
             <div className="jy-dossier-tabs" role="tablist" aria-label="卷宗页签">
               {tabs.map((tab) => {
                 const isActive = currentTab === tab.key;
@@ -220,7 +239,7 @@ export function StatusPanel({
                     role="tab"
                     aria-selected={isActive}
                     className={`jy-dossier-tab${isActive ? ' active' : ''}`}
-                    onClick={() => setActiveTab(tab.key)}
+                    onClick={() => handleTabSelect(tab.key)}
                   >
                     {tab.label}
                   </button>
@@ -244,7 +263,24 @@ export function StatusPanel({
               </div>
               <div className="jy-meta-pair">
                 <span className="jy-meta-key">所在</span>
-                <span className="jy-meta-val-loc">{currentLocation}</span>
+                {hasWorldMap && onOpenWorldMap ? (
+                  <span
+                    className="jy-meta-val-loc-wrap"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', justifyContent: 'flex-end' }}
+                  >
+                    <span className="jy-meta-val-loc">{currentLocation}</span>
+                    <button
+                      type="button"
+                      className="jy-dossier-mini-btn"
+                      onClick={() => onOpenWorldMap()}
+                      title="查看江湖舆图"
+                    >
+                      舆图
+                    </button>
+                  </span>
+                ) : (
+                  <span className="jy-meta-val-loc">{currentLocation}</span>
+                )}
               </div>
               <div className="jy-goal-block">
                 <span className="jy-goal-label">当前志向</span>
@@ -452,8 +488,43 @@ export function StatusPanel({
               )}
             </div>
           )}
-          {/* Xianxia Abode Collapsible Card (Plan A) */}
-          {isXianxia && enableDossier && safeAbode && abodeDefense && (
+            </>
+          )}
+
+          {currentTab === 'martial' && (
+            <DossierMartialTab
+              martialArts={safeDossier.martialArts}
+              neigong={safeDossier.neigong}
+              blueprints={safeDossier.blueprints}
+              pendingRefinement={gameState?.pendingRefinement || null}
+              playerNeili={Number(currentNeili) || 0}
+              onSwitchNeigong={onSwitchNeigong}
+              onPreviewRespecNeigong={onPreviewRespecNeigong}
+              onRespecNeigong={onRespecNeigong}
+              onQuickInsert={onQuickInsert}
+              isXianxia={isXianxia}
+            />
+          )}
+
+          {currentTab === 'gear' && (
+            <DossierGearTab
+              equipment={safeDossier.equipment}
+              bag={safeDossier.bag}
+              onEquipGear={onEquipGear}
+              onUnequipSlot={onUnequipSlot}
+              onQuickInsert={onQuickInsert}
+              onUseItem={onUseItem}
+              onDiscardItem={onDiscardItem}
+              onPromoteCodex={onPromoteCodex}
+              promotedCodexIds={promotedCodexIds}
+              story={story}
+              gameState={gameState}
+              storyKey={storyKey}
+              isXianxia={isXianxia}
+            />
+          )}
+
+          {currentTab === 'abode' && hasAbode && (
             <div className="status-section jy-abode-section">
               <button
                 type="button"
@@ -673,41 +744,6 @@ export function StatusPanel({
                 </div>
               )}
             </div>
-          )}
-            </>
-          )}
-
-          {currentTab === 'martial' && (
-            <DossierMartialTab
-              martialArts={safeDossier.martialArts}
-              neigong={safeDossier.neigong}
-              blueprints={safeDossier.blueprints}
-              pendingRefinement={gameState?.pendingRefinement || null}
-              playerNeili={Number(currentNeili) || 0}
-              onSwitchNeigong={onSwitchNeigong}
-              onPreviewRespecNeigong={onPreviewRespecNeigong}
-              onRespecNeigong={onRespecNeigong}
-              onQuickInsert={onQuickInsert}
-              isXianxia={isXianxia}
-            />
-          )}
-
-          {currentTab === 'gear' && (
-            <DossierGearTab
-              equipment={safeDossier.equipment}
-              bag={safeDossier.bag}
-              onEquipGear={onEquipGear}
-              onUnequipSlot={onUnequipSlot}
-              onQuickInsert={onQuickInsert}
-              onUseItem={onUseItem}
-              onDiscardItem={onDiscardItem}
-              onPromoteCodex={onPromoteCodex}
-              promotedCodexIds={promotedCodexIds}
-              story={story}
-              gameState={gameState}
-              storyKey={storyKey}
-              isXianxia={isXianxia}
-            />
           )}
         </>
       )}

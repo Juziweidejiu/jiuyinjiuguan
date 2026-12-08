@@ -1,4 +1,5 @@
 import { sanitizePlayerDossier } from './dossierEngine.js';
+import { getStoryWorldMap, sanitizeMapState } from './worldMap.js';
 
 export const VALID_DISPOSITIONS = new Set(['friendly', 'neutral', 'wary', 'hostile']);
 export const VALID_NPC_TIERS = new Set(['mortal', 'novice', 'adept', 'master', 'grandmaster']);
@@ -251,6 +252,12 @@ export function reconcileGameStateWithStory(currentGameState, story) {
     if (dossierOpts.storyId === 'fanren_xiuxian' || dossierOpts.genre === 'xianxia') {
       backfillXianxiaStarterArts(nextState, story, dossierOpts);
     }
+  }
+
+  // 6. Reconcile worldMap state for xianxia / map-enabled stories (lazy migration for legacy saves)
+  const worldMap = getStoryWorldMap(story || nextState?.storyId);
+  if (worldMap) {
+    nextState.mapState = sanitizeMapState(nextState.mapState, worldMap, nextState.currentLocation);
   }
 
   return nextState;

@@ -7,7 +7,12 @@
 
 ## 进行中 / 当前排期（P0 / P1）
 
-_暂无进行中 P0 / P1 任务。_
+- [x] **FIX-016**（P1 · Red-Team QA `CHANGES_REQUESTED`）：`shared/worldMap.js` `buildWorldMapPromptBlock` 第 953 行读取 `gameState?.attributes?.neili`，但全项目 `gameState` 玩家属性字段为 `playerAttributes`（导致筑基期及以上修士 `playerAttributes.neili >= 100` 时，前端 `WorldMapModal` 显示已减免 1 回合而注入 LLM 的 `[地理硬约束]` 仍按 `neili = 0` 输出未减免回合数）。
+  - **复现命令**：`$env:NODE_ENV='test'; node --test server/test/worldMap.redteam.test.js`
+  - **实际现象**：`playerAttributes.neili = 120` 时，`computeTravelEstimate` 返回 `百药堂` 为 `1 回合`，但 `buildWorldMapPromptBlock` 输出 `百药堂(2回合·安稳)`。
+  - **期望行为**：`buildWorldMapPromptBlock` 应优先读取 `gameState?.playerAttributes?.neili ?? gameState?.attributes?.neili`，与前端 `WorldMapModal` / `computeTravelEstimate` 保持单源口径一致。
+  - **根因线索**：`shared/worldMap.js#L953`（及建议补充 `server/test/worldMap.test.js#L251` 同步使用 `playerAttributes` 校验筑基期减免）。
+  - **修复记录（2026-12-08）**：`FIXED_PENDING_QA` -> 已修正 `shared/worldMap.js#L953` 优先读取 `gameState?.playerAttributes?.neili ?? gameState?.attributes?.neili`（核查全文件无其他 `gameState.attributes` 误用），并同步将 `server/test/worldMap.test.js#L251` 入参修正为 `playerAttributes: { neili: 40 }`；全量门禁（服务端 `142/142`、前端 `99/99`、Lint `0 errors`、构建与 `check-scope --strict`）全绿通过。
 
 ---
 
@@ -22,6 +27,7 @@ _暂无进行中 P0 / P1 任务。_
 
 ## 已完成里程碑（精简归档）
 
+- [x] **FEAT-011 & FIX-016**（2026-12-08）：《五方山河图》世界/区域舆图系统 + UI 2.0 沉浸书案式前端重构——新增 `shared/worldMap.js` 单源舆图引擎（松川全图/10 节点/秘境动态/临探点 FIFO/筑基遁速减免/`[地理硬约束]` Prompt 注入）、双端 12 步回合自动定位同步、UI 2.0 书案顶栏 `DeskTopBar`、缩略舆图卡 `MiniMapCard` 与大舆图弹窗 `WorldMapModal`（含武侠零回归隔离）；并修复 `FIX-016`（`shared/worldMap.js#L953` 兼容 `playerAttributes.neili`），全量门禁（服务端 `142/142`、前端 `99/99`、`oxlint 0 errors`、生产构建与 `check-scope --strict`）全绿验收。
 - [x] **FEAT-010**（2026-12-08）：《问道凡尘：青松坊市》洞府持久化与护院阵法拦截 + 药圃灵田 + 修仙百艺四维变化徽章与跨档提示 + 全品类结构化物价基准（100 条图录 `priceRange` + 自创兜底估价 + 三渠道折率 + 在线/离线洞府操作接口 + 行迹页洞府折叠卡片与储物袋估价标签），经独立红队 QA 验收 **PASS**（服务端 132/132、前端 Vitest 64/64、构建与 `check-scope --strict` 全绿，武侠零回归）。
 - [x] **REFACTOR-001**（2026-12-07）：全仓代码精简与双端单源化（Wave 1~4 + 独立红队 QA **PASS**）——新建 `shared/` 8 模块单源层（消灭 5 组双端副本与回合引擎重复）、主线剧本 JSON 单源化、CSS 保守清理、抽离 `gameClient.js` 与双弹窗、新建 172 行 `FEATURE_MAP.md` 并精简过期文档；生产代码净减 `7,546` 行（`-22.6%`），服务端 128/128、前端 89/89、构建与 `check-scope --strict` 全绿。
 - [x] **FEAT-009**（2026-12-07）：《问道凡尘》19 门校准主修功法、转修重修、双轨术法火候与修仙去武侠化 UI。
