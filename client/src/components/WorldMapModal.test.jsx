@@ -195,4 +195,32 @@ describe('WorldMapModal & MiniMapCard', () => {
     expect(footerText).toContain('所在：血雾禁地');
     expect(footerText).not.toContain('所在：盐津口 · 血雾禁地');
   });
+
+  it('WorldMapModal defaults selection to active secret site and offers exit action on near node', () => {
+    const mapState = {
+      ...createInitialMapState(FANREN_WORLD_MAP, '盐津口·血雾禁地'),
+      secretOpenedAt: { secret_blood_mist: 4 },
+    };
+    const worldClocks = [
+      { id: 'clock_blood_mist', title: '血雾禁地', segments: 8, progress: 8, status: 'resolved' },
+    ];
+
+    render(
+      <WorldMapModal
+        isOpen={true}
+        onClose={vi.fn()}
+        worldMap={FANREN_WORLD_MAP}
+        mapState={mapState}
+        worldClocks={worldClocks}
+        turnCount={5}
+        onSelectTravel={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('当前正身处此秘境')).toBeDefined();
+    expect(screen.getByRole('button', { name: '在秘境内继续探查' })).toBeDefined();
+
+    fireEvent.click(screen.getAllByText('盐津口')[0]);
+    expect(screen.getByRole('button', { name: '撤出秘境返回盐津口' })).toBeDefined();
+  });
 });

@@ -87,19 +87,29 @@ export function WorldMapModal({
 
   const currentNodeId = safeMapState?.nodeId || worldMap?.defaultNodeId || worldMap?.nodes?.[0]?.id || '';
   const currentRegionId = safeMapState?.regionId || worldMap?.defaultRegionId || 'region_songchuan';
+  const currentSecret = useMemo(() => {
+    if (!worldMap) return null;
+    return (worldMap.secretSites || []).find((s) => s.id === safeMapState?.activeSecretId)
+      || (safeMapState?.subLocation
+        ? (worldMap.secretSites || []).find((s) => safeMapState.subLocation === s.name || safeMapState.subLocation.includes(s.name))
+        : null);
+  }, [worldMap, safeMapState]);
+  const currentSecretId = currentSecret?.id || null;
 
   const [viewMode, setViewMode] = useState('region');
   const [zoomScale, setZoomScale] = useState(1);
   const [worldImgError, setWorldImgError] = useState(false);
   const [regionImgError, setRegionImgError] = useState(false);
-  const [selected, setSelected] = useState({ kind: 'node', id: currentNodeId });
+  const [selected, setSelected] = useState(() => (
+    currentSecretId ? { kind: 'secret', id: currentSecretId } : { kind: 'node', id: currentNodeId }
+  ));
 
   useEffect(() => {
     if (!isOpen || !worldMap) return;
     setViewMode('region');
     setZoomScale(1);
-    setSelected({ kind: 'node', id: currentNodeId });
-  }, [isOpen, worldMap, currentNodeId]);
+    setSelected(currentSecretId ? { kind: 'secret', id: currentSecretId } : { kind: 'node', id: currentNodeId });
+  }, [isOpen, worldMap, currentNodeId, currentSecretId]);
 
   if (!isOpen || !worldMap) return null;
 
@@ -110,11 +120,6 @@ export function WorldMapModal({
   const discoveredSet = new Set(safeMapState?.discoveredNodeIds || []);
   const ephemeralNodes = Array.isArray(safeMapState?.ephemeralNodes) ? safeMapState.ephemeralNodes : [];
   const secretStates = computeSecretSiteStates(worldMap, safeMapState, worldClocks, turnCount, currentTime);
-  const currentSecret = (worldMap.secretSites || []).find((s) => s.id === safeMapState?.activeSecretId)
-    || (safeMapState?.subLocation
-      ? (worldMap.secretSites || []).find((s) => safeMapState.subLocation === s.name || safeMapState.subLocation.includes(s.name))
-      : null);
-  const currentSecretId = currentSecret?.id || null;
   const nodeAlerts = getNodeAlerts(worldMap, worldClocks);
   const abodeNodeId = resolveAbodeNodeId(abode, worldMap);
 
@@ -123,7 +128,7 @@ export function WorldMapModal({
     if (nextView === 'world') {
       setSelected({ kind: 'region', id: currentRegionId });
     } else {
-      setSelected({ kind: 'node', id: currentNodeId });
+      setSelected(currentSecretId ? { kind: 'secret', id: currentSecretId } : { kind: 'node', id: currentNodeId });
     }
   };
 
@@ -495,8 +500,8 @@ export function WorldMapModal({
                       const x2 = toX(destPct[0]);
                       const y2 = toY(destPct[1]);
                       const isNorth = link.fromNodeId === 'node_zhenhan';
-                      const labelX = isNorth ? x1 + 14 : Math.min(SVG_W - 14, x2 - 4);
-                      const labelY = isNorth ? (y1 + y2) / 2 + 4 : y1 - 14;
+                      const labelX = isNorth ? x1 + 44 : Math.min(SVG_W - 14, x2 - 4);
+                      const labelY = isNorth ? (y1 + y2) / 2 + 4 : y1 - 16;
                       const labelAnchor = isNorth ? 'start' : 'end';
                       return (
                         <g key={`cross-${link.fromNodeId}-${link.toRegionId}`}>
@@ -815,12 +820,15 @@ export function WorldMapModal({
 
             {selectedNode && (() => {
               const est = computeTravelEstimate(worldMap, currentNodeId, selectedNode.id, neili);
-              const isHere = selectedNode.id === currentNodeId;
+              const isHere = !currentSecretId && selectedNode.id === currentNodeId;
+              const isExitForCurrentSecret = Boolean(currentSecret) && selectedNode.id === currentNodeId;
               const alerts = nodeAlerts[selectedNode.id] || [];
               const nearSecrets = activeSecrets.filter((s) => s.nearNodeId === selectedNode.id);
               const dangerLabel = DANGER_LABELS[Math.min(DANGER_LABELS.length - 1, est?.maxDangerTier || 0)];
               const modeLabel = MODE_LABELS[est?.primaryMode] || '山道';
-              const travelText = formatTravelActionText(worldMap, currentNodeId, selectedNode.id, { neili });
+              const travelText = isExitForCurrentSecret
+                ? `自「${currentSecret.name}」撤出，返回${selectedNode.name}休整`
+                : formatTravelActionText(worldMap, currentNodeId, selectedNode.id, { neili });
 
               return (
                 <>
@@ -897,6 +905,8 @@ export function WorldMapModal({
                   <div style={{ padding: '0.45rem 0.55rem', background: 'var(--jy-bg-slot)', borderRadius: '2px', fontSize: '0.79rem' }}>
                     {isHere ? (
                       <span>当前正身处此地</span>
+                    ) : isExitForCurrentSecret ? (
+                      <span>当前身处「{currentSecret.name}」，撤出秘境即可返回此地</span>
                     ) : est?.reachable ? (
                       <span>
                         距当前位置约 <strong>{est.turns} 回合</strong>（{modeLabel} · {dangerLabel}）
@@ -919,7 +929,7 @@ export function WorldMapModal({
                     style={{ marginTop: 'auto' }}
                     onClick={() => triggerTravel(travelText)}
                   >
-                    {isHere ? '在本地巡行打探' : '启程前往'}
+                    {isHere ? '在本地巡行打探' : (isExitForCurrentSecret ? `撤出秘境返回${selectedNode.name}` : '启程前往')}
                   </button>
                 </>
               );
