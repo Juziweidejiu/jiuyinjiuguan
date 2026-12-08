@@ -9,7 +9,14 @@ import LoadGameModal from './components/LoadGameModal';
 import { getStoredLLMConfig, saveLLMConfig, fetchAndSyncConfig, getStoredUiTheme, applyUiTheme } from './utils/storage';
 import { ttsPlayer } from './utils/ttsPlayer';
 import { reconcileGameStateWithStory, sanitizeTrackerState, isDossierEnabledStory } from './utils/gameState';
-import { switchActiveNeigong, equipDossierGear, unequipDossierSlot, discardDossierItem } from './utils/dossierEngine';
+import {
+  switchActiveNeigong,
+  equipDossierGear,
+  unequipDossierSlot,
+  discardDossierItem,
+  XIANXIA_CRAFT_KEYS,
+  getCraftTierInfo
+} from './utils/dossierEngine';
 import { DC_TIER_CONFIG } from './utils/chaosEngine';
 import {
   getAvailableStories as getStandaloneStories,
@@ -26,7 +33,10 @@ import {
   respecNeigongClient,
   useDossierItemClient as applyDossierItemClient,
   fetchCodexOverlayClient,
-  promoteCodexClient
+  promoteCodexClient,
+  deployAbodeFormationClient,
+  plantAbodeHerbClient,
+  harvestAbodeHerbClient
 } from './services/gameClient';
 
 const extractCodexOverlayIds = (overlay) => {
@@ -79,6 +89,31 @@ const computeAttrDeltas = (prevAttrs, nextAttrs) => {
     const diff = Math.round(nextVal - prevVal);
     if (Number.isFinite(diff) && diff !== 0) {
       deltas[key] = diff;
+    }
+  }
+  return deltas;
+};
+
+const computeCraftDeltas = (prevCrafts, nextCrafts) => {
+  if (!prevCrafts || !nextCrafts || typeof prevCrafts !== 'object' || typeof nextCrafts !== 'object') {
+    return {};
+  }
+  const deltas = {};
+  for (const key of XIANXIA_CRAFT_KEYS) {
+    const before = Math.round(Number(prevCrafts[key] ?? 0) || 0);
+    const after = Math.round(Number(nextCrafts[key] ?? 0) || 0);
+    const delta = after - before;
+    if (Number.isFinite(delta) && delta !== 0) {
+      const prevTier = getCraftTierInfo(before);
+      const nextTier = getCraftTierInfo(after);
+      deltas[key] = {
+        delta,
+        before,
+        after,
+        prevTier,
+        nextTier,
+        promoted: prevTier.label !== nextTier.label && delta > 0
+      };
     }
   }
   return deltas;
@@ -224,6 +259,9 @@ function App() {
   const [globalAttributes, setGlobalAttributes] = useState([]);
   const [gameState, setGameState] = useState(null);
   const [lastAttrDeltas, setLastAttrDeltas] = useState({});
+  const [lastCraftDeltas, setLastCraftDeltas] = useState({});
+  const [abodeBusy, setAbodeBusy] = useState(false);
+  const [abodeFeedback, setAbodeFeedback] = useState('');
   const [selectedStoryId, setSelectedStoryId] = useState(null);
 
   // Form & Action states
@@ -435,6 +473,8 @@ function App() {
       // Clear all editing/rollback states
       setPrevGameState(null);
       setLastAttrDeltas({});
+      setLastCraftDeltas({});
+      setAbodeFeedback('');
       setEditingMessageIndex(null);
       setEditingText('');
       setErrorMsg('');
@@ -514,6 +554,8 @@ function App() {
     setErrorMsg('');
     setPrevGameState(null);
     setLastAttrDeltas({});
+    setLastCraftDeltas({});
+    setAbodeFeedback('');
     setEditingMessageIndex(null);
     setEditingText('');
     try {
@@ -787,6 +829,7 @@ function App() {
 
       setGameState(updatedGameState);
       setLastAttrDeltas(computeAttrDeltas(targetBaseState?.playerAttributes, updatedGameState?.playerAttributes));
+      setLastCraftDeltas(computeCraftDeltas(targetBaseState?.playerDossier?.crafts, updatedGameState?.playerDossier?.crafts));
       setActionInput('');
       setEditingMessageIndex(null);
       setEditingText('');
@@ -1030,6 +1073,7 @@ function App() {
     }
     setGameState(result.gameState);
     setLastAttrDeltas(computeAttrDeltas(gameState?.playerAttributes, result.gameState?.playerAttributes));
+    setLastCraftDeltas(computeCraftDeltas(gameState?.playerDossier?.crafts, result.gameState?.playerDossier?.crafts));
     persistGameState(result.gameState.storyId || storyId, result.gameState);
     const targetName = result.preview?.target?.name || '新功法';
     const label = result.preview?.label || '散功转修';
@@ -1072,9 +1116,62 @@ function App() {
     }
     setGameState(result.gameState);
     setLastAttrDeltas(computeAttrDeltas(gameState?.playerAttributes, result.gameState?.playerAttributes));
+    setLastCraftDeltas(computeCraftDeltas(gameState?.playerDossier?.crafts, result.gameState?.playerDossier?.crafts));
     persistGameState(result.gameState.storyId || storyId, result.gameState);
     showStatusBanner('success', result.itemEvent || '已使用行囊物品');
   }, [isSubmitting, gameState, selectedStoryId, standaloneMode, activeStoryTitle, persistGameState, showStatusBanner]);
+
+  const executeAbodeAction = useCallback(async ({ runClient, defaultSuccess, defaultError }) => {
+    if (abodeBusy || isSubmitting || !gameState) return;
+    const storyId = gameState.storyId || selectedStoryId || '';
+    if (!storyId) return;
+    setAbodeBusy(true);
+    try {
+      const saveContext = {
+        storyId,
+        storyTitle: activeStoryTitle || storyId,
+        storyDetail: activeStoryDetail,
+        gameState
+      };
+      const result = await runClient({ gameState, standaloneMode, saveContext });
+      if (result.fallbackToStandalone) setStandaloneMode(true);
+      if (!result.ok || !result.gameState) {
+        setAbodeFeedback(result.error || defaultError);
+        return;
+      }
+      setGameState(result.gameState);
+      setLastAttrDeltas(computeAttrDeltas(gameState?.playerAttributes, result.gameState?.playerAttributes));
+      setLastCraftDeltas(computeCraftDeltas(gameState?.playerDossier?.crafts, result.gameState?.playerDossier?.crafts));
+      persistGameState(result.gameState.storyId || storyId, result.gameState);
+      setAbodeFeedback(result.message || defaultSuccess);
+    } finally {
+      setAbodeBusy(false);
+    }
+  }, [abodeBusy, isSubmitting, gameState, selectedStoryId, activeStoryDetail, standaloneMode, activeStoryTitle, persistGameState]);
+
+  const handleDeployAbodeFormation = useCallback((payload = {}) => {
+    return executeAbodeAction({
+      runClient: (ctx) => deployAbodeFormationClient({ ...ctx, payload }),
+      defaultSuccess: '护院阵法已布设妥当。',
+      defaultError: '布设阵法失败'
+    });
+  }, [executeAbodeAction]);
+
+  const handlePlantAbodeHerb = useCallback((slotIndex, seedId) => {
+    return executeAbodeAction({
+      runClient: (ctx) => plantAbodeHerbClient({ ...ctx, slotIndex, seedId }),
+      defaultSuccess: '灵草种子已播入药圃。',
+      defaultError: '灵田播种失败'
+    });
+  }, [executeAbodeAction]);
+
+  const handleHarvestAbodeHerb = useCallback((slotIndex) => {
+    return executeAbodeAction({
+      runClient: (ctx) => harvestAbodeHerbClient({ ...ctx, slotIndex }),
+      defaultSuccess: '成熟灵草已采收入储物袋。',
+      defaultError: '灵田采收失败'
+    });
+  }, [executeAbodeAction]);
 
   const handlePromoteCodex = useCallback(async (bucket, entry) => {
     if (!gameState?.storyId || !bucket || !entry) return;
@@ -1597,6 +1694,13 @@ function App() {
             playerAttributes={gameState?.playerAttributes || {}}
             playerAttributeMax={gameState?.playerAttributeMax || {}}
             lastAttrDeltas={lastAttrDeltas}
+            lastCraftDeltas={lastCraftDeltas}
+            abode={gameState?.abode || null}
+            onDeployAbodeFormation={handleDeployAbodeFormation}
+            onPlantAbodeHerb={handlePlantAbodeHerb}
+            onHarvestAbodeHerb={handleHarvestAbodeHerb}
+            abodeBusy={abodeBusy}
+            abodeFeedback={abodeFeedback}
             globalAttributes={globalAttributes}
             npcs={gameState?.npcs || {}}
             currentTime={gameState?.currentTime}

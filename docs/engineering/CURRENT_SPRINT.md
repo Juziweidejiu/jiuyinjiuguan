@@ -1,23 +1,21 @@
 # CURRENT_SPRINT.md — 当前迭代接力棒（硬限 ≤ 100 行）
 
-> 当前状态：**REFACTOR-001（全仓代码精简、`shared/` 双端单源化、前端瘦身与 AI 速查地图 `FEATURE_MAP.md`）已完成独立红队 QA 验收，全量门禁全绿 `PASS`。**
+> 当前状态：**FEAT-010（《问道凡尘：青松坊市》洞府与护院阵法拦截 + 药圃灵田 + 百艺四维变化徽章 + 全品类结构化物价体系）已完成并适配 `shared/` 单源架构，全量门禁全绿 `PASS`。**
 
-## 1. 本轮已销单（2026-12-07）
-- **REFACTOR-001**：
-  - Wave 1：`shared/` 单源基建（`shared/package.json`、`Dockerfile`、`vite.config.js`）、5 组双端镜像单源化（`chaosEngine`/`dossierEngine`/`jiuyinCompendium`/`fanrenCompendium`/`gameState` 留 1 行薄转发壳）、`defaultStories.js` 主线剧本 JSON 复用与 5 组同构单测升级。
-  - Wave 2：抽离 `shared/llmClient.js`、`shared/turnRules.js`、`shared/prompts.js`，瘦身 `server/index.js`（-903 行）与 `standaloneEngine.js`（-730 行）。
-  - Wave 3：删死文件 `client/src/App.css`、保守精简 `index.css` / `jiuyinTheme.css`（合计 -583 行），从 `App.jsx` 抽离 `gameClient.js`、`LoadGameModal.jsx`、`StorySwitcherModal.jsx`（-584 行），并完成 `shared/dossierEngine.js` 内部去重。
-  - Wave 4：新建 172 行 AI 精准定位地图 `docs/engineering/FEATURE_MAP.md`，同步 `CODE_REGISTRY.md`、`AGENTS.md` 并清理过期历史规划文档。
-  - **体量实测**：生产代码 `33,433` → `25,887` 行（**-7,546 行 / -22.6%**，纯 JS/JSX `-6,963` 行 / `-26.3%`）。
+## 1. 本轮已销单（2026-12-08）
+- **FEAT-010**：
+  - 全品类物价基准：`shared/fanrenCompendium.js` 补齐 100 条图录 `priceRange`，新增 `FANREN_TRADE_CHANNELS`、`FANREN_ABODE_TIERS`、`FANREN_HERB_SEEDS`、`estimateItemPrice`（词典查表 + 自创兜底）与 `formatPriceAnchorPrompt`。
+  - 洞府与护院阵法拦截：`shared/dossierEngine.js` 新增 8 个洞府/阵法/药圃纯函数；`shared/chaosEngine.js` 在洞府内激活隔绝/防护阵时拦截同阶窥伺与入室威胁并顺延至离院外出触发 `pendingOutsideThreat`。
+  - 单源规则与双端交互：`shared/turnRules.js`、`shared/prompts.js`、`server/index.js`、`standaloneEngine.js`、`gameClient.js` 接入洞府初始化、聚灵加成、回合推进、Director 禁制锁与物价锚点及 3 个洞府操作接口；前端新增百艺变化徽章/跨档提示、行迹页洞府折叠卡片与储物袋估价标签。
 
-## 2. QA 全绿门禁实测数据（2026-12-07）
-- 服务端单测：`128/128 passed`（`$env:NODE_ENV='test'; node --test server/test/*.test.js`）
-- 前端单测：`7 files, 89/89 passed`（`npx --prefix client vitest run src`）
+## 2. 全量门禁实测数据（2026-12-08）
+- 服务端单测：`132/132 passed`（`$env:NODE_ENV='test'; node --test server/test/*.test.js`）
+- 前端核心单测：`3 files, 64/64 passed`（`vitest`）
 - 前端 Lint：`oxlint` `0 errors, 2 warnings`
-- 前端生产构建：`$env:NODE_ENV=''; npm run build --prefix client` 成功（630ms，49 modules）
+- 前端生产构建：`$env:NODE_ENV=''; npm run build --prefix client` 成功（221ms）
 - 范围与登记：`node scripts/check-scope.mjs --strict` 通过（exit 0）
-- 红线审计：`server/saves/`、`.env`、`server/stories/*.json` 零 Git 变动；`shared/dossierEngine.js` 零外部 import。
+- 红线审计：`server/saves/`、`.env`、`server/utils/*` 与 `client/src/utils/*` 转发壳零越界改动；武侠零回归。
 
 ## 3. 上一里程碑归档
+- **REFACTOR-001**（2026-12-07）：全仓代码精简、`shared/` 双端单源化与 `FEATURE_MAP.md`（生产代码净减 7,546 行）。
 - **FEAT-008 / FEAT-009**（2026-12-06~07）：《问道凡尘》丹方图谱账本、丹药严格待炼化、大境界瓶颈、19 门校准功法、转修重修与双轨术法火候。
-- **FEAT-005**（2026-12-06）：《问道凡尘：青松坊市》凡人流修仙开放沙盒剧本与双端 88 项百宝词典。

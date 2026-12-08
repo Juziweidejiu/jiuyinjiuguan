@@ -392,7 +392,7 @@ export function resolveFateRoll({ playerInput, gameState, story, stance = 'norma
 }
 
 /** 评估江湖变数神谕、滞后因果队列（pendingHooks）与动荡度更新。 */
-export function evaluateChaosOracle({ gameState, storyId, story, fateResult, stance, neili, jiuyinPages, notoriety, rng = Math.random }) {
+export function evaluateChaosOracle({ gameState, storyId, story, fateResult, stance, neili, jiuyinPages, notoriety, abodeContext, rng = Math.random }) {
   const effectiveStance = normalizeStance(stance ?? fateResult?.stance ?? 'normal');
   const nextTurnCount = (Number.isFinite(gameState?.turnCount) ? gameState.turnCount : 0) + 1;
   const prevChaos = clamp(Number.isFinite(gameState?.chaosLevel) ? gameState.chaosLevel : 20, 10, 100);
@@ -408,6 +408,29 @@ export function evaluateChaosOracle({ gameState, storyId, story, fateResult, sta
   const rawDelta = STANCE_CONFIG[effectiveStance].chaosDelta + tierDelta;
   const adjustedDelta = (isEarlyQiSlowBurn && rawDelta > 0) ? Math.ceil(rawDelta * 0.5) : rawDelta;
   const nextChaosLevel = clamp(prevChaos + adjustedDelta, 10, isEarlyQiSlowBurn ? Math.max(prevChaos, 55) : 100);
+
+  const chaosWorld = isXianxia
+    ? ((gameState?.chaosWorld && typeof gameState.chaosWorld === 'object')
+      ? gameState.chaosWorld
+      : (abodeContext?.chaosWorld && typeof abodeContext.chaosWorld === 'object' ? abodeContext.chaosWorld : null))
+    : null;
+  const existingOutsideThreat = isXianxia ? (chaosWorld?.pendingOutsideThreat || gameState?.pendingOutsideThreat || null) : null;
+
+  if (isXianxia && abodeContext && !abodeContext.isAtAbode && existingOutsideThreat) {
+    if (chaosWorld) chaosWorld.pendingOutsideThreat = null;
+    const triggeredOracle = { ...existingOutsideThreat };
+    return {
+      nextChaosLevel,
+      nextCooldown: Math.max(1, prevCooldown > 0 ? prevCooldown - 1 : 1),
+      triggeredOracle,
+      spawnedHook: null,
+      nextPendingHooks: prevHooks.slice(0, 3),
+      intercepted: false,
+      consumedOutsideThreat: true,
+      pendingOutsideThreat: null,
+      oraclePromptText: `【离院旧患触发·${triggeredOracle.title || '门外暗流'}】：${triggeredOracle.prompt || '先前被洞府禁制拦在门外的暗流，趁你离院外出之际骤然找上门来。'}`
+    };
+  }
 
   const dueIdx = prevHooks.findIndex((h) => Number(h?.triggerAtTurn) <= nextTurnCount);
   if (dueIdx !== -1) {
@@ -460,6 +483,41 @@ export function evaluateChaosOracle({ gameState, storyId, story, fateResult, sta
 
   const picked = pool[Math.min(pool.length - 1, Math.floor(rng() * pool.length))];
   const nextCooldown = isEarlyQiSlowBurn ? (2 + Math.floor(rng() * 2)) : (1 + Math.floor(rng() * 2));
+
+  if (
+    isXianxia
+    && abodeContext?.isAtAbode
+    && (abodeContext.hasConceal || Number(abodeContext.effectiveTier || 0) >= 2)
+    && oracleTier !== 'core_formation'
+    && (picked.category === 'third_party' || picked.clockCategory === 'threat')
+  ) {
+    const nextPendingOutsideThreat = existingOutsideThreat || { ...picked };
+    if (chaosWorld && !chaosWorld.pendingOutsideThreat) {
+      chaosWorld.pendingOutsideThreat = nextPendingOutsideThreat;
+    }
+    const abodeLabel = abodeContext.abodeName || '小院';
+    const interceptedOracle = {
+      id: 'oracle_abode_intercepted',
+      category: 'environment',
+      intercepted: true,
+      title: '护院阵禁微颤',
+      prompt: `阵外似有陌生神识掠过试探，却被${abodeLabel}阵法与坊市巡防拦在门外，片刻后悄然退去。`,
+      blockedOracleId: picked.id,
+      blockedOracleTitle: picked.title
+    };
+    return {
+      nextChaosLevel,
+      nextCooldown,
+      oracleTier,
+      triggeredOracle: interceptedOracle,
+      spawnedHook: null,
+      nextPendingHooks: prevHooks.slice(0, 3),
+      intercepted: true,
+      pendingOutsideThreat: nextPendingOutsideThreat,
+      oraclePromptText: `【洞府禁制拦截·${interceptedOracle.title}】：${interceptedOracle.prompt}`
+    };
+  }
+
   let spawnedHook = null;
   let nextPendingHooks = prevHooks.slice(0, 3);
   if (picked.spawnsHook && nextPendingHooks.length < 3) {
@@ -509,7 +567,7 @@ export function advanceWorldClocks({ gameState, fateResult, oracleResult, direct
       const loc = gameState?.currentLocation || '江湖暗处';
       addOrAdvanceClock({ title: oracle?.clockTitle || `${loc.slice(0, 8)}危机渐近`, category: oracle?.clockCategory || 'threat', segments: 4, delta: 1, consequence: oracle?.consequence || '失手风声走漏，盯梢人马合围而来' });
     }
-  } else if (tier === 'partial_success' && oracleResult?.triggeredOracle && !oracleResult.triggeredOracle.spawnsHook) {
+  } else if (tier === 'partial_success' && oracleResult?.triggeredOracle && !oracleResult.triggeredOracle.spawnsHook && !oracleResult.triggeredOracle.intercepted) {
     const oracle = oracleResult.triggeredOracle;
     addOrAdvanceClock({ title: oracle.clockTitle || oracle.title.slice(0, 14), category: oracle.clockCategory || 'threat', segments: 4, delta: 1, consequence: oracle.consequence || '余波未平，暗处局势趋紧' });
   } else if (tier === 'great_success') {

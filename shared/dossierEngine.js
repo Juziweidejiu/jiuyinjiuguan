@@ -2076,3 +2076,328 @@ export function advanceSpellProficiency(gameState, actionText, { mode = 'auto', 
   }
   return { updated, notes };
 }
+
+const ABODE_TIER_DEFAULTS = {
+  1: { name: '青松坊市·青瓦小院', patrolTier: 2, auraBonus: 0.1, maxFormationSlots: 2, maxHerbPlots: 2, maxHerbTier: 1 },
+  2: { name: '灵脉洞府', patrolTier: 3, auraBonus: 0.3, maxFormationSlots: 3, maxHerbPlots: 4, maxHerbTier: 2 },
+  3: { name: '结丹洞府', patrolTier: 3, auraBonus: 0.6, maxFormationSlots: 4, maxHerbPlots: 6, maxHerbTier: 3 }
+};
+const VALID_FORMATION_ROLES = new Set(['conceal', 'gather', 'ward']);
+const VALID_FORMATION_STATUS = new Set(['active', 'inactive']);
+
+function createEmptyHerbPlot(slotIndex) {
+  return {
+    slotIndex,
+    seedId: null,
+    herbName: null,
+    yieldItemId: null,
+    yieldItemName: null,
+    yieldRange: null,
+    tier: 1,
+    plantedTurn: 0,
+    growTurns: 0,
+    elapsedTurns: 0,
+    soilFertility: 100,
+    restTurnsLeft: 0
+  };
+}
+
+function inferFormationRole(spec) {
+  if (typeof spec?.role === 'string' && VALID_FORMATION_ROLES.has(spec.role)) return spec.role;
+  const text = `${spec?.name || ''} ${spec?.summary || ''}`;
+  if (/隔绝|敛气|隐匿/.test(text)) return 'conceal';
+  if (/聚灵/.test(text)) return 'gather';
+  return 'ward';
+}
+
+function inferFormationTier(spec) {
+  const n = Number(spec?.tier ?? spec?.tierNum);
+  if (Number.isFinite(n) && n >= 1) return clamp(Math.round(n), 1, 4);
+  const text = `${spec?.grade || ''} ${spec?.name || ''}`;
+  if (/高阶|结丹|大阵/.test(text)) return 3;
+  if (/中阶|筑基|颠倒五行|隔绝敛气/.test(text)) return 2;
+  return 1;
+}
+
+export function createDefaultXianxiaAbode(overrides = {}) {
+  const src = overrides && typeof overrides === 'object' && !Array.isArray(overrides) ? overrides : {};
+  const tier = clamp(Math.round(Number(src.tier) || 1), 1, 3);
+  const preset = ABODE_TIER_DEFAULTS[tier] || ABODE_TIER_DEFAULTS[1];
+  const base = {
+    name: preset.name,
+    tier,
+    patrolTier: preset.patrolTier,
+    auraBonus: preset.auraBonus,
+    maxFormationSlots: preset.maxFormationSlots,
+    formations: [],
+    maxHerbPlots: preset.maxHerbPlots,
+    maxHerbTier: preset.maxHerbTier,
+    plots: Array.from({ length: preset.maxHerbPlots }, (_, idx) => createEmptyHerbPlot(idx))
+  };
+  return sanitizeXianxiaAbode({ ...base, ...src, tier });
+}
+
+export function sanitizeXianxiaAbode(rawAbode) {
+  const raw = rawAbode && typeof rawAbode === 'object' && !Array.isArray(rawAbode) ? rawAbode : {};
+  const tier = clamp(Math.round(Number(raw.tier) || 1), 1, 3);
+  const preset = ABODE_TIER_DEFAULTS[tier] || ABODE_TIER_DEFAULTS[1];
+  const name = stripLayerSuffix(typeof raw.name === 'string' ? raw.name : '') || preset.name;
+  const patrolTier = Number.isFinite(Number(raw.patrolTier)) ? clamp(Math.round(Number(raw.patrolTier)), 0, 4) : preset.patrolTier;
+  const auraBonus = Number.isFinite(Number(raw.auraBonus)) ? Math.max(0, Number(Number(raw.auraBonus).toFixed(2))) : preset.auraBonus;
+  const maxFormationSlots = Number.isFinite(Number(raw.maxFormationSlots)) ? clamp(Math.round(Number(raw.maxFormationSlots)), 1, 6) : preset.maxFormationSlots;
+  const maxHerbPlots = Number.isFinite(Number(raw.maxHerbPlots)) ? clamp(Math.round(Number(raw.maxHerbPlots)), 1, 8) : preset.maxHerbPlots;
+  const maxHerbTier = Number.isFinite(Number(raw.maxHerbTier)) ? clamp(Math.round(Number(raw.maxHerbTier)), 1, 4) : preset.maxHerbTier;
+
+  const formations = [];
+  const seenForm = new Set();
+  for (const f of (Array.isArray(raw.formations) ? raw.formations : [])) {
+    if (formations.length >= maxFormationSlots || !f || typeof f !== 'object') continue;
+    const fName = stripLayerSuffix(String(f.name || ''));
+    const norm = normalizeName(fName);
+    if (!fName || !norm || seenForm.has(norm)) continue;
+    seenForm.add(norm);
+    formations.push({
+      id: (typeof f.id === 'string' && f.id.trim()) ? f.id.trim() : `form_${norm}`,
+      name: fName,
+      role: inferFormationRole(f),
+      tier: inferFormationTier(f),
+      status: VALID_FORMATION_STATUS.has(f.status) ? f.status : 'active',
+      summary: stripLayerSuffix(String(f.summary || ''))
+    });
+  }
+
+  const rawPlots = Array.isArray(raw.plots) ? raw.plots : [];
+  const plots = Array.from({ length: maxHerbPlots }, (_, idx) => {
+    const src = rawPlots.find((p) => p && Number(p.slotIndex) === idx) || rawPlots[idx];
+    const empty = createEmptyHerbPlot(idx);
+    if (!src || typeof src !== 'object') return empty;
+    const seedId = (typeof src.seedId === 'string' && src.seedId.trim()) ? src.seedId.trim() : null;
+    const herbName = seedId ? (stripLayerSuffix(String(src.herbName || '')) || seedId) : null;
+    const growTurns = seedId ? Math.max(1, Math.round(Number(src.growTurns) || 4)) : 0;
+    const elapsedTurns = seedId ? clamp(Math.round(Number(src.elapsedTurns) || 0), 0, growTurns) : 0;
+    const rawRange = Array.isArray(src.yieldRange) && src.yieldRange.length >= 2
+      ? [Math.max(1, Math.round(Number(src.yieldRange[0]) || 1)), Math.max(1, Math.round(Number(src.yieldRange[1]) || 1))]
+      : null;
+    return {
+      slotIndex: idx,
+      seedId,
+      herbName,
+      yieldItemId: seedId && typeof src.yieldItemId === 'string' && src.yieldItemId.trim() ? src.yieldItemId.trim() : null,
+      yieldItemName: seedId && typeof src.yieldItemName === 'string' && src.yieldItemName.trim() ? stripLayerSuffix(src.yieldItemName) : herbName,
+      yieldRange: seedId && rawRange ? [rawRange[0], Math.max(rawRange[0], rawRange[1])] : null,
+      tier: clamp(Math.round(Number(src.tier) || 1), 1, 4),
+      plantedTurn: seedId ? Math.max(0, Math.round(Number(src.plantedTurn) || 0)) : 0,
+      growTurns,
+      elapsedTurns,
+      soilFertility: Number.isFinite(Number(src.soilFertility)) ? clamp(Math.round(Number(src.soilFertility)), 0, 100) : 100,
+      restTurnsLeft: seedId ? 0 : Math.max(0, Math.round(Number(src.restTurnsLeft) || 0))
+    };
+  });
+
+  return { name, tier, patrolTier, auraBonus, maxFormationSlots, formations, maxHerbPlots, maxHerbTier, plots };
+}
+
+export function deployAbodeFormation(abode, formationSpec) {
+  const next = sanitizeXianxiaAbode(abode);
+  if (!formationSpec || typeof formationSpec !== 'object') {
+    return { ok: false, error: '缺少阵法配置' };
+  }
+  const fName = stripLayerSuffix(String(formationSpec.name || ''));
+  const norm = normalizeName(fName);
+  if (!fName || !norm) {
+    return { ok: false, error: '阵法名称无效' };
+  }
+  const entry = {
+    id: (typeof formationSpec.id === 'string' && formationSpec.id.trim()) ? formationSpec.id.trim() : `form_${norm}`,
+    name: fName,
+    role: inferFormationRole(formationSpec),
+    tier: inferFormationTier(formationSpec),
+    status: 'active',
+    summary: stripLayerSuffix(String(formationSpec.summary || ''))
+  };
+  const existIdx = next.formations.findIndex((f) => f.id === entry.id || normalizeName(f.name) === norm);
+  if (existIdx !== -1) {
+    next.formations[existIdx] = { ...next.formations[existIdx], ...entry, status: 'active' };
+    return {
+      ok: true,
+      abode: next,
+      formation: next.formations[existIdx],
+      message: `已重新激发【${entry.name}】，阵光流转稳固如初。`
+    };
+  }
+  if (next.formations.length >= next.maxFormationSlots) {
+    return { ok: false, error: `洞府阵眼已满（${next.formations.length}/${next.maxFormationSlots}），无法再布设新阵法` };
+  }
+  next.formations.push(entry);
+  return {
+    ok: true,
+    abode: next,
+    formation: entry,
+    message: `已在${next.name}布设并激活【${entry.name}】。`
+  };
+}
+
+export function plantAbodeHerb(abode, slotIndex, seedSpec, options = {}) {
+  const next = sanitizeXianxiaAbode(abode);
+  const idx = Math.round(Number(slotIndex));
+  if (!Number.isInteger(idx) || idx < 0 || idx >= next.plots.length) {
+    return { ok: false, error: '无效的灵田槽位' };
+  }
+  if (!seedSpec || typeof seedSpec !== 'object') {
+    return { ok: false, error: '缺少灵草种子配置' };
+  }
+  const plot = next.plots[idx];
+  if (plot.seedId) {
+    return { ok: false, error: `第 ${idx + 1} 号灵田已有「${plot.herbName}」在生长` };
+  }
+  if (plot.restTurnsLeft > 0) {
+    return { ok: false, error: `第 ${idx + 1} 号灵田地气耗损休耕中，尚需休养 ${plot.restTurnsLeft} 回合` };
+  }
+  const seedTier = clamp(Math.round(Number(seedSpec.tier) || 1), 1, 4);
+  if (seedTier > next.maxHerbTier) {
+    return { ok: false, error: `当前洞府灵田最高仅能培育 ${next.maxHerbTier} 阶灵草，无法栽种 ${seedTier} 阶灵药` };
+  }
+  const herbName = stripLayerSuffix(String(seedSpec.herbName || seedSpec.yieldItemName || seedSpec.name || '灵草'));
+  const seedId = (typeof seedSpec.id === 'string' && seedSpec.id.trim()) ? seedSpec.id.trim() : `seed_${normalizeName(herbName)}`;
+  let growTurns = Math.max(1, Math.round(Number(seedSpec.growTurns) || 4));
+  if (options?.woodAffinity) {
+    growTurns = Math.max(2, Math.round(growTurns * 0.8));
+  }
+  if (plot.soilFertility < 30) {
+    growTurns *= 2;
+  }
+  const yieldRange = Array.isArray(seedSpec.yieldRange) && seedSpec.yieldRange.length >= 2
+    ? [Math.max(1, Math.round(Number(seedSpec.yieldRange[0]) || 1)), Math.max(1, Math.round(Number(seedSpec.yieldRange[1]) || 1))]
+    : [1, 2];
+
+  next.plots[idx] = {
+    ...plot,
+    seedId,
+    herbName,
+    yieldItemId: (typeof seedSpec.yieldItemId === 'string' && seedSpec.yieldItemId.trim()) ? seedSpec.yieldItemId.trim() : `mat_${normalizeName(herbName)}`,
+    yieldItemName: stripLayerSuffix(String(seedSpec.yieldItemName || herbName)),
+    yieldRange: [yieldRange[0], Math.max(yieldRange[0], yieldRange[1])],
+    tier: seedTier,
+    plantedTurn: Math.max(0, Math.round(Number(options?.currentTurn) || 0)),
+    growTurns,
+    elapsedTurns: 0,
+    restTurnsLeft: 0
+  };
+  return {
+    ok: true,
+    abode: next,
+    message: `已在第 ${idx + 1} 号灵田播下「${herbName}」，预计 ${growTurns} 回合后成熟。`
+  };
+}
+
+export function harvestAbodeHerb(abode, slotIndex, options = {}) {
+  const next = sanitizeXianxiaAbode(abode);
+  const idx = Math.round(Number(slotIndex));
+  if (!Number.isInteger(idx) || idx < 0 || idx >= next.plots.length) {
+    return { ok: false, error: '无效的灵田槽位' };
+  }
+  const plot = next.plots[idx];
+  if (!plot.seedId) {
+    return { ok: false, error: `第 ${idx + 1} 号灵田当前空闲，无灵草可采` };
+  }
+  if (plot.elapsedTurns < plot.growTurns) {
+    return { ok: false, error: `「${plot.herbName}」尚未成熟（进度 ${plot.elapsedTurns}/${plot.growTurns} 回合）` };
+  }
+  const rng = typeof options?.rng === 'function' ? options.rng : Math.random;
+  const minY = Array.isArray(plot.yieldRange) ? plot.yieldRange[0] : 1;
+  const maxY = Array.isArray(plot.yieldRange) ? Math.max(minY, plot.yieldRange[1]) : Math.max(minY, 2);
+  let qty = minY + Math.floor(rng() * (maxY - minY + 1));
+  const woodBonusTriggered = Boolean(options?.woodAffinity) && (Boolean(options?.bonusYield) || rng() < 0.35);
+  if (woodBonusTriggered) qty += 1;
+
+  const itemName = plot.yieldItemName || plot.herbName || '灵草';
+  const itemId = plot.yieldItemId || `mat_${normalizeName(itemName)}`;
+  const nextFertility = Math.max(0, plot.soilFertility - 40);
+  const nextRest = nextFertility < 30 ? 3 : 0;
+
+  next.plots[idx] = {
+    ...createEmptyHerbPlot(idx),
+    soilFertility: nextFertility,
+    restTurnsLeft: nextRest
+  };
+
+  const yieldItem = {
+    id: itemId,
+    name: itemName,
+    category: 'curio',
+    qty,
+    summary: `洞府药圃亲手培育采收的${plot.tier}阶灵草。`
+  };
+  return {
+    ok: true,
+    abode: next,
+    yieldItem,
+    message: `采收第 ${idx + 1} 号灵田，获「${itemName}」×${qty}${woodBonusTriggered ? '（木灵根催旺多得1株）' : ''}${nextRest > 0 ? '；地气耗损过甚，须休耕3回合。' : '。'}`
+  };
+}
+
+export function advanceAbodeTurn(abode, deltaTurns = 1) {
+  const next = sanitizeXianxiaAbode(abode);
+  const steps = Math.max(0, Math.round(Number(deltaTurns) || 0));
+  if (steps === 0) return next;
+  next.plots = next.plots.map((plot) => {
+    const p = { ...plot };
+    for (let i = 0; i < steps; i += 1) {
+      if (p.seedId) {
+        if (p.elapsedTurns < p.growTurns) {
+          p.elapsedTurns = Math.min(p.growTurns, p.elapsedTurns + 1);
+        }
+      } else if (p.restTurnsLeft > 0) {
+        p.restTurnsLeft = Math.max(0, p.restTurnsLeft - 1);
+        p.soilFertility = Math.min(100, p.soilFertility + 35);
+      } else {
+        p.soilFertility = Math.min(100, p.soilFertility + 15);
+      }
+    }
+    return p;
+  });
+  return next;
+}
+
+export function getAbodeDefenseProfile(abode) {
+  const safe = sanitizeXianxiaAbode(abode);
+  const active = safe.formations.filter((f) => f.status === 'active');
+  const concealTiers = active.filter((f) => f.role === 'conceal').map((f) => f.tier);
+  const wardTiers = active.filter((f) => f.role === 'ward').map((f) => f.tier);
+  const hasConceal = concealTiers.length > 0;
+  const concealTier = hasConceal ? Math.max(...concealTiers) : 0;
+  const hasWard = wardTiers.length > 0;
+  const wardTier = hasWard ? Math.max(...wardTiers) : 0;
+  const hasGather = active.some((f) => f.role === 'gather');
+  const gatherBonus = hasGather ? 0.15 : 0;
+  const totalAuraBonus = Number((safe.auraBonus + gatherBonus).toFixed(2));
+  const effectiveTier = Math.max(safe.patrolTier, safe.tier, concealTier, wardTier);
+  return {
+    effectiveTier,
+    hasConceal,
+    concealTier,
+    hasWard,
+    wardTier,
+    gatherBonus,
+    totalAuraBonus,
+    activeFormationNames: active.map((f) => f.name)
+  };
+}
+
+export function formatAbodeLockPrompt(abode, isAtAbode) {
+  const safe = sanitizeXianxiaAbode(abode);
+  const def = getAbodeDefenseProfile(safe);
+  const formDesc = def.activeFormationNames.length > 0 ? def.activeFormationNames.join('、') : '基础坊市巡防禁制';
+  const maturePlots = safe.plots.filter((p) => p.seedId && p.elapsedTurns >= p.growTurns);
+  const growingPlots = safe.plots.filter((p) => p.seedId && p.elapsedTurns < p.growTurns);
+  const herbParts = [];
+  if (maturePlots.length > 0) herbParts.push(`已成熟待采：${maturePlots.map((p) => p.herbName).join('、')}`);
+  if (growingPlots.length > 0) herbParts.push(`生长中：${growingPlots.map((p) => `${p.herbName}(${p.elapsedTurns}/${p.growTurns})`).join('、')}`);
+  const herbSummary = herbParts.length > 0 ? herbParts.join('；') : '灵田暂无灵草';
+
+  if (isAtAbode) {
+    return `[洞府禁制锁] 主角正身处【${safe.name}】（防护等级${def.effectiveTier}，激活阵法：${formDesc}，聚灵加成+${Math.round(def.totalAuraBonus * 100)}%）。禁制铁律：严禁同阶修士神识窥探、翻墙潜入、破门袭杀或强行打断闭关/抹印；除非结丹以上大敌以力破阵，否则外界威胁一律拦在阵外。药圃状态：${herbSummary}。`;
+  }
+  const matureTip = maturePlots.length > 0 ? `；药圃已有灵草成熟可归院采收（${maturePlots.map((p) => p.herbName).join('、')}）` : '';
+  return `[洞府远程概览] 【${safe.name}】护院阵法（${formDesc}）运转正常${matureTip}。`;
+}

@@ -158,6 +158,7 @@ export const FANREN_ARTS = [
     meditateSideEffect: { injuryDelta: -1, lingliBonus: 3 },
     requirements: { minNeili: 0 },
     rollMod: 1,
+    priceRange: [55, 80],
     summary: '青霜谷入门木系吐纳法，温润延寿、微缓丹毒，稳健过渡至筑基初期。',
     tags: ['炼气', '青霜谷', '百药堂', '木火', '青松坊市', '陈青石', '许晚晴'],
   },
@@ -178,6 +179,7 @@ export const FANREN_ARTS = [
     meditateSideEffect: null,
     requirements: { minNeili: 0 },
     rollMod: 1,
+    priceRange: [55, 80],
     summary: '以庚金灵气蕴养飞剑，斗法锋锐，适合前期护卫与御剑起步。',
     tags: ['炼气', '金水', '飞剑', '游剑门徒', '马山河', '青霜谷'],
   },
@@ -198,6 +200,7 @@ export const FANREN_ARTS = [
     meditateSideEffect: { lingliBonus: 6 },
     requirements: { minNeili: 0 },
     rollMod: 1,
+    priceRange: [50, 75],
     summary: '散修流传的水行法门，回灵迅捷、气息绵柔，擅隐匿避险与守御。',
     tags: ['炼气', '金土水', '画符', '散修盟', '孙老道'],
   },
@@ -211,6 +214,7 @@ export const FANREN_ARTS = [
     sect: '赤焰门',
     element: '火',
     rollMod: 1,
+    priceRange: [25, 55],
     summary: '凝火于指的实用小术，单体攻伐检定+1，专克阴魂木魅。',
     tags: ['炼气', '赤焰门', '火法', '攻伐'],
   },
@@ -224,6 +228,7 @@ export const FANREN_ARTS = [
     sect: '青霜谷',
     element: '土',
     rollMod: 1,
+    priceRange: [30, 65],
     summary: '瞬发土系灵光盾，临阵防御检定+1，可抵消一次寻常伤害。',
     tags: ['炼气', '青霜谷', '赵严', '护体', '防御'],
   },
@@ -237,6 +242,7 @@ export const FANREN_ARTS = [
     sect: '散修盟',
     element: '水',
     rollMod: 1,
+    priceRange: [120, 220],
     summary: '主动压低显露修为一至三层，隐匿与防神识探查检定+1。',
     tags: ['炼气', '散修盟', '孙老道', '早市', '敛息', '钓鱼'],
   },
@@ -258,6 +264,7 @@ export const FANREN_ARTS = [
     meditateSideEffect: { injuryDelta: -3, lingliBonus: 5 },
     requirements: { minNeili: 100 },
     rollMod: 2,
+    priceRange: [850, 1400],
     summary: '百药堂镇宗延寿奇功，以荣化枯强效逼除丹毒，嗑药冲境最佳兜底。',
     tags: ['筑基', '百药堂', '宋清虚', '丹毒', '内门'],
   },
@@ -278,6 +285,7 @@ export const FANREN_ARTS = [
     meditateSideEffect: null,
     requirements: { minNeili: 100 },
     rollMod: 2,
+    priceRange: [900, 1500],
     summary: '青霜谷内门水剑真传，凝寒霜入剑芒，正面斗法攻守兼备。',
     tags: ['筑基', '青霜谷', '韩无咎', '内门', '剑修'],
   },
@@ -291,6 +299,7 @@ export const FANREN_ARTS = [
     sect: '赤焰门',
     element: '火',
     rollMod: 2,
+    priceRange: [160, 280],
     summary: '以丹田真火替代凡火，炼丹与炼器检定+2，大幅降低炸炉损材。',
     tags: ['筑基', '赤焰门', '严烈', '炼丹', '炼器'],
   },
@@ -304,6 +313,7 @@ export const FANREN_ARTS = [
     sect: '青霜谷',
     element: '木',
     rollMod: 2,
+    priceRange: [260, 420],
     summary: '化法力为数道凝实剑芒，配合搏命姿态爆发检定+2，擅破灵盾。',
     tags: ['筑基', '青霜谷', '赵严', '剑芒', '斗法'],
   },
@@ -317,6 +327,7 @@ export const FANREN_ARTS = [
     sect: '散修盟',
     element: '金',
     rollMod: 2,
+    priceRange: [140, 240],
     summary: '周身凝结淡金光幕，抵御法器轰击与偷袭暗算检定+2。',
     tags: ['筑基', '防御', '护体', '散修盟'],
   },
@@ -330,6 +341,7 @@ export const FANREN_ARTS = [
     sect: '散修盟',
     element: '风',
     rollMod: 2,
+    priceRange: [280, 450],
     summary: '化青虹疾驰远遁，配合稳妥姿态脱战逃跑检定+2，跨阶保命技。',
     tags: ['筑基', '吴长风', '遁术', '逃遁', '血雾禁地'],
   },
@@ -351,6 +363,8 @@ export const FANREN_ARTS = [
     meditateSideEffect: { karmaDelta: -2, lingliBonus: 8 },
     requirements: { minNeili: 300 },
     rollMod: 3,
+    priceRange: [4200, 6000],
+    priceNote: '高阶难求',
     summary: '古传神识秘法，识海浩瀚可御百器破奇阵，清心镇煞却偏弱肉搏。',
     tags: ['结丹', '吴长风', '玄阴宗', '神识', '抹印'],
   },
@@ -371,6 +385,8 @@ export const FANREN_ARTS = [
     meditateSideEffect: { injuryDelta: 2, lingliBonus: 10 },
     requirements: { minNeili: 300 },
     rollMod: 3,
+    priceRange: [4000, 5800],
+    priceNote: '高阶难求',
     summary: '赤焰门至高火法，真炎焚敌炼宝皆臻绝顶，唯烈火灼脉须常备清毒灵药。',
     tags: ['结丹', '赤焰门', '严烈', '本命法宝'],
   },
@@ -384,6 +400,8 @@ export const FANREN_ARTS = [
     sect: '青霜谷',
     element: '土',
     rollMod: 3,
+    priceRange: [3500, 5000],
+    priceNote: '高阶难求',
     summary: '引动厚重灵压镇杀敌手，群战、破阵与压制低阶修士检定+3。',
     tags: ['结丹', '魔道南侵', '镇压', '破阵'],
   },
@@ -397,6 +415,8 @@ export const FANREN_ARTS = [
     sect: '玄阴宗',
     element: '阴',
     rollMod: 3,
+    priceRange: [3600, 5200],
+    priceNote: '高阶难求',
     summary: '损耗一成气血化影瞬移百里，绝险包围或元婴威压下脱逃检定+3。',
     tags: ['结丹', '玄阴宗', '遁术', '保命'],
   },
@@ -410,6 +430,8 @@ export const FANREN_ARTS = [
     sect: '沧溟拍卖行',
     element: '星',
     rollMod: 3,
+    priceRange: [3500, 5000],
+    priceNote: '高阶难求',
     summary: '精通高阶阵盘布设与古禁破解，洞府护阵与秘境破禁检定+3。',
     tags: ['结丹', '郑玄机', '阵法', '破禁', '古修洞府'],
   },
@@ -423,6 +445,8 @@ export const FANREN_ARTS = [
     sect: '青霜谷',
     element: '清',
     rollMod: 2,
+    priceRange: [3500, 4800],
+    priceNote: '高阶难求',
     summary: '静心镇压煞气，抵御心魔劫检定+2，并免疫同阶神识搜魂。',
     tags: ['结丹', '青霜谷', '韩无咎', '心魔', '清心'],
   },
@@ -444,6 +468,7 @@ export const FANREN_ARTS = [
     meditateSideEffect: { lingliBonus: 3 },
     requirements: { minNeili: 0 },
     rollMod: 0,
+    priceRange: [35, 55],
     summary: '坊市最常见的大路引气法，五行不拘无反噬，仅能修至炼气圆满。',
     tags: ['炼气', '散修盟', '吐纳', '入门', '青松坊市'],
   },
@@ -464,6 +489,7 @@ export const FANREN_ARTS = [
     meditateSideEffect: { injuryDelta: -1 },
     requirements: { minNeili: 0 },
     rollMod: 0,
+    priceRange: [40, 65],
     summary: '土行入门培元法，固本培元抗伤耐耗，惟灵力略滞且止步炼气。',
     tags: ['炼气', '青松坊市', '土行', '培元', '防御'],
   },
@@ -484,6 +510,7 @@ export const FANREN_ARTS = [
     meditateSideEffect: null,
     requirements: { minNeili: 0 },
     rollMod: 1,
+    priceRange: [40, 65],
     summary: '药堂杂役控火小法，炼丹画符皆顺手，但攻伐乏力全凭外物护身。',
     tags: ['炼气', '百药堂', '木火', '炼丹', '画符'],
   },
@@ -504,6 +531,7 @@ export const FANREN_ARTS = [
     meditateSideEffect: { injuryDelta: 1, lingliBonus: 5 },
     requirements: { minNeili: 0 },
     rollMod: 1,
+    priceRange: [180, 320],
     summary: '赤焰门筑基火法，催动炉火与火系法器凌厉，久修微积燥热丹毒。',
     tags: ['筑基', '赤焰门', '火法', '炼器', '斗法'],
   },
@@ -524,6 +552,7 @@ export const FANREN_ARTS = [
     meditateSideEffect: { karmaDelta: 2 },
     requirements: { minNeili: 0, minKarma: 15 },
     rollMod: 1,
+    priceRange: [200, 360],
     summary: '北境魔宗速成法门，借煞气催谷修为进境奇快，然煞气日重易引心魔。',
     tags: ['筑基', '玄阴宗', '阴煞', '魔道', '隐匿'],
   },
@@ -544,6 +573,7 @@ export const FANREN_ARTS = [
     meditateSideEffect: null,
     requirements: { minNeili: 0 },
     rollMod: 2,
+    priceRange: [160, 300],
     summary: '散修体修淬体法，肉身堪比上品法器、近战硬撼，惟吐纳偏缓。',
     tags: ['筑基', '散修盟', '体修', '金土', '斗法'],
   },
@@ -564,6 +594,7 @@ export const FANREN_ARTS = [
     meditateSideEffect: { karmaDelta: -1, lingliBonus: 10 },
     requirements: { minNeili: 100 },
     rollMod: 2,
+    priceRange: [650, 1150],
     summary: '青霜谷厚土守御真传，灵力醇厚擅布阵守关，稳如山岳而耗时偏长。',
     tags: ['结丹', '青霜谷', '土行', '阵法', '守御'],
   },
@@ -584,6 +615,7 @@ export const FANREN_ARTS = [
     meditateSideEffect: { injuryDelta: 1, karmaDelta: 3 },
     requirements: { minNeili: 100, minKarma: 30 },
     rollMod: 2,
+    priceRange: [750, 1300],
     summary: '玄阴宗杀伐魔功，斗法凶悍、以煞养战，煞气暴涨且为正道所不容。',
     tags: ['结丹', '玄阴宗', '魔道', '杀伐', '斗法'],
   },
@@ -604,6 +636,7 @@ export const FANREN_ARTS = [
     meditateSideEffect: { karmaDelta: -1, lingliBonus: 8 },
     requirements: { minNeili: 100 },
     rollMod: 2,
+    priceRange: [800, 1350],
     summary: '百药堂木火丹道真传，控火成丹与稳心破境极佳，正面攻伐则须倚重外物。',
     tags: ['结丹', '百药堂', '木火', '炼丹', '破境'],
   },
@@ -624,6 +657,8 @@ export const FANREN_ARTS = [
     meditateSideEffect: { injuryDelta: 1 },
     requirements: { minNeili: 300 },
     rollMod: 3,
+    priceRange: [4500, 6000],
+    priceNote: '高阶难求',
     summary: '青霜谷古传剑道绝学，剑元凝练至极、攻伐冠绝同阶，然锐气易伤经脉。',
     tags: ['元婴', '青霜谷', '剑修', '金行', '斗法'],
   },
@@ -644,6 +679,8 @@ export const FANREN_ARTS = [
     meditateSideEffect: { injuryDelta: -1, lingliBonus: 15 },
     requirements: { minNeili: 300 },
     rollMod: 3,
+    priceRange: [4200, 5800],
+    priceNote: '高阶难求',
     summary: '鬼市残卷拼合的古修水典，灵力渊深如海，持久周旋与千里远遁难逢敌手。',
     tags: ['元婴', '散修盟', '鬼市', '水行', '隐匿'],
   },
@@ -664,6 +701,8 @@ export const FANREN_ARTS = [
     meditateSideEffect: { injuryDelta: -2 },
     requirements: { minNeili: 300 },
     rollMod: 3,
+    priceRange: [3800, 5600],
+    priceNote: '高阶难求',
     summary: '遗府古传炼体至宝，肉身堪比古宝气血浩瀚、硬撼法宝天劫，惟吐纳最缓耗资极巨。',
     tags: ['元婴', '古修遗府', '体修', '延寿', '斗法'],
   },
@@ -678,6 +717,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 1,
     tier: '1档·下品',
     gearBonus: 12,
+    priceRange: [22, 36],
     stats: { atk: 2, rollMod: 1, traits: ['轻灵'] },
     summary: '青竹灵木配寒铁剑脊炼成，耗法力极低，木金灵根御使尤顺手。',
     tags: ['1档', '青霜谷', '赵严', '飞剑', '游剑门徒'],
@@ -689,6 +729,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 1,
     tier: '1档·中品',
     gearBonus: 16,
+    priceRange: [30, 45],
     stats: { atk: 3, rollMod: 1, traits: ['破甲'] },
     summary: '沉厚玄铁锻成，刀势势大力沉，对低阶护罩与妖兽硬皮颇有效。',
     tags: ['1档', '赤焰门', '马山河', '重刀'],
@@ -700,6 +741,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 1,
     tier: '1档·下品',
     gearBonus: 10,
+    priceRange: [20, 34],
     stats: { def: 2, maxHpBonus: 10, traits: ['木盾'] },
     summary: '青木灵皮蒙铁制成的小盾，受击时可耗少量法力减免擦伤。',
     tags: ['1档', '护甲', '青松坊市', '周明远'],
@@ -711,6 +753,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 1,
     tier: '1档·中品',
     gearBonus: 14,
+    priceRange: [28, 44],
     stats: { def: 3, maxHpBonus: 15, traits: ['韧皮'] },
     summary: '一阶荒兽厚皮鞣制，不耗法力常驻护身，专防冷箭暗器。',
     tags: ['1档', '护甲', '马山河', '防暗器'],
@@ -722,6 +765,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 1,
     tier: '1档·下品',
     gearBonus: 8,
+    priceRange: [24, 38],
     stats: { meditationBonus: 10, neiliBonus: 4, traits: ['温润'] },
     summary: '青玉雕成，佩戴后日常打坐进境提速一成，毫无副作用。',
     tags: ['1档', '饰品', '打坐', '青松坊市'],
@@ -733,6 +777,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 1,
     tier: '1档·中品',
     gearBonus: 10,
+    priceRange: [26, 42],
     stats: { detoxMod: 1, rollMod: 1, traits: ['清瘴'] },
     summary: '内盛清瘴灵草碎末，入沼泽药谷或服低阶丹药时减缓毒素累积。',
     tags: ['1档', '饰品', '陈青石', '清毒', '药谷'],
@@ -745,6 +790,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 2,
     tier: '2档·上品',
     gearBonus: 32,
+    priceRange: [120, 190],
     stats: { atk: 5, rollMod: 1, stealthMod: 1, traits: ['双刃齐飞'] },
     summary: '一母三子乌金短刃，偷袭与追击检定额外+1，玄阴宗弟子常用。',
     tags: ['2档', '玄阴宗', '吕煞', '偷袭'],
@@ -756,6 +802,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 2,
     tier: '2档·顶阶',
     gearBonus: 40,
+    priceRange: [280, 420],
     stats: { atk: 6, rollMod: 2, traits: ['重压破盾'] },
     summary: '朴实无华的金精方砖，灵气一催化作十丈巨砖压顶，专克同阶防御法器。',
     tags: ['2档', '赤焰门', '严烈', '青松三年小拍卖', '破盾'],
@@ -767,6 +814,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 2,
     tier: '2档·顶阶',
     gearBonus: 38,
+    priceRange: [260, 400],
     stats: { def: 6, maxHpBonus: 30, rollMod: 1, traits: ['不动如山'] },
     summary: '二阶玄龟背甲炼成，配合稳妥姿态极难被同阶击破。',
     tags: ['2档', '青霜谷', '韩无咎', '重盾'],
@@ -778,6 +826,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 2,
     tier: '2档·上品',
     gearBonus: 30,
+    priceRange: [110, 180],
     stats: { def: 5, maxHpBonus: 25, traits: ['水火不侵'] },
     summary: '冰蚕灵丝织就，轻便不碍遁速，大幅削弱火弹与寒冰法术伤害。',
     tags: ['2档', '法衣', '周明远', '血雾禁地'],
@@ -789,6 +838,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 2,
     tier: '2档·上品',
     gearBonus: 26,
+    priceRange: [130, 200],
     stats: { stealthMod: 2, rollMod: 2, traits: ['藏拙'] },
     summary: '遮掩真实修为与灵力波动的坊市苟命重宝，鬼市与小拍卖皆偶有现身。',
     tags: ['2档', '胡三娘', '鬼市', '青松三年小拍卖', '敛息', '钓鱼'],
@@ -800,6 +850,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 2,
     tier: '2档·顶阶',
     gearBonus: 30,
+    priceRange: [240, 380],
     stats: { rollMod: 2, stealthMod: 1, traits: ['瞬步'] },
     summary: '风行符纹刻于靴底，大幅提升撤离成功率，减少长途赶路寿元损耗。',
     tags: ['2档', '吴长风', '逃遁', '赶路'],
@@ -812,6 +863,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 3,
     tier: '3档·符宝',
     gearBonus: 75,
+    priceRange: [240, 380],
     stats: { atk: 10, rollMod: 3, charges: 3, maxCharges: 3, traits: ['威能有限'] },
     summary: '封印结丹修士赤霄本命剑一击之威，可越阶重创强敌，三次用尽即毁。',
     tags: ['3档', '符宝', '严烈', '血雾禁地', '越阶'],
@@ -823,6 +875,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 3,
     tier: '3档·伪法宝',
     gearBonus: 68,
+    priceRange: [620, 950],
     stats: { atk: 9, rollMod: 2, traits: ['灵压沉重'] },
     summary: '可常驻催动的半成品法宝，灵压厚重惊人，唯法力耗费颇巨。',
     tags: ['3档', '伪法宝', '严烈', '赤焰门'],
@@ -834,6 +887,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 3,
     tier: '3档·符宝',
     gearBonus: 72,
+    priceRange: [220, 360],
     stats: { def: 10, rollMod: 3, charges: 3, maxCharges: 3, traits: ['威能有限'] },
     summary: '祭出垂落玄黄母气，可硬抗结丹修士全力一击，三次用尽即毁。',
     tags: ['3档', '符宝', '防御', '结丹', '越阶'],
@@ -845,6 +899,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 3,
     tier: '3档·伪法宝',
     gearBonus: 65,
+    priceRange: [600, 900],
     stats: { def: 9, maxHpBonus: 50, rollMod: 2, traits: ['自动护主'] },
     summary: '赤金灵丝混炼而成的护身宝甲，遭遇隐匿偷袭或暗算时自动激发灵罩。',
     tags: ['3档', '伪法宝', '护甲', '筑基'],
@@ -856,6 +911,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 3,
     tier: '3档·伪法宝',
     gearBonus: 55,
+    priceRange: [550, 850],
     stats: { compBonus: 15, rollMod: 2, traits: ['温养神魂'] },
     summary: '千年雷击养魂木心雕琢，常驻滋养神识，大幅降低冲关与心魔风险。',
     tags: ['3档', '饰品', '吴长风', '神识', '结丹冲关'],
@@ -867,6 +923,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 3,
     tier: '3档·伪法宝',
     gearBonus: 58,
+    priceRange: [580, 880],
     stats: { stealthMod: 2, rollMod: 2, traits: ['隐秘空间'] },
     summary: '内辟三丈须弥空间，隔绝灵草与高阶法器气息，避免财露白招祸。',
     tags: ['3档', '饰品', '郑玄机', '沧溟拍卖行', '储物'],
@@ -879,6 +936,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 4,
     tier: '4档·本命法宝',
     gearBonus: 130,
+    priceRange: [2200, 3500],
     stats: { atk: 14, rollMod: 4, traits: ['剑阵合一'] },
     summary: '十二口青莲飞剑随修为温养成长，攻防一体，结丹斗法顶尖利器。',
     tags: ['4档', '本命法宝', '结丹', '剑阵'],
@@ -890,6 +948,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 4,
     tier: '4档·上古奇宝',
     gearBonus: 122,
+    priceRange: [2000, 3200],
     stats: { atk: 13, rollMod: 3, compBonus: 10, traits: ['震魂夺魄'] },
     summary: '上古遗留紫金古钟，钟声直击神识，无视常规肉身护甲，专克魔修。',
     tags: ['4档', '古宝', '结丹', '魔道南侵'],
@@ -901,6 +960,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 4,
     tier: '4档·上古奇宝',
     gearBonus: 128,
+    priceRange: [2100, 3300],
     stats: { def: 14, maxHpBonus: 80, rollMod: 3, traits: ['灵光反震'] },
     summary: '上古修士所炼护心宝镜，防御检定上签时可反弹部分法术伤害。',
     tags: ['4档', '古宝', '护甲', '结丹'],
@@ -912,6 +972,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 4,
     tier: '4档·本命法宝',
     gearBonus: 125,
+    priceRange: [2000, 3200],
     stats: { def: 13, maxHpBonus: 90, rollMod: 3, traits: ['生生不息'] },
     summary: '引玄冥真水祭炼的本命水甲，每回合自动耗法力修补破损，极擅持久战。',
     tags: ['4档', '本命法宝', '水灵根', '结丹'],
@@ -923,6 +984,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 4,
     tier: '4档·上古奇宝',
     gearBonus: 110,
+    priceRange: [1600, 2600],
     stats: { rollMod: 3, stealthMod: 2, traits: ['寻脉破禁'] },
     summary: '古修探秘遗宝，可预判秘境高危陷阱并寻得古禁薄弱生门。',
     tags: ['4档', '古宝', '破阵', '古洞', '结丹'],
@@ -934,6 +996,7 @@ export const FANREN_EQUIPMENT = [
     tierNum: 4,
     tier: '4档·上古奇宝',
     gearBonus: 112,
+    priceRange: [1800, 2800],
     stats: { maxHpBonus: 60, detoxMod: 4, rollMod: 2, traits: ['续命延寿'] },
     summary: '万年九曲灵参化玉佩成，大限危急或重伤垂危时吊住生机、减缓道损。',
     tags: ['4档', '古宝', '延寿', '疗伤'],
@@ -949,6 +1012,7 @@ export const FANREN_TALISMANS = [
     talismanType: '攻伐',
     grade: '初阶',
     tierNum: 1,
+    priceRange: [4, 7],
     useMode: 'combat_buff',
     effects: { nextRollBuff: { rollMod: 1, tag: '火弹符攻伐' } },
     narrativeCue: '指诀轻点激发朱砂符纹，一团赤红火球呼啸破空而去。',
@@ -964,6 +1028,7 @@ export const FANREN_TALISMANS = [
     talismanType: '攻伐',
     grade: '初阶',
     tierNum: 1,
+    priceRange: [5, 8],
     useMode: 'combat_buff',
     effects: { nextRollBuff: { rollMod: 1, tag: '金剑符破甲' } },
     narrativeCue: '符纸化作三道寸许锐金剑气凌空斩落，锋芒逼人。',
@@ -979,6 +1044,7 @@ export const FANREN_TALISMANS = [
     talismanType: '攻伐',
     grade: '中阶',
     tierNum: 2,
+    priceRange: [110, 175],
     useMode: 'combat_buff',
     effects: { nextRollBuff: { rollMod: 2, tag: '天雷震慑' } },
     narrativeCue: '银白霹雳自掌心符篆炸裂劈落，对阴魂邪祟尤具威慑。',
@@ -994,6 +1060,7 @@ export const FANREN_TALISMANS = [
     talismanType: '攻伐',
     grade: '高阶',
     tierNum: 3,
+    priceRange: [380, 580],
     useMode: 'combat_buff',
     effects: { nextRollBuff: { rollMod: 3, tag: '结丹剑意' } },
     narrativeCue: '符箓燃尽刹那透出一道凌厉绝伦的结丹剑意，直斩敌手护身灵光。',
@@ -1009,6 +1076,7 @@ export const FANREN_TALISMANS = [
     talismanType: '防身',
     grade: '初阶',
     tierNum: 1,
+    priceRange: [4, 7],
     useMode: 'combat_buff',
     effects: { nextRollBuff: { rollMod: 1, tag: '轻木护盾' } },
     narrativeCue: '淡青木系灵光在身前三尺撑起一面柔韧灵盾。',
@@ -1024,6 +1092,7 @@ export const FANREN_TALISMANS = [
     talismanType: '防身',
     grade: '初阶',
     tierNum: 1,
+    priceRange: [12, 22],
     useMode: 'combat_buff',
     effects: { nextRollBuff: { rollMod: 1, tag: '金刚护体' } },
     narrativeCue: '金光透体凝作厚实虚罩，沉稳护住周身要害。',
@@ -1039,6 +1108,7 @@ export const FANREN_TALISMANS = [
     talismanType: '防身',
     grade: '中阶',
     tierNum: 2,
+    priceRange: [95, 155],
     useMode: 'combat_buff',
     effects: { nextRollBuff: { rollMod: 2, tag: '玄冰战甲' } },
     narrativeCue: '寒气骤凝为剔透玄冰战甲覆体，灼热火法近身即溃。',
@@ -1054,6 +1124,7 @@ export const FANREN_TALISMANS = [
     talismanType: '防身',
     grade: '高阶',
     tierNum: 3,
+    priceRange: [450, 650],
     useMode: 'combat_buff',
     effects: { attrDelta: { hp: 10 }, nextRollBuff: { rollMod: 3, tag: '替死脱险' } },
     narrativeCue: '怀中稻草人偶骤然替死化灰，藉机遁出致命绝杀范围。',
@@ -1069,6 +1140,7 @@ export const FANREN_TALISMANS = [
     talismanType: '遁逃',
     grade: '初阶',
     tierNum: 1,
+    priceRange: [14, 24],
     useMode: 'combat_buff',
     effects: { nextRollBuff: { rollMod: 1, tag: '神行疾步' } },
     narrativeCue: '双腿贴上神行符后身轻如燕，一步便跨出数丈之外。',
@@ -1084,6 +1156,7 @@ export const FANREN_TALISMANS = [
     talismanType: '遁逃',
     grade: '初阶',
     tierNum: 1,
+    priceRange: [22, 38],
     useMode: 'combat_buff',
     effects: { nextRollBuff: { rollMod: 2, tag: '借土遁走' } },
     narrativeCue: '脚下土石蓦然化柔，整个人借土行水纹般沉入地底数里外再现。',
@@ -1099,6 +1172,7 @@ export const FANREN_TALISMANS = [
     talismanType: '遁逃',
     grade: '中阶',
     tierNum: 2,
+    priceRange: [105, 165],
     useMode: 'combat_buff',
     effects: { nextRollBuff: { rollMod: 2, tag: '血雾蔽识' } },
     narrativeCue: '符纸爆散一团腥甜血雾遮断视线与神识追踪，身形趁乱远去。',
@@ -1114,6 +1188,7 @@ export const FANREN_TALISMANS = [
     talismanType: '遁逃',
     grade: '高阶',
     tierNum: 3,
+    priceRange: [400, 620],
     useMode: 'combat_buff',
     effects: { nextRollBuff: { rollMod: 3, tag: '缩地百里' } },
     narrativeCue: '空间阵纹在足底一闪即逝，瞬息已挪移至百里外荒野。',
@@ -1129,6 +1204,7 @@ export const FANREN_TALISMANS = [
     talismanType: '辅修',
     grade: '初阶',
     tierNum: 1,
+    priceRange: [3, 6],
     useMode: 'instant',
     effects: { attrDelta: {} },
     narrativeCue: '对折符纸化作一束流萤火光破空飞去，向百里外同道递出讯息。',
@@ -1144,6 +1220,7 @@ export const FANREN_TALISMANS = [
     talismanType: '辅修',
     grade: '初阶',
     tierNum: 1,
+    priceRange: [18, 32],
     useMode: 'combat_buff',
     effects: { nextRollBuff: { rollMod: 1, tag: '敛息藏修' } },
     narrativeCue: '贴于胸口后周身灵力气息尽数内收，外人观之如低阶微末散修。',
@@ -1159,6 +1236,7 @@ export const FANREN_TALISMANS = [
     talismanType: '辅修',
     grade: '中阶',
     tierNum: 2,
+    priceRange: [120, 180],
     useMode: 'combat_buff',
     effects: { nextRollBuff: { rollMod: 2, tag: '破禁撕阵' } },
     narrativeCue: '符纸贴上光幕随即化作刺耳金芒撕开一道阵法缺口。',
@@ -1174,6 +1252,7 @@ export const FANREN_TALISMANS = [
     talismanType: '辅修',
     grade: '高阶',
     tierNum: 3,
+    priceRange: [300, 480],
     useMode: 'combat_buff',
     effects: { nextRollBuff: { rollMod: 2, tag: '静心抗魔' } },
     narrativeCue: '贴于眉心顿觉灵台一片冰清玉洁，杂念煞气尽数退散。',
@@ -1191,6 +1270,7 @@ export const FANREN_PILLS = [
     subType: 'pill',
     pillType: '精进',
     grade: '初阶',
+    priceRange: [10, 16],
     realmReq: '炼气初至中期',
     toxicity: 4,
     useMode: 'instant',
@@ -1207,6 +1287,7 @@ export const FANREN_PILLS = [
     subType: 'pill',
     pillType: '精进',
     grade: '初阶',
+    priceRange: [14, 20],
     realmReq: '炼气中至后期',
     toxicity: 6,
     useMode: 'instant',
@@ -1223,6 +1304,7 @@ export const FANREN_PILLS = [
     subType: 'pill',
     pillType: '精进',
     grade: '中阶',
+    priceRange: [32, 52],
     realmReq: '筑基期',
     toxicity: 5,
     useMode: 'instant',
@@ -1239,6 +1321,7 @@ export const FANREN_PILLS = [
     subType: 'pill',
     pillType: '精进',
     grade: '高阶',
+    priceRange: [1500, 2200],
     realmReq: '结丹期',
     toxicity: 4,
     useMode: 'instant',
@@ -1255,6 +1338,7 @@ export const FANREN_PILLS = [
     subType: 'pill',
     pillType: '破境',
     grade: '初阶',
+    priceRange: [12, 18],
     realmReq: '炼气小层突破',
     toxicity: 3,
     useMode: 'combat_buff',
@@ -1271,6 +1355,7 @@ export const FANREN_PILLS = [
     subType: 'pill',
     pillType: '破境',
     grade: '中阶',
+    priceRange: [500, 800],
     realmReq: '炼气大圆满',
     toxicity: 8,
     useMode: 'combat_buff',
@@ -1287,6 +1372,7 @@ export const FANREN_PILLS = [
     subType: 'pill',
     pillType: '破境',
     grade: '高阶',
+    priceRange: [1600, 2400],
     realmReq: '筑基后期或假丹',
     toxicity: 10,
     useMode: 'combat_buff',
@@ -1303,6 +1389,7 @@ export const FANREN_PILLS = [
     subType: 'pill',
     pillType: '破境',
     grade: '高阶',
+    priceRange: [2000, 3000],
     realmReq: '假丹冲结丹',
     toxicity: 12,
     useMode: 'combat_buff',
@@ -1319,6 +1406,7 @@ export const FANREN_PILLS = [
     subType: 'pill',
     pillType: '回复',
     grade: '初阶',
+    priceRange: [3, 5],
     realmReq: '炼气至筑基',
     toxicity: 2,
     useMode: 'instant',
@@ -1335,6 +1423,7 @@ export const FANREN_PILLS = [
     subType: 'pill',
     pillType: '疗伤',
     grade: '初阶',
+    priceRange: [4, 6],
     realmReq: '炼气至筑基',
     toxicity: 0,
     useMode: 'instant',
@@ -1351,6 +1440,7 @@ export const FANREN_PILLS = [
     subType: 'pill',
     pillType: '清毒',
     grade: '中阶',
+    priceRange: [35, 55],
     realmReq: '炼气至结丹',
     toxicity: 0,
     useMode: 'instant',
@@ -1367,6 +1457,7 @@ export const FANREN_PILLS = [
     subType: 'pill',
     pillType: '续命',
     grade: '高阶',
+    priceRange: [1800, 2800],
     realmReq: '筑基至结丹',
     toxicity: 0,
     useMode: 'instant',
@@ -1383,6 +1474,7 @@ export const FANREN_PILLS = [
     subType: 'pill',
     pillType: '秘药',
     grade: '初阶',
+    priceRange: [12, 20],
     realmReq: '炼气至筑基',
     toxicity: 10,
     useMode: 'combat_buff',
@@ -1399,6 +1491,7 @@ export const FANREN_PILLS = [
     subType: 'pill',
     pillType: '秘药',
     grade: '中阶',
+    priceRange: [40, 60],
     realmReq: '筑基至结丹',
     toxicity: 0,
     useMode: 'combat_buff',
@@ -1415,6 +1508,7 @@ export const FANREN_PILLS = [
     subType: 'pill',
     pillType: '解毒',
     grade: '初阶',
+    priceRange: [4, 6],
     realmReq: '炼气至筑基',
     toxicity: 1,
     useMode: 'instant',
@@ -1431,6 +1525,7 @@ export const FANREN_PILLS = [
     subType: 'pill',
     pillType: '延寿',
     grade: '高阶',
+    priceRange: [2200, 3000],
     realmReq: '筑基至结丹',
     toxicity: 0,
     useMode: 'instant',
@@ -1796,4 +1891,232 @@ export function buildFanrenCompendiumPrompt(input) {
   ];
 
   return lines.join('\n');
+}
+
+export const FANREN_TRADE_CHANNELS = {
+  retail: 1.0,
+  shopBuyback: 0.6,
+  blackMarket: 0.45,
+  auction: 1.5,
+};
+
+export const FANREN_ABODE_TIERS = {
+  1: {
+    tier: 1,
+    name: '青松坊市·青瓦小院',
+    patrolTier: 2,
+    auraBonus: 0.1,
+    maxFormationSlots: 2,
+    maxHerbPlots: 2,
+    maxHerbTier: 1,
+  },
+  2: {
+    tier: 2,
+    name: '灵脉洞府',
+    patrolTier: 3,
+    auraBonus: 0.3,
+    maxFormationSlots: 3,
+    maxHerbPlots: 4,
+    maxHerbTier: 2,
+  },
+  3: {
+    tier: 3,
+    name: '结丹洞府',
+    patrolTier: 3,
+    auraBonus: 0.6,
+    maxFormationSlots: 4,
+    maxHerbPlots: 6,
+    maxHerbTier: 3,
+  },
+};
+
+export const FANREN_HERB_SEEDS = [
+  {
+    id: 'seed_huangling',
+    name: '黄灵草种子',
+    herbName: '黄灵草',
+    tier: 1,
+    seedPrice: 2,
+    priceRange: [2, 3],
+    growTurns: 4,
+    yieldRange: [2, 3],
+    yieldItemId: 'mat_huanglingcao',
+    yieldItemName: '黄灵草',
+    summary: '炼制黄龙丹与回气散的常见一阶灵草，生长期短、易成活。',
+  },
+  {
+    id: 'seed_ninglu',
+    name: '凝露花种子',
+    herbName: '凝露花',
+    tier: 1,
+    seedPrice: 8,
+    priceRange: [7, 10],
+    growTurns: 6,
+    yieldRange: [1, 2],
+    yieldItemId: 'mat_ningluhua',
+    yieldItemName: '凝露花',
+    summary: '晨露凝灵所育的一阶清润灵花，炼制疗伤与洗毒丹药的常用辅药。',
+  },
+  {
+    id: 'seed_chiyang',
+    name: '赤阳草种子',
+    herbName: '赤阳草',
+    tier: 1,
+    seedPrice: 12,
+    priceRange: [10, 15],
+    growTurns: 7,
+    yieldRange: [1, 2],
+    yieldItemId: 'mat_chiyangcao',
+    yieldItemName: '赤阳草',
+    summary: '一阶上品火性灵草，叶脉透赤，可入精进丹药或提纯火属灵墨。',
+  },
+  {
+    id: 'seed_qingshuang',
+    name: '青霜叶种子',
+    herbName: '青霜叶',
+    tier: 1,
+    seedPrice: 10,
+    priceRange: [9, 13],
+    growTurns: 6,
+    yieldRange: [1, 2],
+    yieldItemId: 'mat_qingshuangye',
+    yieldItemName: '青霜叶',
+    summary: '一阶上品寒性灵草，清心解燥，青霜谷药圃与坊市丹房常年收购。',
+  },
+  {
+    id: 'seed_zihou',
+    name: '紫猴花幼苗',
+    herbName: '百年紫猴花',
+    tier: 2,
+    seedPrice: 55,
+    priceRange: [50, 70],
+    growTurns: 16,
+    yieldRange: [1, 1],
+    yieldItemId: 'mat_zihouhua',
+    yieldItemName: '百年紫猴花',
+    summary: '二阶珍稀灵药幼苗，需二档灵脉洞府药圃方可培育成株，乃筑基丹核心主药。',
+  },
+];
+
+function buildPriceEstimate(minRaw, maxRaw, source) {
+  const min = Math.max(1, Math.round(Number(minRaw) || 1));
+  const max = Math.max(min, Math.round(Number(maxRaw) || min));
+  const mid = Math.round((min + max) / 2);
+  return {
+    min,
+    max,
+    mid,
+    unit: '下品灵石',
+    buybackMid: Math.max(1, Math.round(mid * FANREN_TRADE_CHANNELS.shopBuyback)),
+    blackMarketMid: Math.max(1, Math.round(mid * FANREN_TRADE_CHANNELS.blackMarket)),
+    source,
+  };
+}
+
+function resolveLookupEntry(item, lookup) {
+  const queries = [];
+  if (typeof item === 'string') {
+    queries.push(item);
+  } else if (item && typeof item === 'object') {
+    if (typeof item.id === 'string' && item.id.trim()) queries.push(item.id.trim());
+    if (typeof item.name === 'string' && item.name.trim()) queries.push(item.name.trim());
+  }
+  if (queries.length === 0) return null;
+
+  for (const q of queries) {
+    if (lookup && typeof lookup === 'object') {
+      for (const fnName of ['findItem', 'findGear', 'findNeigong', 'findMartial']) {
+        if (typeof lookup[fnName] === 'function') {
+          const hit = lookup[fnName](q);
+          if (hit && Array.isArray(hit.priceRange) && hit.priceRange.length >= 2) return hit;
+        }
+      }
+    } else if (typeof lookup === 'function') {
+      const hit = lookup(q);
+      if (hit && Array.isArray(hit.priceRange) && hit.priceRange.length >= 2) return hit;
+    }
+
+    const direct = lookupFanrenEntry(q);
+    if (direct && Array.isArray(direct.priceRange) && direct.priceRange.length >= 2) return direct;
+
+    const norm = normalizeFanrenKey(q);
+    const seedHit = FANREN_HERB_SEEDS.find(
+      (s) => s.id === q || s.name === q || (norm && normalizeFanrenKey(s.name) === norm)
+    );
+    if (seedHit) return seedHit;
+  }
+  return null;
+}
+
+function inferFallbackTierNum(item, text) {
+  const n = Number(item?.tierNum);
+  if (Number.isFinite(n) && n >= 1 && n <= 4) return Math.round(n);
+  if (/4档|四阶|结丹|元婴|本命法宝|上古奇宝|古宝|极品法宝/.test(text)) return 4;
+  if (/3档|三阶|高阶|符宝|伪法宝|筑基丹|结丹/.test(text)) return 3;
+  if (/2档|二阶|中阶|上品|顶阶|筑基|百年/.test(text)) return 2;
+  return 1;
+}
+
+/**
+ * 估价函数：优先按 id / name 匹配百宝词典，未命中时按品类/品阶/关键词自动映射区间。
+ */
+export function estimateItemPrice(item, lookup = null) {
+  const hit = resolveLookupEntry(item, lookup);
+  if (hit && Array.isArray(hit.priceRange) && hit.priceRange.length >= 2) {
+    return buildPriceEstimate(hit.priceRange[0], hit.priceRange[1], 'compendium');
+  }
+
+  const obj = item && typeof item === 'object' ? item : { name: String(item || '') };
+  const name = String(obj.name || '');
+  const tierStr = String(obj.tier || obj.grade || '');
+  const category = String(obj.category || '');
+  const slot = String(obj.slot || '');
+  const text = `${name} ${tierStr} ${String(obj.summary || '')}`;
+  const tierNum = inferFallbackTierNum(obj, text);
+  const isBroken = /残缺|残篇|残页|破损|半张|残图/.test(text);
+
+  let range = [8, 18];
+
+  if (/种子|幼苗/.test(name)) {
+    range = tierNum >= 2 ? [45, 70] : [2, 12];
+  } else if (/符宝/.test(text)) {
+    range = [200, 380];
+  } else if (/伪法宝/.test(text)) {
+    range = [550, 950];
+  } else if (/法宝|古宝/.test(text)) {
+    range = [1600, 3500];
+  } else if (slot && ['weapon', 'armor', 'accessory'].includes(slot) || /法器|飞剑|重刀|重盾|法衣|斗篷|玉佩|宝甲|印/.test(name)) {
+    if (tierNum >= 4) range = [1600, 3500];
+    else if (tierNum === 3) range = [550, 950];
+    else if (tierNum === 2) range = /顶阶|极品/.test(text) ? [240, 420] : [100, 200];
+    else range = [20, 45];
+  } else if (/阵盘|阵旗/.test(name)) {
+    range = tierNum >= 3 ? [1500, 2500] : tierNum === 2 ? [180, 320] : [35, 60];
+  } else if (/丹方|阵诀|阵图|器谱|符谱|符录|功法|玉简|秘籍|心法|剑诀/.test(name) || category === 'manual') {
+    if (tierNum >= 4) range = [3500, 6000];
+    else if (tierNum === 3) range = [650, 1500];
+    else if (tierNum === 2) range = [160, 360];
+    else range = [35, 80];
+    if (isBroken) range = [Math.max(10, Math.round(range[0] * 0.45)), Math.max(25, Math.round(range[1] * 0.5))];
+  } else if (/符/.test(name)) {
+    range = tierNum >= 3 ? [300, 650] : tierNum === 2 ? [90, 180] : /中品|上品|神行|土遁|敛息|金刚/.test(text) ? [12, 45] : [3, 8];
+  } else if (/丹|丸|散|膏|灵乳|神液/.test(name)) {
+    if (/筑基丹/.test(name)) range = [500, 800];
+    else if (tierNum >= 3) range = [1500, 3000];
+    else if (tierNum === 2) range = [30, 60];
+    else range = /黄龙|金髓|定灵|燃血|上品|中品/.test(text) ? [10, 20] : [3, 6];
+  } else if (/灵草|灵药|芝|花|叶|草|妖丹|精金|玄铁|灵矿|灵纸|朱砂/.test(name)) {
+    range = tierNum >= 3 ? [600, 1200] : tierNum === 2 ? [80, 180] : [2, 12];
+  } else if (category === 'curio') {
+    range = tierNum >= 3 ? [300, 800] : tierNum === 2 ? [60, 150] : [10, 30];
+  }
+
+  return buildPriceEstimate(range[0], range[1], 'fallback');
+}
+
+/**
+ * 生成约 100 字的精简物价锚点字符串（供 Director Prompt 注入）。
+ */
+export function formatPriceAnchorPrompt() {
+  return '【青松坊市物价锚点（下品灵石）】一阶低品丹药3~6、黄龙丹10~16、筑基丹500~800；初阶符箓3~8（神行/金刚12~38）、中阶90~180；下品法器20~45、上品100~200、顶阶240~420；入门功法玉简35~80；小聚灵阵盘40~60；一阶灵草2~12。商铺回收约六折，黑市销赃约四五折，拍卖溢价约一点五倍。';
 }

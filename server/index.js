@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 import { parseMarkdownStory } from './utils/storyParser.js';
 import { reconcileGameStateWithStory, sanitizeTrackerState, getEffectiveAttrMax, applyAttributeMaxChanges, VALID_DISPOSITIONS, resolveFallbackDisposition, isDossierEnabledStory, sanitizeNpcExtensions } from './utils/gameState.js';
 import {
+  sanitizePlayerDossier,
   applyDossierChanges,
   sanitizeNarrativeText,
   computeDerivedStats,
@@ -19,7 +20,12 @@ import {
   syncXianxiaNeigongLayers,
   previewNeigongRespec,
   respecActiveNeigong,
-  advanceSpellProficiency
+  advanceSpellProficiency,
+  deployAbodeFormation,
+  plantAbodeHerb,
+  harvestAbodeHerb,
+  advanceAbodeTurn,
+  getAbodeDefenseProfile
 } from './utils/dossierEngine.js';
 import { createCompendiumLookup, GEAR_SEED, ITEM_SEED, normalizeCompendiumName } from './utils/jiuyinCompendium.js';
 import {
@@ -28,7 +34,8 @@ import {
   FANREN_EQUIPMENT,
   FANREN_TALISMANS,
   FANREN_PILLS,
-  FANREN_ARRAYS_AND_MATERIALS
+  FANREN_ARRAYS_AND_MATERIALS,
+  FANREN_HERB_SEEDS
 } from './utils/fanrenCompendium.js';
 import { readCodexOverlay, promoteCodexEntry, deleteCodexEntry, mergeOverlayWithCompendium } from './utils/codexOverlay.js';
 import {
@@ -52,6 +59,11 @@ import {
 import {
   XIANXIA_BREAKTHROUGH_RE,
   isXianxiaStory,
+  ensureXianxiaAbode,
+  isPlayerAtAbode,
+  hasWoodAffinity,
+  mergeItemIntoDossierBag,
+  applyAbodeChangesFromDossier,
   settleXianxiaMeditationPreTurn,
   buildXianxiaEffectiveRollBuffs,
   buildInitialGameState,
@@ -391,9 +403,9 @@ app.get('/api/game/save/:storyId', (req, res) => {
     const fanrenLookup = createFanrenCompendiumLookup();
     if (save && typeof save === 'object') {
       if (save.gameState && typeof save.gameState === 'object' && isXianxiaStory(null, save.gameState)) {
-        save.gameState = syncXianxiaNeigongLayers(save.gameState, fanrenLookup);
+        save.gameState = ensureXianxiaAbode(syncXianxiaNeigongLayers(save.gameState, fanrenLookup));
       } else if (isXianxiaStory(null, save)) {
-        const synced = syncXianxiaNeigongLayers(save, fanrenLookup);
+        const synced = ensureXianxiaAbode(syncXianxiaNeigongLayers(save, fanrenLookup));
         return res.json({ save: synced });
       }
     }
@@ -605,6 +617,207 @@ app.post('/api/dossier/respec-neigong', (req, res) => {
     });
   } catch (error) {
     return res.status(500).json({ error: error.message });
+  }
+});
+
+// API: Deploy formation in Xianxia abode
+app.post('/api/abode/deploy-formation', (req, res) => {
+  try {
+    const { storyId, formationName, itemId, blueprintId, tier, role } = req.body || {};
+    if (!storyId || typeof storyId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(storyId)) {
+      return res.status(400).json({ ok: false, error: 'Invalid storyId' });
+    }
+    const savePath = path.join(SAVES_DIR, `${storyId}.json`);
+    if (!fs.existsSync(savePath)) {
+      return res.status(404).json({ ok: false, error: 'Save not found' });
+    }
+    const rawSave = JSON.parse(fs.readFileSync(savePath, 'utf-8'));
+    const hasWrapper = Boolean(rawSave && typeof rawSave === 'object' && rawSave.gameState && typeof rawSave.gameState === 'object');
+    const gameState = hasWrapper ? rawSave.gameState : rawSave;
+    if (!gameState || typeof gameState !== 'object') {
+      return res.status(404).json({ ok: false, error: 'Save not found' });
+    }
+    const story = loadStoryFile(storyId);
+    if (!isXianxiaStory(story, gameState)) {
+      return res.status(400).json({ ok: false, error: '当前剧本未开启修仙洞府系统' });
+    }
+    ensureXianxiaAbode(gameState, story);
+    const dossierOptions = { storyId: story?.id || gameState?.storyId || storyId, genre: story?.genre || gameState?.genre };
+    gameState.playerDossier = sanitizePlayerDossier(gameState.playerDossier, dossierOptions);
+    if (!gameState.playerAttributes || typeof gameState.playerAttributes !== 'object') {
+      gameState.playerAttributes = {};
+    }
+
+    let deployRes = null;
+    if (typeof itemId === 'string' && itemId.trim()) {
+      const targetItemId = itemId.trim();
+      const bagItems = gameState.playerDossier.bag.items;
+      const itemIdx = bagItems.findIndex((i) => i && i.id === targetItemId);
+      if (itemIdx === -1) {
+        return res.status(400).json({ ok: false, error: '储物袋中未找到该阵盘物品' });
+      }
+      const item = bagItems[itemIdx];
+      deployRes = deployAbodeFormation(gameState.abode, {
+        id: `form_${item.id}`,
+        name: (typeof formationName === 'string' && formationName.trim()) ? formationName.trim() : item.name,
+        tier: tier ?? item.tier,
+        role,
+        summary: item.summary || ''
+      });
+      if (!deployRes.ok) {
+        return res.status(400).json({ ok: false, error: deployRes.error || '布阵失败' });
+      }
+      const curQty = Math.max(1, Number(item.qty) || 1);
+      if (curQty > 1) {
+        item.qty = curQty - 1;
+      } else {
+        bagItems.splice(itemIdx, 1);
+      }
+    } else if (typeof blueprintId === 'string' && blueprintId.trim()) {
+      const targetBpId = blueprintId.trim();
+      const blueprints = Array.isArray(gameState.playerDossier.blueprints) ? gameState.playerDossier.blueprints : [];
+      const bp = blueprints.find((b) => b && b.id === targetBpId && b.kind === 'formation');
+      if (!bp) {
+        return res.status(400).json({ ok: false, error: '尚未参悟该阵诀图谱' });
+      }
+      const curSilver = Number(gameState.playerAttributes.silver ?? 0) || 0;
+      if (curSilver < 3) {
+        return res.status(400).json({ ok: false, error: '灵石不足（布阵耗材需 3 下品灵石）' });
+      }
+      deployRes = deployAbodeFormation(gameState.abode, {
+        id: `form_${bp.id}`,
+        name: (typeof formationName === 'string' && formationName.trim()) ? formationName.trim() : bp.name,
+        tier,
+        role,
+        summary: bp.summary || ''
+      });
+      if (!deployRes.ok) {
+        return res.status(400).json({ ok: false, error: deployRes.error || '布阵失败' });
+      }
+      gameState.playerAttributes.silver = curSilver - 3;
+    } else if (typeof formationName === 'string' && formationName.trim()) {
+      const curSilver = Number(gameState.playerAttributes.silver ?? 0) || 0;
+      if (curSilver < 3) {
+        return res.status(400).json({ ok: false, error: '灵石不足（布阵耗材需 3 下品灵石）' });
+      }
+      deployRes = deployAbodeFormation(gameState.abode, {
+        name: formationName.trim(),
+        tier: Number(tier) || 1,
+        role
+      });
+      if (!deployRes.ok) {
+        return res.status(400).json({ ok: false, error: deployRes.error || '布阵失败' });
+      }
+      gameState.playerAttributes.silver = curSilver - 3;
+    } else {
+      return res.status(400).json({ ok: false, error: '请指定阵盘、阵诀或阵法名称' });
+    }
+
+    gameState.abode = deployRes.abode;
+    const nextPayload = hasWrapper
+      ? { ...rawSave, gameState, playerAttributes: gameState.playerAttributes, savedAt: new Date().toISOString() }
+      : gameState;
+    fs.writeFileSync(savePath, JSON.stringify(nextPayload, null, 2), 'utf-8');
+    return res.json({ ok: true, gameState, message: deployRes.message });
+  } catch (error) {
+    return res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+// API: Plant herb in Xianxia abode plot
+app.post('/api/abode/plant', (req, res) => {
+  try {
+    const { storyId, slotIndex, seedId } = req.body || {};
+    if (!storyId || typeof storyId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(storyId)) {
+      return res.status(400).json({ ok: false, error: 'Invalid storyId' });
+    }
+    const savePath = path.join(SAVES_DIR, `${storyId}.json`);
+    if (!fs.existsSync(savePath)) {
+      return res.status(404).json({ ok: false, error: 'Save not found' });
+    }
+    const rawSave = JSON.parse(fs.readFileSync(savePath, 'utf-8'));
+    const hasWrapper = Boolean(rawSave && typeof rawSave === 'object' && rawSave.gameState && typeof rawSave.gameState === 'object');
+    const gameState = hasWrapper ? rawSave.gameState : rawSave;
+    if (!gameState || typeof gameState !== 'object') {
+      return res.status(404).json({ ok: false, error: 'Save not found' });
+    }
+    const story = loadStoryFile(storyId);
+    if (!isXianxiaStory(story, gameState)) {
+      return res.status(400).json({ ok: false, error: '当前剧本未开启修仙洞府系统' });
+    }
+    ensureXianxiaAbode(gameState, story);
+    const seed = FANREN_HERB_SEEDS.find((s) => s.id === seedId);
+    if (!seed) {
+      return res.status(400).json({ ok: false, error: '未找到该灵草种子' });
+    }
+    if (seed.tier > gameState.abode.maxHerbTier) {
+      return res.status(400).json({ ok: false, error: `当前洞府灵田最高仅能培育 ${gameState.abode.maxHerbTier} 阶灵草，无法栽种 ${seed.tier} 阶灵药` });
+    }
+    if (!gameState.playerAttributes || typeof gameState.playerAttributes !== 'object') {
+      gameState.playerAttributes = {};
+    }
+    const curSilver = Number(gameState.playerAttributes.silver ?? 0) || 0;
+    const seedCost = Math.max(0, Math.round(Number(seed.seedPrice) || 0));
+    if (curSilver < seedCost) {
+      return res.status(400).json({ ok: false, error: `灵石不足（购种需 ${seedCost} 下品灵石）` });
+    }
+    const woodAffinity = hasWoodAffinity(gameState, story);
+    const plantRes = plantAbodeHerb(gameState.abode, slotIndex, seed, {
+      woodAffinity,
+      currentTurn: gameState.turnCount || 0
+    });
+    if (!plantRes.ok) {
+      return res.status(400).json({ ok: false, error: plantRes.error || '播种失败' });
+    }
+    gameState.playerAttributes.silver = curSilver - seedCost;
+    gameState.abode = plantRes.abode;
+    const nextPayload = hasWrapper
+      ? { ...rawSave, gameState, playerAttributes: gameState.playerAttributes, savedAt: new Date().toISOString() }
+      : gameState;
+    fs.writeFileSync(savePath, JSON.stringify(nextPayload, null, 2), 'utf-8');
+    return res.json({ ok: true, gameState, message: plantRes.message });
+  } catch (error) {
+    return res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+// API: Harvest mature herb from Xianxia abode plot
+app.post('/api/abode/harvest', (req, res) => {
+  try {
+    const { storyId, slotIndex } = req.body || {};
+    if (!storyId || typeof storyId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(storyId)) {
+      return res.status(400).json({ ok: false, error: 'Invalid storyId' });
+    }
+    const savePath = path.join(SAVES_DIR, `${storyId}.json`);
+    if (!fs.existsSync(savePath)) {
+      return res.status(404).json({ ok: false, error: 'Save not found' });
+    }
+    const rawSave = JSON.parse(fs.readFileSync(savePath, 'utf-8'));
+    const hasWrapper = Boolean(rawSave && typeof rawSave === 'object' && rawSave.gameState && typeof rawSave.gameState === 'object');
+    const gameState = hasWrapper ? rawSave.gameState : rawSave;
+    if (!gameState || typeof gameState !== 'object') {
+      return res.status(404).json({ ok: false, error: 'Save not found' });
+    }
+    const story = loadStoryFile(storyId);
+    if (!isXianxiaStory(story, gameState)) {
+      return res.status(400).json({ ok: false, error: '当前剧本未开启修仙洞府系统' });
+    }
+    ensureXianxiaAbode(gameState, story);
+    const woodAffinity = hasWoodAffinity(gameState, story);
+    const harvestRes = harvestAbodeHerb(gameState.abode, slotIndex, { woodAffinity });
+    if (!harvestRes.ok) {
+      return res.status(400).json({ ok: false, error: harvestRes.error || '采收失败' });
+    }
+    const dossierOptions = { storyId: story?.id || gameState?.storyId || storyId, genre: story?.genre || gameState?.genre };
+    mergeItemIntoDossierBag(gameState, harvestRes.yieldItem, dossierOptions);
+    gameState.abode = harvestRes.abode;
+    const nextPayload = hasWrapper
+      ? { ...rawSave, gameState, savedAt: new Date().toISOString() }
+      : gameState;
+    fs.writeFileSync(savePath, JSON.stringify(nextPayload, null, 2), 'utf-8');
+    return res.json({ ok: true, gameState, yieldItem: harvestRes.yieldItem, message: harvestRes.message });
+  } catch (error) {
+    return res.status(500).json({ ok: false, error: error.message });
   }
 });
 
@@ -1752,7 +1965,7 @@ app.post('/api/game/action', async (req, res) => {
     const isXianxiaAction = isXianxiaStory(story, currentGameState);
     const fanrenLookup = isXianxiaAction ? createFanrenCompendiumLookup() : null;
     if (isXianxiaAction) {
-      currentGameState = syncXianxiaNeigongLayers(currentGameState, fanrenLookup);
+      currentGameState = ensureXianxiaAbode(syncXianxiaNeigongLayers(currentGameState, fanrenLookup), story);
     }
     const inputStr = playerInput || '';
 
@@ -1828,11 +2041,27 @@ app.post('/api/game/action', async (req, res) => {
       const consumedSet = new Set(fateResult.consumedBuffIds);
       currentGameState.activeBuffs = currentGameState.activeBuffs.filter((b) => !b || !consumedSet.has(b.id));
     }
+    const abodeContext = (isXianxiaAction && currentGameState.abode)
+      ? (() => {
+        const isAtAbode = isPlayerAtAbode(currentGameState);
+        const defense = getAbodeDefenseProfile(currentGameState.abode);
+        return {
+          isAtAbode,
+          effectiveTier: defense.effectiveTier,
+          hasConceal: defense.hasConceal,
+          concealTier: defense.concealTier,
+          abodeName: currentGameState.abode.name,
+          activeFormations: defense.activeFormationNames
+        };
+      })()
+      : null;
     const oracleResult = evaluateChaosOracle({
       gameState: currentGameState,
       storyId: story.id || currentGameState.storyId,
+      story,
       fateResult,
-      stance
+      stance,
+      ...(abodeContext ? { abodeContext } : {})
     });
     const preClockResult = advanceWorldClocks({
       gameState: currentGameState,
@@ -1913,6 +2142,13 @@ app.post('/api/game/action', async (req, res) => {
       currentGameState.chaosCooldown = oracleResult.nextCooldown;
       currentGameState.pendingHooks = oracleResult.nextPendingHooks;
       currentGameState.worldClocks = clockResult.worldClocks;
+      if (isXianxiaAction) {
+        if (oracleResult.intercepted && oracleResult.pendingOutsideThreat) {
+          currentGameState.pendingOutsideThreat = oracleResult.pendingOutsideThreat;
+        } else if (oracleResult.consumedOutsideThreat) {
+          currentGameState.pendingOutsideThreat = null;
+        }
+      }
     };
 
     const appendDirectorHistory = ({ content, imagePrompt = '', clockResult }) => {
@@ -2049,7 +2285,13 @@ app.post('/api/game/action', async (req, res) => {
       }
 
       if (isXianxiaAction) {
+        if (guardedDirector.dossierChanges?.abodeChanges) {
+          applyAbodeChangesFromDossier(currentGameState, guardedDirector.dossierChanges.abodeChanges);
+        }
         currentGameState = syncXianxiaNeigongLayers(currentGameState, fanrenLookup);
+        if (currentGameState.abode) {
+          currentGameState.abode = advanceAbodeTurn(currentGameState.abode, 1);
+        }
         const spellRollOutcome = fateResult.tier === 'great_success'
           ? 'high'
           : (fateResult.tier === 'failure' ? 'low' : 'mid');
@@ -2156,6 +2398,9 @@ app.post('/api/game/action', async (req, res) => {
     // Fallback block if network fails, apiKey missing, or JSON is invalid
     if (isXianxiaAction) {
       currentGameState = syncXianxiaNeigongLayers(currentGameState, fanrenLookup);
+      if (currentGameState.abode) {
+        currentGameState.abode = advanceAbodeTurn(currentGameState.abode, 1);
+      }
       const spellRollOutcome = fateResult.tier === 'great_success'
         ? 'high'
         : (fateResult.tier === 'failure' ? 'low' : 'mid');

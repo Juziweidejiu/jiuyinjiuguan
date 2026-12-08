@@ -2,6 +2,9 @@ import {
   useOfflineDossierItem as applyOfflineDossierItem,
   previewStandaloneNeigongRespec,
   respecStandaloneNeigong,
+  deployStandaloneAbodeFormation,
+  plantStandaloneAbodeHerb,
+  harvestStandaloneAbodeHerb,
   promoteOfflineCodexEntry,
   getOfflineCodexOverlay
 } from './standaloneEngine';
@@ -179,6 +182,84 @@ export const promoteCodexClient = async ({ storyId, bucket, entry, standaloneMod
       return { ok: false, error: data?.error || '收录失败', fallbackToStandalone: false };
     }
     return { ok: true, entry: data.entry, fallbackToStandalone: false };
+  } catch {
+    return runOffline(true);
+  }
+};
+
+export const deployAbodeFormationClient = async ({ gameState, payload = {}, standaloneMode, saveContext }) => {
+  if (!gameState) return { ok: false, error: '当前状态不可布阵', fallbackToStandalone: false };
+  const storyId = saveContext?.storyId || gameState.storyId || '';
+  const storyDetail = saveContext?.storyDetail || null;
+  const runOffline = (fallbackToStandalone) => {
+    const res = deployStandaloneAbodeFormation(storyId, { ...payload, gameState, story: storyDetail });
+    if (!res?.ok) return { ok: false, error: res?.error || '布阵失败', fallbackToStandalone };
+    return { ok: true, gameState: res.gameState, message: res.message || '已布设护院阵法', fallbackToStandalone };
+  };
+  if (standaloneMode) return runOffline(false);
+  try {
+    const res = await postWithSaveRetry(
+      '/api/abode/deploy-formation',
+      { storyId, ...payload },
+      { ...saveContext, storyId, gameState }
+    );
+    const data = await res.json();
+    if (!res.ok || !data?.ok || !data?.gameState) {
+      return { ok: false, error: data?.error || '布阵失败', fallbackToStandalone: false };
+    }
+    return { ok: true, gameState: data.gameState, message: data.message || '已布设护院阵法', fallbackToStandalone: false };
+  } catch {
+    return runOffline(true);
+  }
+};
+
+export const plantAbodeHerbClient = async ({ gameState, slotIndex, seedId, standaloneMode, saveContext }) => {
+  if (!gameState || !seedId) return { ok: false, error: '当前状态不可播种', fallbackToStandalone: false };
+  const storyId = saveContext?.storyId || gameState.storyId || '';
+  const storyDetail = saveContext?.storyDetail || null;
+  const runOffline = (fallbackToStandalone) => {
+    const res = plantStandaloneAbodeHerb(storyId, { slotIndex, seedId, gameState, story: storyDetail });
+    if (!res?.ok) return { ok: false, error: res?.error || '播种失败', fallbackToStandalone };
+    return { ok: true, gameState: res.gameState, message: res.message || '已播下灵草种子', fallbackToStandalone };
+  };
+  if (standaloneMode) return runOffline(false);
+  try {
+    const res = await postWithSaveRetry(
+      '/api/abode/plant',
+      { storyId, slotIndex, seedId },
+      { ...saveContext, storyId, gameState }
+    );
+    const data = await res.json();
+    if (!res.ok || !data?.ok || !data?.gameState) {
+      return { ok: false, error: data?.error || '播种失败', fallbackToStandalone: false };
+    }
+    return { ok: true, gameState: data.gameState, message: data.message || '已播下灵草种子', fallbackToStandalone: false };
+  } catch {
+    return runOffline(true);
+  }
+};
+
+export const harvestAbodeHerbClient = async ({ gameState, slotIndex, standaloneMode, saveContext }) => {
+  if (!gameState) return { ok: false, error: '当前状态不可采收', fallbackToStandalone: false };
+  const storyId = saveContext?.storyId || gameState.storyId || '';
+  const storyDetail = saveContext?.storyDetail || null;
+  const runOffline = (fallbackToStandalone) => {
+    const res = harvestStandaloneAbodeHerb(storyId, { slotIndex, gameState, story: storyDetail });
+    if (!res?.ok) return { ok: false, error: res?.error || '采收失败', fallbackToStandalone };
+    return { ok: true, gameState: res.gameState, yieldItem: res.yieldItem, message: res.message || '已采收成熟灵草', fallbackToStandalone };
+  };
+  if (standaloneMode) return runOffline(false);
+  try {
+    const res = await postWithSaveRetry(
+      '/api/abode/harvest',
+      { storyId, slotIndex },
+      { ...saveContext, storyId, gameState }
+    );
+    const data = await res.json();
+    if (!res.ok || !data?.ok || !data?.gameState) {
+      return { ok: false, error: data?.error || '采收失败', fallbackToStandalone: false };
+    }
+    return { ok: true, gameState: data.gameState, yieldItem: data.yieldItem, message: data.message || '已采收成熟灵草', fallbackToStandalone: false };
   } catch {
     return runOffline(true);
   }

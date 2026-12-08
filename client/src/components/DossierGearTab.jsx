@@ -1,6 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { computeDerivedStats } from '../utils/dossierEngine';
-import { lookupFanrenEntry } from '../utils/fanrenCompendium';
+import {
+  lookupFanrenEntry,
+  createFanrenCompendiumLookup,
+  estimateItemPrice
+} from '../utils/fanrenCompendium';
 import { findCompendiumEntry } from '../utils/jiuyinCompendium';
 
 const WUXIA_EQUIP_SLOTS = [
@@ -304,6 +308,7 @@ export function DossierGearTab({
   }, [confirmDiscardId]);
 
   const isXianxia = resolveIsXianxia({ isXianxia: isXianxiaProp, story, gameState, storyKey });
+  const fanrenLookup = useMemo(() => (isXianxia ? createFanrenCompendiumLookup() : null), [isXianxia]);
   const equipSlots = isXianxia ? XIANXIA_EQUIP_SLOTS : WUXIA_EQUIP_SLOTS;
   const slotLabels = isXianxia ? XIANXIA_SLOT_LABELS : WUXIA_SLOT_LABELS;
   const categoryMetaMap = isXianxia ? XIANXIA_ITEM_CATEGORY_META : ITEM_CATEGORY_META;
@@ -312,6 +317,19 @@ export function DossierGearTab({
   const bagGears = Array.isArray(safeBag.gears) ? safeBag.gears : [];
   const bagItems = Array.isArray(safeBag.items) ? safeBag.items : [];
   const derivedStats = computeDerivedStats(playerDossier || { equipment: safeEquipment });
+
+  const renderPriceTag = (entry) => {
+    if (!isXianxia || !entry) return null;
+    const est = estimateItemPrice(entry, fanrenLookup);
+    if (!est) return null;
+    const rangeLabel = est.min === est.max ? `${est.min}` : `${est.min}~${est.max}`;
+    const title = `坊市零售 ${rangeLabel} 灵石 · 百宝阁收购约 ${est.buybackMid} 灵石 · 鬼市约 ${est.blackMarketMid} 灵石`;
+    return (
+      <span className="jy-price-tag" title={title}>
+        估 {rangeLabel} 灵石
+      </span>
+    );
+  };
 
   const renderGearMeta = (gear, extraTag = null) => {
     const tierMeta = resolveTierMeta(gear.tier, isXianxia);
@@ -339,6 +357,7 @@ export function DossierGearTab({
             器重 {formatGearBonus(gear.gearBonus)}
           </span>
         )}
+        {renderPriceTag(gear)}
       </div>
     );
   };
@@ -573,6 +592,7 @@ export function DossierGearTab({
                     {effectTags.map((tag, i) => (
                       <span key={`${tag}-${i}`} className="jy-dossier-tag">{tag}</span>
                     ))}
+                    {renderPriceTag(item)}
                   </div>
                   {itemDesc ? (
                     <div className="jy-dossier-item-desc">{itemDesc}</div>

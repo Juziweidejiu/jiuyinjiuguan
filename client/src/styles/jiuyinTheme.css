@@ -2839,7 +2839,9 @@ html[data-theme="xuantan"] .jy-choice-custom .jy-choice-key {
 
 .jy-craft-val-row {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: 0.3rem;
 }
 
 .jy-craft-val {
@@ -3231,4 +3233,324 @@ html[data-theme="xuantan"] .jy-choice-custom .jy-choice-key {
 html[data-theme="xuantan"] .jy-respec-confirm-box {
   background: var(--jy-bg-slot);
   border-color: var(--jy-crimson);
+}
+
+/* ============================================================
+   Wave 3: 修仙百艺四维变化徽章 / 洞府卡片 / 储物袋估价标签
+   ============================================================ */
+@keyframes jyCraftPulseUp {
+  0% {
+    border-color: var(--jy-jade);
+    box-shadow: 0 0 0 2px var(--jy-jade-soft);
+  }
+  100% {
+    border-color: var(--jy-border-outer);
+    box-shadow: none;
+  }
+}
+
+@keyframes jyCraftPulseDown {
+  0% {
+    border-color: var(--jy-crimson);
+    box-shadow: 0 0 0 2px var(--jy-crimson-soft);
+  }
+  100% {
+    border-color: var(--jy-border-outer);
+    box-shadow: none;
+  }
+}
+
+.jy-craft-cell.is-delta-up {
+  animation: jyCraftPulseUp 1.2s ease-out;
+}
+
+.jy-craft-cell.is-delta-down {
+  animation: jyCraftPulseDown 1.2s ease-out;
+}
+
+.jy-craft-delta {
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1.1;
+  padding: 0.05rem 0.26rem;
+  border-radius: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.jy-craft-delta.is-up {
+  color: var(--jy-jade);
+  background: var(--jy-jade-soft);
+  border: 1px solid rgba(33, 110, 94, 0.35);
+}
+
+.jy-craft-delta.is-down {
+  color: var(--jy-crimson);
+  background: var(--jy-crimson-soft);
+  border: 1px solid rgba(154, 43, 43, 0.35);
+}
+
+.jy-craft-promoted-banner {
+  margin-bottom: 0.45rem;
+  padding: 0.3rem 0.5rem;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--jy-gold);
+  background: var(--jy-gold-soft, rgba(168, 126, 56, 0.12));
+  border: 1px solid rgba(168, 126, 56, 0.38);
+  border-left: 3px solid var(--jy-gold);
+  border-radius: 2px;
+  font-family: var(--font-serif-cn);
+}
+
+/* 洞府折叠卡片（方案 A） */
+.jy-abode-section {
+  padding-top: 0.55rem;
+}
+
+.jy-abode-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.jy-abode-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.jy-abode-aura-tag {
+  color: var(--jy-jade);
+  background: var(--jy-jade-soft);
+  border-color: rgba(33, 110, 94, 0.35);
+}
+
+.jy-abode-feedback {
+  padding: 0.28rem 0.48rem;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--jy-text-primary);
+  background: var(--jy-bg-slot);
+  border: 1px solid var(--jy-border-inner);
+  border-left: 3px solid var(--jy-jade);
+  border-radius: 2px;
+}
+
+.jy-abode-block {
+  background: var(--jy-bg-slot);
+  border: 1px solid var(--jy-border-outer);
+  border-radius: 2px;
+  padding: 0.42rem 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.36rem;
+}
+
+.jy-abode-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.jy-abode-block-title {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--jy-text-primary);
+  font-family: var(--font-serif-cn);
+}
+
+.jy-abode-block-hint {
+  font-size: 0.68rem;
+  color: var(--jy-text-muted);
+}
+
+.jy-abode-empty {
+  font-size: 0.71rem;
+  color: var(--jy-text-muted);
+  font-style: italic;
+  line-height: 1.4;
+}
+
+.jy-abode-formation-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+
+.jy-abode-formation-chip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.24rem 0.36rem;
+  background: var(--jy-bg-paper);
+  border: 1px solid var(--jy-border-inner);
+  border-radius: 2px;
+}
+
+.jy-abode-formation-name {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--jy-text-primary);
+  margin-right: auto;
+}
+
+.jy-abode-form-status {
+  font-size: 0.66rem;
+  padding: 0.03rem 0.24rem;
+  border-radius: 2px;
+  border: 1px solid var(--jy-border-inner);
+}
+
+.jy-abode-form-status.is-active {
+  color: var(--jy-jade);
+  background: var(--jy-jade-soft);
+  border-color: rgba(33, 110, 94, 0.35);
+}
+
+.jy-abode-form-status.is-damaged {
+  color: var(--jy-gold);
+  background: var(--jy-gold-soft, rgba(168, 126, 56, 0.14));
+  border-color: rgba(168, 126, 56, 0.4);
+}
+
+.jy-abode-form-status.is-broken {
+  color: var(--jy-crimson);
+  background: var(--jy-crimson-soft);
+  border-color: rgba(154, 43, 43, 0.35);
+}
+
+.jy-abode-subpanel {
+  padding-top: 0.3rem;
+  border-top: 1px dashed var(--jy-border-inner);
+}
+
+.jy-abode-option-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.26rem;
+}
+
+.jy-abode-option-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.28rem 0.42rem;
+  background: var(--jy-bg-paper);
+  border: 1px solid var(--jy-border-inner);
+  border-radius: 2px;
+  cursor: pointer;
+  color: var(--jy-text-primary);
+  font-size: 0.72rem;
+  text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.jy-abode-option-btn:hover:not(:disabled) {
+  border-color: var(--jy-jade);
+  background: var(--jy-jade-soft);
+}
+
+.jy-abode-option-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.jy-abode-option-name {
+  font-weight: 600;
+}
+
+.jy-abode-option-cost {
+  font-size: 0.68rem;
+  color: var(--jy-text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.jy-abode-plot-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+}
+
+.jy-abode-plot-card {
+  padding: 0.3rem 0.38rem;
+  background: var(--jy-bg-paper);
+  border: 1px solid var(--jy-border-inner);
+  border-radius: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.24rem;
+}
+
+.jy-abode-plot-card.is-mature {
+  border-color: rgba(33, 110, 94, 0.45);
+}
+
+.jy-abode-plot-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.jy-abode-plot-idx {
+  font-size: 0.68rem;
+  color: var(--jy-text-muted);
+  white-space: nowrap;
+}
+
+.jy-abode-plot-herb {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--jy-text-primary);
+  margin-right: auto;
+}
+
+.jy-abode-plot-meta {
+  font-size: 0.7rem;
+  color: var(--jy-text-secondary);
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.jy-abode-mature-badge {
+  font-size: 0.66rem;
+  font-weight: 600;
+  padding: 0.03rem 0.26rem;
+  border-radius: 2px;
+  color: var(--jy-jade);
+  background: var(--jy-jade-soft);
+  border: 1px solid rgba(33, 110, 94, 0.35);
+}
+
+.jy-abode-progress-bar {
+  height: 4px;
+  background: var(--jy-border-inner);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.jy-abode-progress-fill {
+  height: 100%;
+  background: var(--jy-jade);
+  transition: width 0.25s ease;
+}
+
+/* 储物袋灵石估价标签 */
+.jy-price-tag {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.66rem;
+  line-height: 1.25;
+  padding: 0.04rem 0.3rem;
+  border-radius: 2px;
+  color: var(--jy-gold);
+  background: var(--jy-gold-soft, rgba(168, 126, 56, 0.12));
+  border: 1px solid rgba(168, 126, 56, 0.35);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }

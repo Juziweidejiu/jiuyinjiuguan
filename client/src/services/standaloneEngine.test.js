@@ -19,7 +19,10 @@ import {
   respecStandaloneNeigong,
   getOfflineCodexOverlay,
   promoteOfflineCodexEntry,
-  deleteOfflineCodexEntry
+  deleteOfflineCodexEntry,
+  deployStandaloneAbodeFormation,
+  plantStandaloneAbodeHerb,
+  harvestStandaloneAbodeHerb
 } from './standaloneEngine';
 import { createEmptyPlayerDossier } from '../utils/dossierEngine';
 import * as clientChaosEngine from '../utils/chaosEngine';
@@ -1337,5 +1340,100 @@ describe('standaloneEngine', () => {
     expect(sameExec.gameState.playerAttributes.neili).toBe(100);
     expect(sameExec.gameState.peakNeili).toBe(110);
     expect(sameExec.gameState.activeBuffs.some((b) => b.tag === '重修根基厚实' && b.rollMod === 1)).toBe(true);
+  });
+
+  it('Wave 4 QA: deployStandaloneAbodeFormation, plantStandaloneAbodeHerb, harvestStandaloneAbodeHerb offline flows & non-xianxia guard', () => {
+    const xianxiaStory = getStoryDetail('fanren_xiuxian');
+    const wuxiaStory = getStoryDetail('jiuyin_mortal');
+
+    // 1) 非修仙剧本全部拒绝
+    const wuxiaInit = initGameState(wuxiaStory);
+    expect(deployStandaloneAbodeFormation('jiuyin_mortal', { gameState: wuxiaInit.gameState, story: wuxiaStory, formationName: '测试阵' }).ok).toBe(false);
+    expect(plantStandaloneAbodeHerb('jiuyin_mortal', { gameState: wuxiaInit.gameState, story: wuxiaStory, slotIndex: 0, seedId: 'seed_huangling' }).ok).toBe(false);
+    expect(harvestStandaloneAbodeHerb('jiuyin_mortal', { gameState: wuxiaInit.gameState, story: wuxiaStory, slotIndex: 0 }).ok).toBe(false);
+
+    // 2) 修仙剧本：耗阵盘布阵（扣 qty） + 阵诀扣 3 灵石 + 灵石不足拦截
+    const { gameState } = initGameState(xianxiaStory);
+    gameState.playerAttributes.silver = 5;
+    gameState.playerDossier.bag.items = [
+      { id: 'array_xiaojuling', name: '小聚灵阵盘', category: 'formation', qty: 2, tier: 1 },
+      { id: 'mat_huanglingcao', name: '黄灵草', category: 'curio', qty: 1 }
+    ];
+    gameState.playerDossier.blueprints = [
+      { id: 'bp_conceal', name: '隔绝敛气阵诀', kind: 'formation', summary: '隐匿气息' }
+    ];
+
+    const depItem = deployStandaloneAbodeFormation('fanren_xiuxian', {
+      gameState,
+      story: xianxiaStory,
+      itemId: 'array_xiaojuling'
+    });
+    expect(depItem.ok).toBe(true);
+    expect(depItem.gameState.abode.formations.length).toBe(1);
+    expect(depItem.gameState.abode.formations[0].role).toBe('gather');
+    expect(depItem.gameState.playerDossier.bag.items.find((i) => i.id === 'array_xiaojuling')?.qty).toBe(1);
+
+    const depBp = deployStandaloneAbodeFormation('fanren_xiuxian', {
+      gameState: depItem.gameState,
+      story: xianxiaStory,
+      blueprintId: 'bp_conceal'
+    });
+    expect(depBp.ok).toBe(true);
+    expect(depBp.gameState.playerAttributes.silver).toBe(2); // 5 - 3
+    expect(depBp.gameState.abode.formations.length).toBe(2);
+
+    // 灵石不足无法用阵诀布阵
+    const lowSilverState = JSON.parse(JSON.stringify(depItem.gameState));
+    lowSilverState.playerAttributes.silver = 1;
+    const depPoor = deployStandaloneAbodeFormation('fanren_xiuxian', {
+      gameState: lowSilverState,
+      story: xianxiaStory,
+      blueprintId: 'bp_conceal'
+    });
+    expect(depPoor.ok).toBe(false);
+    expect(depPoor.error).toContain('灵石不足');
+
+    // 3) 播种：越档拦截（2阶紫猴花）+ 正常扣灵石播种
+    const plantTierFail = plantStandaloneAbodeHerb('fanren_xiuxian', {
+      gameState: depBp.gameState,
+      story: xianxiaStory,
+      slotIndex: 0,
+      seedId: 'seed_zihou'
+    });
+    expect(plantTierFail.ok).toBe(false);
+    expect(plantTierFail.error).toContain('最高仅能培育 1 阶');
+
+    const plantOk = plantStandaloneAbodeHerb('fanren_xiuxian', {
+      gameState: depBp.gameState,
+      story: xianxiaStory,
+      slotIndex: 0,
+      seedId: 'seed_huangling'
+    });
+    expect(plantOk.ok).toBe(true);
+    expect(plantOk.gameState.playerAttributes.silver).toBe(0); // 2 - 2
+    expect(plantOk.gameState.abode.plots[0].seedId).toBe('seed_huangling');
+
+    // 4) 采收：未成熟拦截 + 成熟后采收入袋与已有黄灵草合并数量
+    const harvestEarly = harvestStandaloneAbodeHerb('fanren_xiuxian', {
+      gameState: plantOk.gameState,
+      story: xianxiaStory,
+      slotIndex: 0
+    });
+    expect(harvestEarly.ok).toBe(false);
+    expect(harvestEarly.error).toContain('尚未成熟');
+
+    const matureState = JSON.parse(JSON.stringify(plantOk.gameState));
+    matureState.abode.plots[0].elapsedTurns = matureState.abode.plots[0].growTurns;
+    const harvestOk = harvestStandaloneAbodeHerb('fanren_xiuxian', {
+      gameState: matureState,
+      story: xianxiaStory,
+      slotIndex: 0
+    });
+    expect(harvestOk.ok).toBe(true);
+    expect(harvestOk.yieldItem.id).toBe('mat_huanglingcao');
+    const mergedHerb = harvestOk.gameState.playerDossier.bag.items.find((i) => i.id === 'mat_huanglingcao');
+    expect(mergedHerb.qty).toBe(1 + harvestOk.yieldItem.qty);
+    expect(harvestOk.gameState.abode.plots[0].seedId).toBeNull();
+    expect(harvestOk.gameState.abode.plots[0].soilFertility).toBe(60);
   });
 });

@@ -7,8 +7,11 @@ import {
   XIANXIA_CRAFT_KEYS,
   XIANXIA_CRAFT_META,
   getCraftTierInfo,
-  getXianxiaRealmInfo
+  getXianxiaRealmInfo,
+  sanitizeXianxiaAbode,
+  getAbodeDefenseProfile
 } from '../utils/dossierEngine';
+import { FANREN_HERB_SEEDS } from '../utils/fanrenCompendium';
 import DossierMartialTab from './DossierMartialTab';
 import DossierGearTab from './DossierGearTab';
 import WorldSituationPanel from './WorldSituationPanel';
@@ -22,6 +25,31 @@ const SECT_RANK_LABELS = {
 };
 
 const NEGATIVE_ATTR_KEYS = new Set(['injury', 'karma', 'notoriety']);
+
+const ABODE_FORMATION_ROLE_LABELS = {
+  conceal: '隐匿',
+  ward: '防护',
+  gather: '聚灵'
+};
+
+const ABODE_FORMATION_STATUS_LABELS = {
+  active: '稳固',
+  damaged: '受损',
+  broken: '已破'
+};
+
+const isFormationBagItem = (item) => {
+  if (!item || typeof item !== 'object') return false;
+  const id = typeof item.id === 'string' ? item.id : '';
+  const name = typeof item.name === 'string' ? item.name : '';
+  const cat = typeof item.category === 'string' ? item.category : '';
+  return (
+    cat === 'formation'
+    || cat === '阵盘'
+    || id.startsWith('array_')
+    || /阵盘|阵旗/.test(name)
+  );
+};
 
 const formatSigned = (num) => {
   const n = Number(num) || 0;
@@ -80,14 +108,26 @@ export function StatusPanel({
   story = null,
   gameState = null,
   isXianxia: isXianxiaProp,
-  lastAttrDeltas = {}
+  lastAttrDeltas = {},
+  lastCraftDeltas = {},
+  abode = null,
+  onDeployAbodeFormation,
+  onPlantAbodeHerb,
+  onHarvestAbodeHerb,
+  abodeBusy = false,
+  abodeFeedback = ''
 }) {
   const [activeTab, setActiveTab] = useState('stats');
   const [craftsExpanded, setCraftsExpanded] = useState(true);
+  const [abodeExpanded, setAbodeExpanded] = useState(true);
+  const [deployPanelOpen, setDeployPanelOpen] = useState(false);
+  const [plantingSlotIndex, setPlantingSlotIndex] = useState(null);
   const isXianxia = resolveIsXianxia({ isXianxia: isXianxiaProp, story, gameState, storyKey });
 
   useEffect(() => {
     setActiveTab('stats');
+    setDeployPanelOpen(false);
+    setPlantingSlotIndex(null);
   }, [storyKey]);
 
   const showCharacter = layoutMode !== 'world';
@@ -135,6 +175,29 @@ export function StatusPanel({
   const xianxiaRealmTooltip = xianxiaRealm
     ? `${xianxiaRealm.majorLabel} · ${xianxiaRealm.label}（${xianxiaRealm.nextMin ? `距${xianxiaRealm.nextLabel}需法力 ${xianxiaRealm.nextMin}` : '已臻此界极境'} · 寿元大限 ${xianxiaRealm.lifespanCap} 年）`
     : '';
+
+  const safeAbode = isXianxia && enableDossier && abode && typeof abode === 'object'
+    ? sanitizeXianxiaAbode(abode)
+    : null;
+  const abodeDefense = safeAbode ? getAbodeDefenseProfile(safeAbode) : null;
+  const formationBagItems = safeAbode
+    ? (Array.isArray(safeDossier.bag?.items) ? safeDossier.bag.items.filter(isFormationBagItem) : [])
+    : [];
+  const formationBlueprints = safeAbode
+    ? (Array.isArray(safeDossier.blueprints) ? safeDossier.blueprints.filter((bp) => bp && bp.kind === 'formation') : [])
+    : [];
+  const availableHerbSeeds = safeAbode
+    ? FANREN_HERB_SEEDS.filter((seed) => seed.tier <= safeAbode.maxHerbTier)
+    : [];
+  const promotedCrafts = isXianxia && lastCraftDeltas && typeof lastCraftDeltas === 'object'
+    ? XIANXIA_CRAFT_KEYS
+        .filter((key) => lastCraftDeltas[key]?.promoted)
+        .map((key) => ({
+          key,
+          name: XIANXIA_CRAFT_META[key]?.name || key,
+          nextTier: lastCraftDeltas[key].nextTier
+        }))
+    : [];
 
   const tabs = [
     { key: 'stats', label: '行迹' },
@@ -330,37 +393,283 @@ export function StatusPanel({
                 </span>
               </button>
               {craftsExpanded && (
-                <div className="jy-crafts-grid">
-                  {XIANXIA_CRAFT_KEYS.map((key) => {
-                    const meta = XIANXIA_CRAFT_META[key];
-                    const info = getCraftTierInfo(safeDossier.crafts[key]);
-                    const pct = Math.max(0, Math.min(100, (info.value / info.max) * 100));
-                    const nextTip = info.nextMin
-                      ? `下一档需 ${info.nextMin}`
-                      : '已臻宗师极境';
-                    const modTip = info.rollMod > 0 ? ` · 对应检定 +${info.rollMod}` : '';
-                    return (
-                      <div
-                        key={key}
-                        className="jy-craft-cell"
-                        title={`${meta.hint}（${nextTip}${modTip}）`}
+                <>
+                  {promotedCrafts.length > 0 && (
+                    <div className="jy-craft-promoted-banner" role="status">
+                      {promotedCrafts.map((item, idx) => (
+                        <span key={item.key}>
+                          {idx > 0 ? '；' : '【百艺精进】'}
+                          {item.name}步入「{item.nextTier?.label}」
+                          {item.nextTier?.rollMod > 0 ? ` · 对应检定 +${item.nextTier.rollMod}` : ''}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="jy-crafts-grid">
+                    {XIANXIA_CRAFT_KEYS.map((key) => {
+                      const meta = XIANXIA_CRAFT_META[key];
+                      const info = getCraftTierInfo(safeDossier.crafts[key]);
+                      const pct = Math.max(0, Math.min(100, (info.value / info.max) * 100));
+                      const nextTip = info.nextMin
+                        ? `下一档需 ${info.nextMin}`
+                        : '已臻宗师极境';
+                      const modTip = info.rollMod > 0 ? ` · 对应检定 +${info.rollMod}` : '';
+                      const craftDelta = lastCraftDeltas && typeof lastCraftDeltas === 'object' ? lastCraftDeltas[key] : null;
+                      const deltaNum = Number(craftDelta?.delta) || 0;
+                      const deltaClass = deltaNum > 0 ? ' is-delta-up' : deltaNum < 0 ? ' is-delta-down' : '';
+                      return (
+                        <div
+                          key={key}
+                          className={`jy-craft-cell${deltaClass}`}
+                          title={`${meta.hint}（${nextTip}${modTip}）`}
+                        >
+                          <div className="jy-craft-top">
+                            <span className="jy-craft-name">{meta.name}</span>
+                            <span className={`jy-craft-tier${info.rollMod >= 2 ? ' is-master' : info.rollMod === 1 ? ' is-adept' : ''}`}>
+                              {info.label}
+                              {info.rollMod > 0 ? ` +${info.rollMod}` : ''}
+                            </span>
+                          </div>
+                          <div className="jy-craft-val-row">
+                            <span className="jy-craft-val">{info.value} / {info.max}</span>
+                            {deltaNum !== 0 && (
+                              <span
+                                className={`jy-craft-delta ${deltaNum > 0 ? 'is-up' : 'is-down'}`}
+                                title={`本回合变动 ${deltaNum > 0 ? `+${deltaNum}` : deltaNum}`}
+                              >
+                                {deltaNum > 0 ? `+${deltaNum}` : deltaNum}
+                              </span>
+                            )}
+                          </div>
+                          <div className="jy-craft-bar">
+                            <div className="jy-craft-bar-fill" style={{ width: `${pct}%` }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+          {/* Xianxia Abode Collapsible Card (Plan A) */}
+          {isXianxia && enableDossier && safeAbode && abodeDefense && (
+            <div className="status-section jy-abode-section">
+              <button
+                type="button"
+                className="jy-crafts-toggle"
+                aria-expanded={abodeExpanded}
+                onClick={() => setAbodeExpanded((prev) => !prev)}
+              >
+                <span className="jy-section-heading" style={{ marginBottom: 0 }}>
+                  <span className="jy-heading-bar jy-heading-bar-gold" aria-hidden="true" />
+                  <h3 className="jy-heading-text">洞府 · {safeAbode.name}</h3>
+                </span>
+                <span className="jy-crafts-toggle-hint">
+                  {abodeExpanded ? '收起 ▴' : '展开 ▾'}
+                </span>
+              </button>
+              {abodeExpanded && (
+                <div className="jy-abode-body">
+                  <div className="jy-abode-meta-row">
+                    <span className="jy-dossier-tag">{safeAbode.tier}档</span>
+                    <span className="jy-dossier-tag">巡防{safeAbode.patrolTier}阶</span>
+                    <span className="jy-dossier-tag jy-abode-aura-tag">
+                      聚灵+{Math.round((abodeDefense.totalAuraBonus || 0) * 100)}%
+                    </span>
+                  </div>
+
+                  {abodeFeedback && (
+                    <div className="jy-abode-feedback" role="status">
+                      {abodeFeedback}
+                    </div>
+                  )}
+
+                  {/* 护院阵法区 */}
+                  <div className="jy-abode-block">
+                    <div className="jy-abode-block-head">
+                      <span className="jy-abode-block-title">
+                        护院阵法 ({safeAbode.formations.length}/{safeAbode.maxFormationSlots})
+                      </span>
+                      <button
+                        type="button"
+                        className="jy-dossier-mini-btn"
+                        disabled={abodeBusy}
+                        onClick={() => setDeployPanelOpen((prev) => !prev)}
                       >
-                        <div className="jy-craft-top">
-                          <span className="jy-craft-name">{meta.name}</span>
-                          <span className={`jy-craft-tier${info.rollMod >= 2 ? ' is-master' : info.rollMod === 1 ? ' is-adept' : ''}`}>
-                            {info.label}
-                            {info.rollMod > 0 ? ` +${info.rollMod}` : ''}
-                          </span>
-                        </div>
-                        <div className="jy-craft-val-row">
-                          <span className="jy-craft-val">{info.value} / {info.max}</span>
-                        </div>
-                        <div className="jy-craft-bar">
-                          <div className="jy-craft-bar-fill" style={{ width: `${pct}%` }} />
-                        </div>
+                        {deployPanelOpen ? '收起布阵' : '布设阵法'}
+                      </button>
+                    </div>
+
+                    {safeAbode.formations.length === 0 ? (
+                      <div className="jy-abode-empty">院落尚无护院阵法，仅赖坊市巡防庇护</div>
+                    ) : (
+                      <div className="jy-abode-formation-list">
+                        {safeAbode.formations.map((f) => (
+                          <div key={f.id} className="jy-abode-formation-chip" title={f.summary || f.name}>
+                            <span className="jy-abode-formation-name">{f.name}</span>
+                            <span className="jy-dossier-tag">{f.tier}阶</span>
+                            <span className="jy-dossier-tag">{ABODE_FORMATION_ROLE_LABELS[f.role] || f.role}</span>
+                            <span className={`jy-abode-form-status is-${f.status || 'active'}`}>
+                              {ABODE_FORMATION_STATUS_LABELS[f.status] || '稳固'}
+                            </span>
+                          </div>
+                        ))}
                       </div>
-                    );
-                  })}
+                    )}
+
+                    {deployPanelOpen && (
+                      <div className="jy-abode-subpanel">
+                        {formationBagItems.length === 0 && formationBlueprints.length === 0 ? (
+                          <div className="jy-abode-empty">储物袋中暂无阵盘，亦未参悟护院阵诀</div>
+                        ) : (
+                          <div className="jy-abode-option-list">
+                            {formationBagItems.map((item, idx) => (
+                              <button
+                                key={item.id || `${item.name}-${idx}`}
+                                type="button"
+                                className="jy-abode-option-btn"
+                                disabled={abodeBusy}
+                                onClick={() => {
+                                  onDeployAbodeFormation?.({
+                                    itemId: item.id,
+                                    formationName: item.name,
+                                    tier: item.tier
+                                  });
+                                  setDeployPanelOpen(false);
+                                }}
+                              >
+                                <span className="jy-abode-option-name">
+                                  {item.name}{Number(item.qty) > 1 ? ` ×${item.qty}` : ''}
+                                </span>
+                                <span className="jy-abode-option-cost">消耗 1 阵盘</span>
+                              </button>
+                            ))}
+                            {formationBlueprints.map((bp, idx) => (
+                              <button
+                                key={bp.id || `${bp.name}-${idx}`}
+                                type="button"
+                                className="jy-abode-option-btn"
+                                disabled={abodeBusy}
+                                onClick={() => {
+                                  onDeployAbodeFormation?.({
+                                    blueprintId: bp.id,
+                                    formationName: bp.name
+                                  });
+                                  setDeployPanelOpen(false);
+                                }}
+                              >
+                                <span className="jy-abode-option-name">阵诀 · {bp.name}</span>
+                                <span className="jy-abode-option-cost">耗 3 灵石布阵</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 洞府药圃区 */}
+                  <div className="jy-abode-block">
+                    <div className="jy-abode-block-head">
+                      <span className="jy-abode-block-title">
+                        洞府药圃 ({safeAbode.plots.length}亩灵田)
+                      </span>
+                      <span className="jy-abode-block-hint">最高{safeAbode.maxHerbTier}阶灵草</span>
+                    </div>
+
+                    <div className="jy-abode-plot-list">
+                      {safeAbode.plots.map((plot) => {
+                        const isMature = Boolean(plot.seedId && plot.elapsedTurns >= plot.growTurns);
+                        const isGrowing = Boolean(plot.seedId && plot.elapsedTurns < plot.growTurns);
+                        const isResting = Boolean(!plot.seedId && plot.restTurnsLeft > 0);
+                        const isIdle = Boolean(!plot.seedId && plot.restTurnsLeft === 0);
+                        const growPct = isGrowing && plot.growTurns > 0
+                          ? Math.max(0, Math.min(100, (plot.elapsedTurns / plot.growTurns) * 100))
+                          : 0;
+                        const isPickerOpen = isIdle && plantingSlotIndex === plot.slotIndex;
+
+                        return (
+                          <div key={plot.slotIndex} className={`jy-abode-plot-card${isMature ? ' is-mature' : ''}`}>
+                            <div className="jy-abode-plot-row">
+                              <span className="jy-abode-plot-idx">灵田{plot.slotIndex + 1}</span>
+                              {isMature && (
+                                <>
+                                  <span className="jy-abode-plot-herb">{plot.herbName}</span>
+                                  <span className="jy-abode-mature-badge">已成熟</span>
+                                  <button
+                                    type="button"
+                                    className="jy-dossier-mini-btn jy-dossier-mini-btn-accent"
+                                    disabled={abodeBusy}
+                                    onClick={() => onHarvestAbodeHerb?.(plot.slotIndex)}
+                                  >
+                                    采收入袋
+                                  </button>
+                                </>
+                              )}
+                              {isGrowing && (
+                                <>
+                                  <span className="jy-abode-plot-herb">{plot.herbName}</span>
+                                  <span className="jy-abode-plot-meta">{plot.elapsedTurns}/{plot.growTurns} 回合</span>
+                                </>
+                              )}
+                              {isResting && (
+                                <span className="jy-abode-plot-meta">
+                                  休耕养地 · 剩 {plot.restTurnsLeft} 回合 · 地气 {plot.soilFertility}%
+                                </span>
+                              )}
+                              {isIdle && (
+                                <>
+                                  <span className="jy-abode-plot-meta">
+                                    空闲 · 地气 {plot.soilFertility}%
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className="jy-dossier-mini-btn"
+                                    disabled={abodeBusy}
+                                    onClick={() => setPlantingSlotIndex((prev) => (prev === plot.slotIndex ? null : plot.slotIndex))}
+                                  >
+                                    {isPickerOpen ? '取消' : '播种'}
+                                  </button>
+                                </>
+                              )}
+                            </div>
+
+                            {isGrowing && (
+                              <div className="jy-abode-progress-bar">
+                                <div className="jy-abode-progress-fill" style={{ width: `${growPct}%` }} />
+                              </div>
+                            )}
+
+                            {isPickerOpen && (
+                              <div className="jy-abode-subpanel">
+                                <div className="jy-abode-option-list">
+                                  {availableHerbSeeds.map((seed) => (
+                                    <button
+                                      key={seed.id}
+                                      type="button"
+                                      className="jy-abode-option-btn"
+                                      disabled={abodeBusy}
+                                      title={seed.summary}
+                                      onClick={() => {
+                                        onPlantAbodeHerb?.(plot.slotIndex, seed.id);
+                                        setPlantingSlotIndex(null);
+                                      }}
+                                    >
+                                      <span className="jy-abode-option-name">{seed.herbName}</span>
+                                      <span className="jy-abode-option-cost">
+                                        {seed.growTurns}回合 · {seed.seedPrice}灵石
+                                      </span>
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
               )}
             </div>

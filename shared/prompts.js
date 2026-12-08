@@ -1,13 +1,25 @@
-import { isXianxiaStory, getActiveXianxiaNeigong } from './turnRules.js';
+import { isXianxiaStory, getActiveXianxiaNeigong, isPlayerAtAbode } from './turnRules.js';
 import { trimHistoryForBudget, MAX_HISTORY_CONTEXT_CHARS } from './llmClient.js';
 import { isDossierEnabledStory } from './gameState.js';
 import {
   formatLayerLabel, computeDerivedStats, XIANXIA_CRAFT_KEYS, XIANXIA_CRAFT_META,
   XIANXIA_BLUEPRINT_KIND_LABELS, getCraftTierInfo, getXianxiaRealmInfo,
-  formatNeigongEffectTags, getSpellProficiencyInfo
+  formatNeigongEffectTags, getSpellProficiencyInfo, formatAbodeLockPrompt
 } from './dossierEngine.js';
 import { buildCompendiumContextBlock } from './jiuyinCompendium.js';
-import { buildFanrenCompendiumPrompt } from './fanrenCompendium.js';
+import {
+  buildFanrenCompendiumPrompt,
+  createFanrenCompendiumLookup,
+  estimateItemPrice,
+  formatPriceAnchorPrompt
+} from './fanrenCompendium.js';
+
+const formatPriceTag = (item, lookup) => {
+  if (!item) return '';
+  const est = estimateItemPrice(item, lookup);
+  if (!est) return '';
+  return est.min === est.max ? `[估${est.min}灵石]` : `[估${est.min}~${est.max}灵石]`;
+};
 
 const CONSUME_RULE_LINE = '- 【储物/行囊消耗与置换铁律】：严格依据上方实时库存演义，材料库存为 0 时严禁凭空继续炼丹/画符/炼器，须先采买。凡在正文中售出、赠与、施用或作耗材消耗的物品，必须在同回合 dossierChanges.consumeItems 中按原 id 扣除（格式：[{"id":"原id","name":"原名","qty":1}]）；凡售出、赠与、损毁或融炼消耗的备用法器/装备，必须在同回合 dossierChanges.removeGears 中移除（格式：[{"id":"原id","name":"原名"}]）；凡物品形态转化（如抹除印记、开启储物袋、丹药精炼），必须同回合先 consumeItems 扣旧物再 addItems 添新物，严禁新旧共存！同类符丹与法器均保持纯净原名，严禁随意加“（自制上品）”“(锋锐)”“(修缮)”等括号后缀；锻造/修缮尚未完工交付到手前严禁提前 addGears，若台账已持有该法器则切勿重复 addGears。';
 
@@ -24,8 +36,14 @@ export const buildDossierRuleBudgetBlock = (gameState, story = null) => {
   const bagGears = Array.isArray(dossier?.bag?.gears) ? dossier.bag.gears : [];
   const eq = dossier?.equipment || {};
   const equippedSlots = ['weapon', 'armor', 'accessory'];
+  const priceLookup = isXianxia ? createFanrenCompendiumLookup() : null;
   const equippedText = equippedSlots.some((slot) => eq[slot]?.name)
-    ? equippedSlots.map((slot) => (eq[slot]?.name ? `${slot}:${eq[slot].name}${eq[slot].tier ? `(${eq[slot].tier})` : ''}` : `${slot}:空`)).join('；')
+    ? equippedSlots.map((slot) => {
+      const gear = eq[slot];
+      if (!gear?.name) return `${slot}:空`;
+      const pTag = isXianxia ? formatPriceTag(gear, priceLookup) : '';
+      return `${slot}:${gear.name}${gear.tier ? `(${gear.tier})` : ''}${pTag}`;
+    }).join('；')
     : '无';
   const itemAttrLabels = isXianxia
     ? { neili: '修为', injury: '丹毒', lingli: '灵力', hp: '气血', comprehension: '神识', lifespan: '寿元', silver: '灵石' }
@@ -47,8 +65,12 @@ export const buildDossierRuleBudgetBlock = (gameState, story = null) => {
     }
     return parts.length > 0 ? `[${parts.join(',')}]` : '';
   };
-  const inventoryItemsText = bagItems.length > 0 ? bagItems.map((i) => `${i.id}|${i.name}×${Math.max(1, Number(i.qty) || 1)}${formatItemEffectTag(i)}`).join('；') : '空';
-  const inventoryGearsText = bagGears.length > 0 ? bagGears.map((g) => `${g.id}|${g.name}(${g.slot || 'gear'})`).join('；') : '无';
+  const inventoryItemsText = bagItems.length > 0
+    ? bagItems.map((i) => `${i.id}|${i.name}×${Math.max(1, Number(i.qty) || 1)}${formatItemEffectTag(i)}${isXianxia ? formatPriceTag(i, priceLookup) : ''}`).join('；')
+    : '空';
+  const inventoryGearsText = bagGears.length > 0
+    ? bagGears.map((g) => `${g.id}|${g.name}(${g.slot || 'gear'})${isXianxia ? formatPriceTag(g, priceLookup) : ''}`).join('；')
+    : '无';
   if (isXianxia) {
     const curNeiliVal = Number(gameState?.playerAttributes?.neili ?? 0) || 0;
     const realm = getXianxiaRealmInfo(curNeiliVal);
@@ -72,16 +94,22 @@ export const buildDossierRuleBudgetBlock = (gameState, story = null) => {
     const blueprintsLine = blueprints.length > 0 ? `【已悟丹方与阵诀】：[${blueprints.map((bp) => `${XIANXIA_BLUEPRINT_KIND_LABELS[bp.kind] || '图谱'}:${bp.name}${bp.summary ? `(${bp.summary})` : ''}`).join('；')}]` : null;
     const pendingRefinementNeili = Math.max(0, Math.round(Number(gameState?.pendingRefinement?.neili || 0)));
     const pendingRefinementLine = pendingRefinementNeili > 0 ? `【体内待炼化药力】：修为 +${pendingRefinementNeili}（待主角打坐吐纳炼化，严禁未经打坐直接在 attributeChanges 中加算）` : null;
+    const abodePromptLine = gameState?.abode
+      ? formatAbodeLockPrompt(gameState.abode, isPlayerAtAbode(gameState))
+      : null;
     return [
       `【宗门与修为态势】：境界=${realm.label}（${realmHint}） | 宗门=${sectLabel} | 功法与法器加成：${derivedSummary}`,
       ...(activeNgLine ? [activeNgLine] : []),
       ...(spellsLine ? [spellsLine] : []),
+      ...(abodePromptLine ? [abodePromptLine] : []),
       `【当前储物袋实时台账（严禁超库存消耗）】：已佩身法器=[${equippedText}] | 物品=[${inventoryItemsText}] | 备用法器=[${inventoryGearsText}]`,
       `【修仙百艺熟练度】：${craftSummary}`,
       ...(blueprintsLine ? [blueprintsLine] : []),
       ...(pendingRefinementLine ? [pendingRefinementLine] : []),
       '【四档法器与凡人修仙铁律】：',
       CONSUME_RULE_LINE,
+      `- ${formatPriceAnchorPrompt()} 交易定价严格对齐坊市零售 1.0x、百宝阁收购 ~0.6x、鬼市销赃 ~0.45x，严禁胡乱报价。`,
+      '- 【洞府与阵法落账】：若主角购置/升阶洞府、更名或布设护院阵法，可通过 dossierChanges.abodeChanges（可选：{ deployFormation: { name, tier, role }, upgradeTier: 2|3, rename }）落账。',
       '- 【已悟图谱与炼丹/布阵兑现铁律】：主角已收录的丹方/阵诀/器谱/符录见上方【已悟丹方与阵诀】，开炉炼丹、布阵、炼器或画符时须对照已悟图谱与储物袋实有灵材演义；若通过传授、拆解或顿悟习得新丹方/阵诀/器谱/符录，可通过 dossierChanges.addBlueprints（数组，单回合最多 2 条，格式 [{"name":"名称","kind":"alchemy|formation|forging|talisman","summary":"功效与主材简介"}]）落账。',
       '- 【灵力与修为分离铁律】：lingli（灵力）是日常施法、御器、炼丹、画符、布阵消耗与打坐调息/回气散回复的常规蓝条（见底力竭但绝不掉境界）；neili（修为）是境界道行积累，日常斗法/施法/画符绝不可扣减 neili（仅冲关失败/散功等极端重创可扣），亦不可因单纯回气刷高 neili，唯有静坐吐纳、修炼灵丹或悟道方可稳步微增 neili。',
       '- 凡已佩身法器即视为已认主生效，严禁在 nextSuggestedChoices 或正文中反复安排「初次祭炼/认主」，仅可安排进阶温养、修补或实战御使；新增法器须尽量附带明确 stats（atk/def/rollMod/maxHpBonus）。',
@@ -137,7 +165,7 @@ export const buildDirectorPromptPayload = ({
     : '无在场特定NPC';
   const dossierRuleText = dossierEnabled
     ? (isXianxia
-      ? `\n8. 【修仙账本与斗法演义铁律】：\n   - 新增可选隐藏字段 "combatEval": { "playerMoveType": "real|feint|parry|rage|none", "enemyMoveType": "real|feint|parry|rage|none", "attrMatch": "counter|countered|even|none", "note": "20字内斗法推演手记" }（仅作后台逻辑推演，绝不展示给玩家）。\n   - 严正规定：放行古典修仙词（灵气/灵石/筑基/结丹/符宝/阵盘/寿元/心魔等），但严禁网游系统面板/签到/抽卡/网文油腻词与顾/陆/裴/墨/楚/季/洛/慕容/南宫/沈姓氏，亦严禁出现“实招、虚招、架招、怒招、(第X层)”等机械术语。\n   - 新增可选增量字段 "dossierChanges"（仅在实际习得功法术法、层数突破、获得/换装法器、获丹药符箓或百艺熟练度变动时返回，未变则省略或传 {}；普通回合循序渐进，功法名保持纯净勿加括号后缀）：支持 addMartialArts、addNeigong、upgradeLayers、setActiveNeigong、addGears、removeGears、equipSlot、addItems、consumeItems、addBlueprints、sectChange、craftDelta。`
+      ? `\n8. 【修仙账本与斗法演义铁律】：\n   - 新增可选隐藏字段 "combatEval": { "playerMoveType": "real|feint|parry|rage|none", "enemyMoveType": "real|feint|parry|rage|none", "attrMatch": "counter|countered|even|none", "note": "20字内斗法推演手记" }（仅作后台逻辑推演，绝不展示给玩家）。\n   - 严正规定：放行古典修仙词（灵气/灵石/筑基/结丹/符宝/阵盘/寿元/心魔等），但严禁网游系统面板/签到/抽卡/网文油腻词与顾/陆/裴/墨/楚/季/洛/慕容/南宫/沈姓氏，亦严禁出现“实招、虚招、架招、怒招、(第X层)”等机械术语。\n   - 新增可选增量字段 "dossierChanges"（仅在实际习得功法术法、层数突破、获得/换装法器、获丹药符箓或百艺熟练度变动时返回，未变则省略或传 {}；普通回合循序渐进，功法名保持纯净勿加括号后缀）：支持 addMartialArts、addNeigong、upgradeLayers、setActiveNeigong、addGears、removeGears、equipSlot、addItems、consumeItems、addBlueprints、sectChange、craftDelta、abodeChanges。`
       : `\n8. 【武学账本与拆招演义铁律】：\n   - 新增可选隐藏字段 "combatEval": { "playerMoveType": "real|feint|parry|rage|none", "enemyMoveType": "real|feint|parry|rage|none", "attrMatch": "counter|countered|even|none", "note": "20字内拆招手记" }（仅作后台逻辑推演，绝不展示给玩家）。\n   - 严正规定：storyText 与 NPC 对白严禁出现“实招、虚招、架招、怒招、阳刚属性、阴柔属性、太极相性、(第X层)”等机械术语，必须写出具体武学名与招式名配肢体前摇白描。\n   - 新增可选增量字段 "dossierChanges"（仅在实际习得招式/内功、重数突破、获得/换装器具、获消耗品时返回，未变则省略或传 {}；普通回合循序渐进，切勿一次发满全套；功法名保持纯净，勿加括号后缀）：支持 addMartialArts、addNeigong、upgradeLayers、setActiveNeigong、addGears、removeGears、equipSlot、addItems、consumeItems。`)
     : '';
   const dossierJsonExample = dossierEnabled

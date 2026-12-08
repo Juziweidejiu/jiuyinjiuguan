@@ -1528,4 +1528,147 @@ describe('StatusPanel & NPC Inner OS', () => {
     expect(screen.getByRole('button', { name: '以「坐忘功」调息' })).toBeDefined();
     expect(screen.getByText('[架] 尚未领悟 · 观战或请教可补齐')).toBeDefined();
   });
+
+  it('Wave 4 QA: renders craft deltas, promotion banner, abode card interactions, price tags, and keeps wuxia zero regression', () => {
+    const onDeployAbodeFormation = vi.fn();
+    const onPlantAbodeHerb = vi.fn();
+    const onHarvestAbodeHerb = vi.fn();
+
+    const xianxiaDossier = {
+      martialArts: [],
+      neigong: { activeId: null, learned: [] },
+      equipment: {
+        weapon: { id: 'eq_qingzhu_feijian', name: '青竹飞剑', slot: 'weapon', tier: '1档·下品', stats: { atk: 2, rollMod: 1 } },
+        armor: null,
+        accessory: null
+      },
+      bag: {
+        gears: [],
+        items: [
+          { id: 'pill_huanglong', name: '黄龙丹', category: 'consumable', qty: 2 },
+          { id: 'array_xiaojuling', name: '小聚灵阵盘', category: 'formation', qty: 1, tier: 1 }
+        ]
+      },
+      blueprints: [
+        { id: 'bp_conceal', name: '隔绝敛气阵诀', kind: 'formation', summary: '隐匿院落灵气' }
+      ],
+      crafts: { alchemy: 22, forging: 10, talisman: 15, formation: 8 },
+      sectProfile: { sectId: 'none', sectName: '散修', rank: 'none', contribution: 0, status: 'free' }
+    };
+
+    const abodeState = {
+      name: '青松坊市·青瓦小院',
+      tier: 1,
+      patrolTier: 2,
+      auraBonus: 0.1,
+      maxFormationSlots: 2,
+      formations: [
+        { id: 'form_conceal', name: '隔绝敛气阵', role: 'conceal', tier: 2, status: 'active' }
+      ],
+      maxHerbPlots: 2,
+      maxHerbTier: 1,
+      plots: [
+        {
+          slotIndex: 0,
+          seedId: 'seed_huangling',
+          herbName: '黄灵草',
+          yieldItemId: 'mat_huanglingcao',
+          yieldItemName: '黄灵草',
+          yieldRange: [2, 3],
+          tier: 1,
+          plantedTurn: 1,
+          growTurns: 4,
+          elapsedTurns: 4,
+          soilFertility: 100,
+          restTurnsLeft: 0
+        },
+        {
+          slotIndex: 1,
+          seedId: null,
+          herbName: null,
+          tier: 1,
+          plantedTurn: 0,
+          growTurns: 0,
+          elapsedTurns: 0,
+          soilFertility: 100,
+          restTurnsLeft: 0
+        }
+      ]
+    };
+
+    const { container, rerender } = render(
+      <StatusPanel
+        enableDossier={true}
+        story={{ id: 'fanren_xiuxian', genre: 'xianxia' }}
+        storyKey="fanren_xiuxian"
+        playerDossier={xianxiaDossier}
+        lastCraftDeltas={{
+          alchemy: { delta: 3, promoted: true, nextTier: { label: '入门', rollMod: 1 } },
+          talisman: { delta: -1, promoted: false }
+        }}
+        abode={abodeState}
+        onDeployAbodeFormation={onDeployAbodeFormation}
+        onPlantAbodeHerb={onPlantAbodeHerb}
+        onHarvestAbodeHerb={onHarvestAbodeHerb}
+      />
+    );
+
+    // 1) 修仙百艺四维变化徽章与跨档晋升提示条
+    const promoBanner = container.querySelector('.jy-craft-promoted-banner');
+    expect(promoBanner).not.toBeNull();
+    expect(promoBanner.textContent).toContain('【百艺精进】');
+    expect(promoBanner.textContent).toContain('丹道步入「入门」');
+    expect(promoBanner.textContent).toContain('对应检定 +1');
+    const craftDeltas = Array.from(container.querySelectorAll('.jy-craft-delta')).map((el) => el.textContent);
+    expect(craftDeltas).toContain('+3');
+    expect(craftDeltas).toContain('-1');
+
+    // 2) 行迹页洞府折叠卡片：已布阵法、成熟灵田一键采收、空闲灵田展开播种、布设阵法
+    expect(container.querySelector('.jy-abode-section')).not.toBeNull();
+    expect(screen.getByText('洞府 · 青松坊市·青瓦小院')).toBeDefined();
+    expect(screen.getByText('隔绝敛气阵')).toBeDefined();
+    expect(screen.getByText('已成熟')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: '采收入袋' }));
+    expect(onHarvestAbodeHerb).toHaveBeenCalledWith(0);
+
+    fireEvent.click(screen.getByRole('button', { name: '播种' }));
+    const huanglingOpt = screen.getByRole('button', { name: /黄灵草/ });
+    fireEvent.click(huanglingOpt);
+    expect(onPlantAbodeHerb).toHaveBeenCalledWith(1, 'seed_huangling');
+
+    fireEvent.click(screen.getByRole('button', { name: '布设阵法' }));
+    fireEvent.click(screen.getByRole('button', { name: /小聚灵阵盘/ }));
+    expect(onDeployAbodeFormation).toHaveBeenCalledWith(expect.objectContaining({
+      itemId: 'array_xiaojuling',
+      formationName: '小聚灵阵盘'
+    }));
+
+    // 3) 储物袋 Tab 渲染法器与修仙物品的 .jy-price-tag 估值标签
+    fireEvent.click(screen.getByRole('tab', { name: '储物袋' }));
+    const priceTags = Array.from(container.querySelectorAll('.jy-price-tag'));
+    expect(priceTags.length).toBeGreaterThanOrEqual(2);
+    expect(priceTags.some((el) => el.textContent.includes('估 22~36 灵石'))).toBe(true);
+    expect(priceTags.some((el) => el.textContent.includes('估 10~16 灵石'))).toBe(true);
+    expect(priceTags[0].getAttribute('title')).toContain('百宝阁收购');
+    expect(priceTags[0].getAttribute('title')).toContain('鬼市');
+
+    // 4) 武侠模式完全不渲染洞府卡片与估价标签
+    rerender(
+      <StatusPanel
+        enableDossier={true}
+        story={{ id: 'jiuyin_sandbox', genre: 'wuxia' }}
+        storyKey="jiuyin_sandbox"
+        playerDossier={{
+          ...xianxiaDossier,
+          sectProfile: { sectId: 'none', sectName: '江湖散人', rank: 'none', contribution: 0, status: 'free' }
+        }}
+        abode={abodeState}
+      />
+    );
+    expect(container.querySelector('.jy-abode-section')).toBeNull();
+    expect(container.querySelector('.jy-crafts-section')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: '行囊' }));
+    expect(container.querySelectorAll('.jy-price-tag').length).toBe(0);
+  });
 });

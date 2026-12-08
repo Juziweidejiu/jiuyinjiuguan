@@ -3,7 +3,17 @@
  * 涵盖修仙打坐与功法修正、初始状态构建、属性变更与触发器判定。
  */
 import { VALID_DISPOSITIONS, getEffectiveAttrMax, isDossierEnabledStory, resolveFallbackDisposition } from './gameState.js';
-import { getSpellProficiencyInfo, getXianxiaMajorBreakthroughCap, sanitizePlayerDossier, syncXianxiaNeigongLayers } from './dossierEngine.js';
+import {
+  getSpellProficiencyInfo,
+  getXianxiaMajorBreakthroughCap,
+  sanitizePlayerDossier,
+  syncXianxiaNeigongLayers,
+  createDefaultXianxiaAbode,
+  sanitizeXianxiaAbode,
+  deployAbodeFormation,
+  getAbodeDefenseProfile,
+  normalizeName
+} from './dossierEngine.js';
 import { createFanrenCompendiumLookup } from './fanrenCompendium.js';
 
 export const XIANXIA_MEDITATION_RE = /打坐|吐纳|闭关|炼化|运转|吸收药力|修炼|调息|引气/;
@@ -25,11 +35,102 @@ export const getActiveXianxiaNeigong = (gameState) => {
   return learned.find((n) => n && n.id === activeId) || learned[0] || null;
 };
 
+export const ABODE_LOCATION_RE = /小院|洞府|静室|石室|青瓦/;
+
+export const ensureXianxiaAbode = (gameState, story = null) => {
+  if (!gameState || typeof gameState !== 'object') return gameState;
+  if (!isXianxiaStory(story, gameState)) return gameState;
+  gameState.abode = gameState.abode
+    ? sanitizeXianxiaAbode(gameState.abode)
+    : createDefaultXianxiaAbode();
+  return gameState;
+};
+
+export const isPlayerAtAbode = (gameState) => {
+  if (!gameState || typeof gameState !== 'object' || !gameState.abode) return false;
+  const loc = String(gameState.currentLocation || '').trim();
+  if (!loc) return false;
+  const abodeName = String(gameState.abode.name || '').trim();
+  if (abodeName && loc.includes(abodeName)) return true;
+  return ABODE_LOCATION_RE.test(loc);
+};
+
+export const hasWoodAffinity = (gameState, story = null) => {
+  const activeNg = getActiveXianxiaNeigong(gameState);
+  const parts = [
+    activeNg?.name,
+    activeNg?.summary,
+    activeNg?.element,
+    gameState?.playerDossier?.spiritRoot,
+    gameState?.playerDossier?.background,
+    gameState?.spiritRoot,
+    gameState?.playerBackground,
+    story?.playerBackground
+  ].filter(Boolean);
+  return /木/.test(parts.join(' '));
+};
+
+export const mergeItemIntoDossierBag = (gameState, yieldItem, dossierOptions = {}) => {
+  if (!gameState || !yieldItem) return;
+  gameState.playerDossier = sanitizePlayerDossier(gameState.playerDossier, dossierOptions);
+  const items = gameState.playerDossier.bag.items;
+  const addQty = Math.max(1, Math.round(Number(yieldItem.qty) || 1));
+  const normTarget = normalizeName(yieldItem.name || '');
+  const existing = items.find((i) =>
+    (yieldItem.id && i.id === yieldItem.id)
+    || (normTarget && normalizeName(i.name || '') === normTarget)
+  );
+  if (existing) {
+    existing.qty = Math.max(1, Number(existing.qty) || 1) + addQty;
+  } else {
+    items.push({ ...yieldItem, qty: addQty });
+  }
+};
+
+export const applyAbodeChangesFromDossier = (gameState, abodeChanges) => {
+  if (!gameState?.abode || !abodeChanges || typeof abodeChanges !== 'object' || Array.isArray(abodeChanges)) {
+    return;
+  }
+  let nextAbode = sanitizeXianxiaAbode(gameState.abode);
+  const targetTier = Number(abodeChanges.upgradeTier);
+  if ((targetTier === 2 || targetTier === 3) && targetTier > nextAbode.tier) {
+    const upgradedPreset = createDefaultXianxiaAbode({ tier: targetTier });
+    nextAbode = sanitizeXianxiaAbode({
+      ...nextAbode,
+      tier: upgradedPreset.tier,
+      patrolTier: upgradedPreset.patrolTier,
+      auraBonus: upgradedPreset.auraBonus,
+      maxFormationSlots: upgradedPreset.maxFormationSlots,
+      maxHerbPlots: upgradedPreset.maxHerbPlots,
+      maxHerbTier: upgradedPreset.maxHerbTier,
+      name: typeof abodeChanges.rename === 'string' && abodeChanges.rename.trim()
+        ? abodeChanges.rename.trim().slice(0, 24)
+        : upgradedPreset.name
+    });
+  } else if (typeof abodeChanges.rename === 'string' && abodeChanges.rename.trim()) {
+    nextAbode = sanitizeXianxiaAbode({
+      ...nextAbode,
+      name: abodeChanges.rename.trim().slice(0, 24)
+    });
+  }
+  if (abodeChanges.deployFormation && typeof abodeChanges.deployFormation === 'object') {
+    const depRes = deployAbodeFormation(nextAbode, abodeChanges.deployFormation);
+    if (depRes.ok && depRes.abode) {
+      nextAbode = depRes.abode;
+    }
+  }
+  gameState.abode = nextAbode;
+};
+
 export const getXianxiaEffectiveCultivationRate = (gameState, activeNg) => {
   const baseRate = Number(activeNg?.cultivationRate) > 0 ? Number(activeNg.cultivationRate) : 1.0;
   const curNeili = Number(gameState?.playerAttributes?.neili ?? 0) || 0;
   const peakNeili = Number(gameState?.peakNeili || 0) || 0;
-  return curNeili < peakNeili ? Number((baseRate + 0.25).toFixed(2)) : baseRate;
+  const peakBonus = curNeili < peakNeili ? 0.25 : 0;
+  const abodeBonus = (gameState?.abode && isPlayerAtAbode(gameState))
+    ? (getAbodeDefenseProfile(gameState.abode).totalAuraBonus || 0)
+    : 0;
+  return Number((baseRate + peakBonus + abodeBonus).toFixed(2));
 };
 
 export const settleXianxiaMeditationPreTurn = (gameState, playerInput, story) => {
@@ -236,7 +337,7 @@ export const buildInitialGameState = (story, options = {}) => {
   };
 
   return isXianxiaStory(safeStory, gameState)
-    ? syncXianxiaNeigongLayers(gameState, createFanrenCompendiumLookup())
+    ? ensureXianxiaAbode(syncXianxiaNeigongLayers(gameState, createFanrenCompendiumLookup()), safeStory)
     : gameState;
 };
 
