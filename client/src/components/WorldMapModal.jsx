@@ -489,6 +489,10 @@ export function WorldMapModal({
                       const y1 = toY(fromNode.pos[1]);
                       const x2 = toX(destPct[0]);
                       const y2 = toY(destPct[1]);
+                      const isNorth = link.fromNodeId === 'node_zhenhan';
+                      const labelX = isNorth ? x1 + 14 : Math.min(SVG_W - 14, x2 - 4);
+                      const labelY = isNorth ? (y1 + y2) / 2 + 4 : y1 - 14;
+                      const labelAnchor = isNorth ? 'start' : 'end';
                       return (
                         <g key={`cross-${link.fromNodeId}-${link.toRegionId}`}>
                           <line
@@ -501,9 +505,9 @@ export function WorldMapModal({
                             strokeDasharray="6 6"
                           />
                           <text
-                            x={(x1 + x2) / 2}
-                            y={(y1 + y2) / 2 - 6}
-                            textAnchor="middle"
+                            x={labelX}
+                            y={labelY}
+                            textAnchor={labelAnchor}
                             fontSize="11"
                             fill="var(--jy-text-muted)"
                             style={STROKE_LABEL_STYLE}

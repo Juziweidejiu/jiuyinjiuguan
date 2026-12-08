@@ -990,7 +990,11 @@ export function buildWorldMapPromptBlock(gameState, worldMap) {
 
   if (secretStates.length > 0) {
     const secretSummary = secretStates
-      .map((s) => `${s.name}(${s.statusLabel}${s.remainingTurns != null ? `·余${s.remainingTurns}回合` : ''})`)
+      .map((s) => {
+        const nearNode = getNodeById(worldMap, s.nearNodeId);
+        const nearTag = nearNode ? `[近${nearNode.name}]` : '';
+        return `${s.name}${nearTag}(${s.statusLabel}${s.remainingTurns != null ? `·余${s.remainingTurns}回合` : ''})`;
+      })
       .join('、');
     lines.push(`域内秘境动态：${secretSummary}。`);
   }
@@ -999,7 +1003,7 @@ export function buildWorldMapPromptBlock(gameState, worldMap) {
     lines.push(`边关态势：镇寒关${alerts.node_zhenhan[0].label}（${alerts.node_zhenhan[0].detail}）。`);
   }
 
-  lines.push('铁律：严禁单回合跨非直连节点瞬移，亦不得凭空降临超出本节点最高常驻境界的陌生老怪。');
+  lines.push('铁律：严禁单回合跨非直连节点瞬移，前往秘境须自其邻近节点入内，亦不得凭空降临超出本节点最高常驻境界的陌生老怪。');
   return lines.join('\n');
 }
 

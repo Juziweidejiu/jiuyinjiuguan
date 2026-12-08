@@ -262,11 +262,12 @@ test('buildWorldMapPromptBlock 与 formatTravelActionText 输出规范古典文�
   assert.ok(promptBlock.includes('[地理硬约束]'));
   assert.ok(promptBlock.includes('松川·青松坊市·外街青瓦小院'));
   assert.ok(promptBlock.includes('直达邻近：'));
-  assert.ok(promptBlock.includes('血雾禁地'));
-  assert.ok(promptBlock.includes('白露药坪'));
+  assert.ok(promptBlock.includes('血雾禁地[近盐津口]'));
+  assert.ok(promptBlock.includes('白露药坪[近青霜谷]'));
   assert.ok(promptBlock.includes('镇寒关北境告急'));
   assert.ok(promptBlock.includes('严禁单回合跨非直连节点瞬移'));
-  assert.ok(promptBlock.length < 420, `Prompt 块应保持精炼，当前长度 ${promptBlock.length}`);
+  assert.ok(promptBlock.includes('前往秘境须自其邻近节点入内'));
+  assert.ok(promptBlock.length < 460, `Prompt 块应保持精炼，当前长度 ${promptBlock.length}`);
 
   // formatTravelActionText 四类目标
   const aNode = formatTravelActionText(FANREN_WORLD_MAP, 'node_qingsong', 'node_baiyao', { neili: 40 });
