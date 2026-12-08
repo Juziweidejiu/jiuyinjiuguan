@@ -163,6 +163,12 @@ export const buildDirectorPromptPayload = ({
   const currentTime = gameState?.currentTime || '第1天 开始';
   const currentLocation = gameState?.currentLocation || '未知地点';
   const questStatus = gameState?.questStatus || '探索世界中';
+  const resolvedPlayerName = (typeof gameState?.playerName === 'string' && gameState.playerName.trim())
+    ? gameState.playerName.trim()
+    : (isXianxia ? '雪微' : '');
+  const playerNameRuleLine = resolvedPlayerName
+    ? `\n- 主角名讳：「${resolvedPlayerName}」（硬性铁律：旁白与所有 NPC 称呼主角时须叫「${resolvedPlayerName}」或道友，严禁擅自称呼主角为“韩立”或任何其他原著角色名！）`
+    : '';
   const activeNpcIds = Array.isArray(gameState?.activeNpcs) ? gameState.activeNpcs : [];
   const activeNpcsDesc = activeNpcIds.length > 0
     ? activeNpcIds.map((id) => (gameState?.npcs?.[id]?.name ? `${gameState.npcs[id].name} (${id})` : id)).join(', ')
@@ -185,7 +191,7 @@ export const buildDirectorPromptPayload = ({
 - 当前游戏时间：${currentTime}
 - 当前所处地点：${currentLocation}
 - 当前核心目标/任务：${questStatus}
-- 当前在场交互的NPC：${activeNpcsDesc}
+- 当前在场交互的NPC：${activeNpcsDesc}${playerNameRuleLine}
 
 【当前玩家属性数值】：${JSON.stringify(gameState?.playerAttributes || {})}
 【当前玩家属性上限】：${JSON.stringify(gameState?.playerAttributeMax || {})}

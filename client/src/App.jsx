@@ -1781,26 +1781,7 @@ function App() {
               const roleClass = msg.role || 'system';
 
               if (roleClass === 'trigger') {
-                return (
-                  <div key={index} className="chat-row role-trigger">
-                    <div className="chat-bubble bubble-trigger">
-                      <div className="bubble-header">
-                        <span className="trigger-log-icon">⚡</span>
-                        <span>突发剧情软触发：<strong>{msg.triggerName || msg.triggerId || '隐藏事件'}</strong></span>
-                      </div>
-                      <div className="bubble-content">
-                        <div className="trigger-log-badge">🎯 软触发器激活 · 已隐式注入 GM 上下文</div>
-                        <div className="trigger-log-title">{msg.content}</div>
-                        {msg.triggerPrompt && (
-                          <div className="trigger-log-prompt-box">
-                            <span className="trigger-prompt-label">📜 GM 隐式剧情演义指令：</span>
-                            <span className="trigger-prompt-text">{msg.triggerPrompt}</span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
+                return null;
               }
 
               const isDirectorOrOpening = roleClass === 'director' || (roleClass === 'system' && index === 0);
