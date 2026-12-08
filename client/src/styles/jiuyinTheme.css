@@ -4237,3 +4237,152 @@ html[data-theme="xuantan"] .jy-rail-tab.is-active {
 html[data-theme="xuantan"] .jy-desk-dropdown {
   background: var(--jy-bg-window);
 }
+
+/* 6. 右侧道友/江湖名录：古典紧凑单行名册 */
+.jy-roster-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.jy-roster-tabs {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: var(--jy-bg-slot);
+  padding: 2px;
+  border-radius: 4px;
+  border: 1px solid var(--jy-border-outer);
+}
+
+.jy-roster-tab {
+  padding: 1px 7px;
+  border-radius: 3px;
+  border: none;
+  background: transparent;
+  color: var(--jy-text-muted);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.jy-roster-tab.is-active {
+  background: var(--jy-bg-paper);
+  color: var(--jy-crimson);
+  font-weight: 700;
+}
+
+.jy-roster-search-wrap {
+  margin-bottom: 6px;
+}
+
+.jy-roster-search {
+  width: 100%;
+  padding: 4px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--jy-border-outer);
+  background: var(--jy-bg-paper);
+  color: var(--jy-text-primary);
+  font-size: 12px;
+  outline: none;
+}
+
+.jy-roster-search:focus {
+  border-color: var(--jy-gold);
+}
+
+.npc-list.jy-roster-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  border: 1px solid var(--jy-border-outer);
+  border-radius: 6px;
+  background: var(--jy-bg-paper);
+  overflow: hidden;
+}
+
+.npc-list.jy-roster-list .npc-card {
+  margin: 0;
+  border: none;
+  border-left: 2px solid transparent;
+  border-bottom: 1px solid var(--jy-border-outer);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 6px 9px;
+}
+
+.npc-list.jy-roster-list .npc-card:last-of-type {
+  border-bottom: none;
+}
+
+.npc-list.jy-roster-list .npc-card.npc-card-active {
+  border-left-color: var(--jy-jade);
+  background: var(--jy-jade-soft);
+}
+
+.npc-list.jy-roster-list .npc-card:not(.npc-card-collapsed) {
+  background: var(--jy-bg-paper-soft);
+  padding: 8px 10px;
+}
+
+.npc-list.jy-roster-list .npc-card-collapsed .npc-collapse-toggle {
+  gap: 2px;
+}
+
+.npc-list.jy-roster-list .npc-card-collapsed .npc-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.npc-list.jy-roster-list .npc-card-collapsed .npc-tier-tag,
+.npc-list.jy-roster-list .npc-card-collapsed .npc-sect-tag {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 11px;
+  color: var(--jy-text-muted);
+}
+
+.npc-list.jy-roster-list .npc-card-collapsed .npc-disposition-tag {
+  border: none;
+  padding: 0 4px;
+  font-size: 11px;
+  border-radius: 3px;
+}
+
+.npc-list.jy-roster-list .npc-card-collapsed .npc-head-meta {
+  margin-top: 1px;
+  gap: 6px;
+}
+
+.npc-list.jy-roster-list .npc-card-collapsed .npc-location-compact {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 11px;
+  color: var(--jy-text-muted);
+  max-width: 145px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jy-roster-more-btn {
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-top: 1px solid var(--jy-border-outer);
+  background: var(--jy-bg-slot);
+  color: var(--jy-text-secondary);
+  font-size: 12px;
+  font-family: var(--font-serif-cn);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.jy-roster-more-btn:hover {
+  background: var(--jy-gold-soft);
+  color: var(--jy-gold);
+}

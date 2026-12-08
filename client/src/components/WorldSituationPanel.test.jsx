@@ -344,4 +344,42 @@ describe('WorldSituationPanel', () => {
     expect(screen.getByText('江湖名录')).toBeDefined();
     expect(screen.getByText('好手')).toBeDefined();
   });
+
+  it('truncates long NPC rosters past 5 entries, supports expanding all, active-only filter, and search', () => {
+    const npcs = {
+      n1: { name: '陈青石', tier: 'novice', sectId: 'none', location: '青松坊市·东街' },
+      n2: { name: '孙老道', tier: 'novice', sectId: 'sanxiumeng', location: '旧符摊' },
+      n3: { name: '周明远', tier: 'adept', sectId: 'baibaoge', location: '百宝阁' },
+      n4: { name: '许晚晴', tier: 'novice', sectId: 'baiyaotang', location: '药铺' },
+      n5: { name: '马山河', tier: 'novice', sectId: 'chiyanmen', location: '铁铺' },
+      n6: { name: '田老四', tier: 'mortal', sectId: 'none', location: '茶楼' },
+      n7: { name: '胡三娘', tier: 'adept', sectId: 'sanxiumeng', location: '地下鬼市' }
+    };
+
+    const { container } = render(
+      <WorldSituationPanel
+        storyKey="fanren_xiuxian"
+        npcs={npcs}
+        activeNpcs={['n1']}
+      />
+    );
+
+    // Default truncates to 5 entries + expand button for remaining 2
+    expect(container.querySelectorAll('.npc-card').length).toBe(5);
+    const moreBtn = screen.getByRole('button', { name: /展开其余 2 位道友/ });
+    fireEvent.click(moreBtn);
+    expect(container.querySelectorAll('.npc-card').length).toBe(7);
+
+    // Active-only tab filters to 1 active NPC
+    fireEvent.click(screen.getByRole('tab', { name: '在场 1' }));
+    expect(container.querySelectorAll('.npc-card').length).toBe(1);
+    expect(container.querySelector('.npc-name').textContent).toBe('陈青石');
+
+    // Back to all + search by sect or name
+    fireEvent.click(screen.getByRole('tab', { name: '全部 7' }));
+    const searchInput = screen.getByLabelText('筛选名录');
+    fireEvent.change(searchInput, { target: { value: '胡三娘' } });
+    expect(container.querySelectorAll('.npc-card').length).toBe(1);
+    expect(container.querySelector('.npc-name').textContent).toBe('胡三娘');
+  });
 });

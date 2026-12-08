@@ -105,11 +105,17 @@ export function WorldSituationPanel({
   isXianxia: isXianxiaProp
 }) {
   const [overrideExpandedMap, setOverrideExpandedMap] = useState({});
+  const [npcFilterMode, setNpcFilterMode] = useState('all'); // 'all' | 'active'
+  const [npcSearchQuery, setNpcSearchQuery] = useState('');
+  const [showAllNpcs, setShowAllNpcs] = useState(false);
   const isXianxia = resolveIsXianxia({ isXianxia: isXianxiaProp, story, gameState, storyKey });
   const tierLabelMap = isXianxia ? XIANXIA_NPC_TIER_LABELS : NPC_TIER_LABELS;
 
   useEffect(() => {
     setOverrideExpandedMap({});
+    setNpcFilterMode('all');
+    setNpcSearchQuery('');
+    setShowAllNpcs(false);
   }, [storyKey]);
 
   const activeNpcList = Array.isArray(activeNpcs) ? activeNpcs : [];
@@ -129,6 +135,24 @@ export function WorldSituationPanel({
     }
   }
   const sortedNpcs = [...activeEntries, ...inactiveEntries];
+  const normalizedSearch = npcSearchQuery.trim().toLowerCase();
+  const baseList = npcFilterMode === 'active' && activeEntries.length > 0
+    ? activeEntries
+    : sortedNpcs;
+  const filteredNpcs = normalizedSearch
+    ? baseList.filter(([npcId, npc]) => {
+        const safeNpc = npc && typeof npc === 'object' ? npc : {};
+        const name = String(safeNpc.name || npcId).toLowerCase();
+        const rawSect = typeof safeNpc.sectId === 'string' ? safeNpc.sectId.trim() : '';
+        const sectText = (safeNpc.sectName || (isXianxia ? (XIANXIA_SECT_LABELS[rawSect] || rawSect) : rawSect) || '').toLowerCase();
+        const loc = String(safeNpc.location || '').toLowerCase();
+        return name.includes(normalizedSearch) || sectText.includes(normalizedSearch) || loc.includes(normalizedSearch);
+      })
+    : baseList;
+  const DEFAULT_VISIBLE_LIMIT = Math.max(5, activeEntries.length);
+  const shouldTruncate = !normalizedSearch && npcFilterMode === 'all' && !showAllNpcs && filteredNpcs.length > DEFAULT_VISIBLE_LIMIT;
+  const displayedNpcs = shouldTruncate ? filteredNpcs.slice(0, DEFAULT_VISIBLE_LIMIT) : filteredNpcs;
+  const hiddenNpcCount = filteredNpcs.length - displayedNpcs.length;
 
   const hasDrawingStatus = Boolean(
     drawingStatus && typeof drawingStatus === 'object' && !Array.isArray(drawingStatus)
@@ -205,18 +229,56 @@ export function WorldSituationPanel({
       </div>
 
       {/* NPCs Section */}
-      <div className="status-section">
-        <div className="jy-section-heading">
+      <div className="status-section jy-roster-section">
+        <div className="jy-section-heading jy-roster-heading">
           <span className="jy-heading-bar jy-heading-bar-gold" aria-hidden="true" />
           <h3 className="jy-heading-text">{isXianxia ? '道友名录' : '江湖名录'}</h3>
+          {sortedNpcs.length > 0 && (
+            <div className="jy-roster-tabs" role="tablist" aria-label="名录筛选">
+              {activeEntries.length > 0 && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={npcFilterMode === 'active'}
+                  className={`jy-roster-tab${npcFilterMode === 'active' ? ' is-active' : ''}`}
+                  onClick={() => setNpcFilterMode('active')}
+                >
+                  在场 {activeEntries.length}
+                </button>
+              )}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={npcFilterMode === 'all'}
+                className={`jy-roster-tab${npcFilterMode === 'all' ? ' is-active' : ''}`}
+                onClick={() => setNpcFilterMode('all')}
+              >
+                全部 {sortedNpcs.length}
+              </button>
+            </div>
+          )}
         </div>
-        <div className="npc-list">
-          {sortedNpcs.length === 0 ? (
+        {sortedNpcs.length > 6 && (
+          <div className="jy-roster-search-wrap">
+            <input
+              type="search"
+              className="jy-roster-search"
+              placeholder={isXianxia ? '搜道友名号、宗门或所在…' : '搜名号、门派或所在…'}
+              value={npcSearchQuery}
+              onChange={(e) => setNpcSearchQuery(e.target.value)}
+              aria-label="筛选名录"
+            />
+          </div>
+        )}
+        <div className="npc-list jy-roster-list">
+          {displayedNpcs.length === 0 ? (
             <p className="hud-label" style={{ fontStyle: 'italic' }}>
-              {isXianxia ? '此地尚无结交之道友' : '此地尚无留名之人'}
+              {normalizedSearch
+                ? '未寻得相符人物'
+                : (isXianxia ? '此地尚无结交之道友' : '此地尚无留名之人')}
             </p>
           ) : (
-            sortedNpcs.map(([npcId, npc]) => {
+            displayedNpcs.map(([npcId, npc]) => {
               const safeNpc = npc && typeof npc === 'object' ? npc : {};
               const isTemp = Boolean(safeNpc.isDynamic)
                 || npcId.startsWith('npc-temp')
@@ -373,6 +435,24 @@ export function WorldSituationPanel({
                 </div>
               );
             })
+          )}
+          {hiddenNpcCount > 0 && (
+            <button
+              type="button"
+              className="jy-roster-more-btn"
+              onClick={() => setShowAllNpcs(true)}
+            >
+              {`展开其余 ${hiddenNpcCount} 位${isXianxia ? '道友' : '人物'} ▾`}
+            </button>
+          )}
+          {showAllNpcs && !normalizedSearch && npcFilterMode === 'all' && filteredNpcs.length > DEFAULT_VISIBLE_LIMIT && (
+            <button
+              type="button"
+              className="jy-roster-more-btn"
+              onClick={() => setShowAllNpcs(false)}
+            >
+              收起名录 ▴
+            </button>
           )}
         </div>
       </div>
