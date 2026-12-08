@@ -16,6 +16,7 @@ import {
   buildWorldMapPromptBlock,
   formatTravelActionText,
 } from '../../shared/worldMap.js';
+import { reconcileGameStateWithStory } from '../../shared/gameState.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -290,4 +291,26 @@ test('buildWorldMapPromptBlock 与 formatTravelActionText 输出规范古典文�
     anchorNodeId: 'node_qingsong',
   });
   assert.ok(aEphemeral.includes('断碑古林'));
+});
+
+test('复合地名同步与存档 reconcile 自动对齐 currentLocation 与 mapState', () => {
+  const prevMap = createInitialMapState(FANREN_WORLD_MAP, '青松坊市·百药堂青松分铺侧廊');
+  const res = resolveLocationNode('血雾禁地外围·枯藤坞幽谷', FANREN_WORLD_MAP, prevMap);
+  assert.strictEqual(res.matchedNodeId, 'node_kuteng');
+  assert.strictEqual(res.nextMapState.nodeId, 'node_kuteng');
+  assert.ok(res.nextMapState.discoveredSecretIds.includes('secret_blood_mist'));
+
+  const reconciled = reconcileGameStateWithStory(
+    {
+      storyId: 'fanren_xiuxian',
+      genre: 'xianxia',
+      currentLocation: '血雾禁地外围·枯藤坞幽谷',
+      mapState: prevMap,
+      playerAttributes: {},
+      npcs: {},
+    },
+    { id: 'fanren_xiuxian', genre: 'xianxia', globalAttributes: [], npcTemplates: [] }
+  );
+  assert.strictEqual(reconciled.mapState.nodeId, 'node_kuteng');
+  assert.ok(reconciled.mapState.discoveredSecretIds.includes('secret_blood_mist'));
 });

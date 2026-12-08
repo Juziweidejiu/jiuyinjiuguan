@@ -1426,7 +1426,14 @@ app.post('/api/game/choice', async (req, res) => {
         });
         if (trackerState) {
           if (trackerState.currentTime) currentGameState.currentTime = trackerState.currentTime;
-          if (trackerState.currentLocation) currentGameState.currentLocation = trackerState.currentLocation;
+          if (trackerState.currentLocation) {
+            currentGameState.currentLocation = trackerState.currentLocation;
+            const chooseWorldMap = getStoryWorldMap(story || currentGameState.storyId);
+            if (chooseWorldMap) {
+              const sanitizedChooseMap = sanitizeMapState(currentGameState.mapState, chooseWorldMap, currentGameState.currentLocation);
+              currentGameState.mapState = resolveLocationNode(currentGameState.currentLocation, chooseWorldMap, sanitizedChooseMap).nextMapState;
+            }
+          }
           if (trackerState.questStatus) currentGameState.questStatus = trackerState.questStatus;
           if (Array.isArray(trackerState.activeNpcs)) currentGameState.activeNpcs = trackerState.activeNpcs;
         }

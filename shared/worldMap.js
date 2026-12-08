@@ -622,9 +622,16 @@ export function resolveLocationNode(locationText, worldMap, prevMapState = null)
   if (matchedNode) {
     const discoveredNodeIds = dedupeStrings([...base.discoveredNodeIds, matchedNode.id]);
     const visitedNodeIds = dedupeStrings([...base.visitedNodeIds, matchedNode.id]);
-    const discoveredSecretIds = discoveredSecretId
-      ? dedupeStrings([...base.discoveredSecretIds, discoveredSecretId])
-      : base.discoveredSecretIds;
+    const mentionedSecretIds = Array.isArray(worldMap.secretSites)
+      ? worldMap.secretSites
+        .filter((site) => site?.name && rawText.includes(site.name))
+        .map((site) => site.id)
+      : [];
+    const discoveredSecretIds = dedupeStrings([
+      ...base.discoveredSecretIds,
+      ...(discoveredSecretId ? [discoveredSecretId] : []),
+      ...mentionedSecretIds,
+    ]);
     const changedNode = matchedNode.id !== base.nodeId;
     const nextMapState = {
       ...base,

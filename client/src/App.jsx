@@ -9,7 +9,7 @@ import LoadGameModal from './components/LoadGameModal';
 import DeskTopBar from './components/DeskTopBar';
 import WorldMapModal from './components/WorldMapModal';
 import MiniMapCard from './components/MiniMapCard';
-import { getStoryWorldMap } from './utils/worldMap';
+import { getStoryWorldMap, resolveLocationNode } from './utils/worldMap';
 import { getStoredLLMConfig, saveLLMConfig, fetchAndSyncConfig, getStoredUiTheme, applyUiTheme } from './utils/storage';
 import { ttsPlayer } from './utils/ttsPlayer';
 import { reconcileGameStateWithStory, sanitizeTrackerState, isDossierEnabledStory } from './utils/gameState';
@@ -910,6 +910,12 @@ function App() {
                   });
                 }
 
+                const nextLocation = sanitized.currentLocation || prev.currentLocation;
+                const trackerWorldMap = getStoryWorldMap(prev);
+                const nextMapState = (trackerWorldMap && nextLocation)
+                  ? resolveLocationNode(nextLocation, trackerWorldMap, prev.mapState).nextMapState
+                  : prev.mapState;
+
                 const nextState = {
                   ...prev,
                   turnCount: prev.turnCount ?? 0,
@@ -918,7 +924,8 @@ function App() {
                   pendingHooks: Array.isArray(prev.pendingHooks) ? prev.pendingHooks : [],
                   worldClocks: Array.isArray(prev.worldClocks) ? prev.worldClocks : [],
                   currentTime: sanitized.currentTime || prev.currentTime,
-                  currentLocation: sanitized.currentLocation || prev.currentLocation,
+                  currentLocation: nextLocation,
+                  ...(trackerWorldMap ? { mapState: nextMapState } : {}),
                   questStatus: sanitized.questStatus || prev.questStatus,
                   playerInnerThought: sanitized.playerInnerThought || prev.playerInnerThought || '',
                   playerShortTermGoal: sanitized.playerShortTermGoal || prev.playerShortTermGoal || '',

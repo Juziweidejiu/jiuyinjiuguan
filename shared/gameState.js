@@ -1,5 +1,5 @@
 import { sanitizePlayerDossier } from './dossierEngine.js';
-import { getStoryWorldMap, sanitizeMapState } from './worldMap.js';
+import { getStoryWorldMap, resolveLocationNode, sanitizeMapState } from './worldMap.js';
 
 export const VALID_DISPOSITIONS = new Set(['friendly', 'neutral', 'wary', 'hostile']);
 export const VALID_NPC_TIERS = new Set(['mortal', 'novice', 'adept', 'master', 'grandmaster']);
@@ -254,10 +254,13 @@ export function reconcileGameStateWithStory(currentGameState, story) {
     }
   }
 
-  // 6. Reconcile worldMap state for xianxia / map-enabled stories (lazy migration for legacy saves)
+  // 6. Reconcile worldMap state for xianxia / map-enabled stories (lazy migration & currentLocation sync)
   const worldMap = getStoryWorldMap(story || nextState?.storyId);
   if (worldMap) {
-    nextState.mapState = sanitizeMapState(nextState.mapState, worldMap, nextState.currentLocation);
+    const sanitizedMap = sanitizeMapState(nextState.mapState, worldMap, nextState.currentLocation);
+    nextState.mapState = (typeof nextState.currentLocation === 'string' && nextState.currentLocation.trim())
+      ? resolveLocationNode(nextState.currentLocation, worldMap, sanitizedMap).nextMapState
+      : sanitizedMap;
   }
 
   return nextState;
