@@ -1645,6 +1645,46 @@ test('FEAT-008 红队验收：服丹自动结算(不缩水/不误扣)与打坐�
   assert.equal(cap299Res.majorCap, 299);
 });
 
+test('动态修仙符箓/丹药/秘籍/法器缺失属性时自动按名与品阶推断补全', () => {
+  const xianxiaOpts = { storyId: 'fanren_xiuxian', genre: 'xianxia' };
+  const sanitized = sanitizePlayerDossier({
+    bag: {
+      gears: [
+        { id: 'dyn_eq_blade', name: '青锋法剑', slot: 'weapon', tier: '上品法器' },
+        { id: 'dyn_eq_robe', name: '流云道袍', slot: 'armor', tier: '下品法器' }
+      ],
+      items: [
+        { id: 'dyn_item_shield', name: '厚土灵盾符', category: 'consumable', qty: 5, summary: '初阶防御灵符，护体抵御冲击' },
+        { id: 'dyn_item_thorn', name: '青木刺符', category: 'consumable', qty: 2, summary: '初阶攻击灵符，木行尖刺袭敌' },
+        { id: 'dyn_item_pill_qi', name: '青木聚气丹', category: 'consumable', qty: 3, summary: '一阶聚气辅修灵丹' },
+        { id: 'dyn_item_pill_detox', name: '碧露清毒丸', category: 'consumable', qty: 1, summary: '二阶中品清化丹毒丸药' },
+        { id: 'dyn_item_manual', name: '青云炼器残篇玉简', category: 'manual', qty: 1, summary: '古修筑基炼器心得' }
+      ]
+    }
+  }, xianxiaOpts);
+
+  const blade = sanitized.bag.gears.find((g) => g.id === 'dyn_eq_blade');
+  const robe = sanitized.bag.gears.find((g) => g.id === 'dyn_eq_robe');
+  assert.ok(blade.stats.atk >= 7 && blade.stats.weaponType === '飞剑');
+  assert.ok(robe.stats.def >= 2 && robe.stats.maxHpBonus >= 4);
+
+  const shield = sanitized.bag.items.find((i) => i.id === 'dyn_item_shield');
+  const thorn = sanitized.bag.items.find((i) => i.id === 'dyn_item_thorn');
+  const pillQi = sanitized.bag.items.find((i) => i.id === 'dyn_item_pill_qi');
+  const pillDetox = sanitized.bag.items.find((i) => i.id === 'dyn_item_pill_detox');
+  const manual = sanitized.bag.items.find((i) => i.id === 'dyn_item_manual');
+
+  assert.equal(shield.useMode, 'combat_buff');
+  assert.equal(shield.effects.nextRollBuff.rollMod, 1);
+  assert.equal(thorn.useMode, 'combat_buff');
+  assert.equal(thorn.effects.nextRollBuff.rollMod, 1);
+  assert.equal(pillQi.useMode, 'instant');
+  assert.equal(pillQi.effects.attrDelta.neili, 5);
+  assert.equal(pillDetox.effects.attrDelta.injury, -24);
+  assert.equal(manual.useMode, 'study');
+  assert.equal(manual.effects.attrDelta.comprehension, 3);
+});
+
 
 
 

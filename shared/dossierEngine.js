@@ -504,6 +504,25 @@ function inferAccessoryFallbackStats(name, tier) {
   return { compBonus: Math.max(2, Math.round(baseVal / 2)), neiliBonus: Math.max(2, Math.round(baseVal / 2)) };
 }
 
+function inferWeaponOrArmorFallbackStats(name, slot, tier) {
+  const resolvedTier = GEAR_TIER_BOUNDS[tier] ? tier : (XIANXIA_TIER_ALIAS[tier] || TIER_ALIAS[tier] || '下品法器');
+  const bounds = GEAR_TIER_BOUNDS[resolvedTier] || TIER_1_BOUNDS;
+  const n = String(name || '');
+  if (slot === 'weapon') {
+    const [minAtk, maxAtk] = bounds.weapon?.atk || [2, 6];
+    const atk = Math.round((minAtk + maxAtk) / 2);
+    const [, maxRm] = bounds.weapon?.rollMod || [0, 0];
+    const weaponType = /剑/.test(n) ? '飞剑' : (/刀|斧|戟/.test(n) ? '重器' : (/符|幡|印|钟|塔|镜/.test(n) ? '法器' : '法器'));
+    return { weaponType, atk, ...(maxRm > 0 ? { rollMod: 1 } : {}) };
+  }
+  const [minDef, maxDef] = bounds.armor?.def || [1, 4];
+  const [minHp, maxHp] = bounds.armor?.maxHpBonus || [0, 10];
+  return {
+    def: Math.round((minDef + maxDef) / 2),
+    maxHpBonus: Math.max(4, Math.round((minHp + maxHp) / 2))
+  };
+}
+
 function sanitizeGearEntry(raw, forcedSlot = null, options = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const gName = stripLayerSuffix(raw.name);
@@ -513,14 +532,15 @@ function sanitizeGearEntry(raw, forcedSlot = null, options = {}) {
   const bonus = Math.round(Number(raw.gearBonus));
   const tier = stripLayerSuffix(raw.tier || '') || (xianxia ? '下品法器' : '寻常');
   let stats = sanitizeGearStats(raw.stats, raw, options);
-  if (slot === 'accessory') {
-    const hasNumericStat = stats && GEAR_NUMERIC_STAT_KEYS.some((k) => Number.isFinite(stats[k]) && stats[k] !== 0);
-    if (!hasNumericStat) {
-      stats = {
-        ...(Array.isArray(stats?.traits) && stats.traits.length > 0 ? { traits: stats.traits } : {}),
-        ...inferAccessoryFallbackStats(gName, tier)
-      };
-    }
+  const hasNumericStat = stats && GEAR_NUMERIC_STAT_KEYS.some((k) => Number.isFinite(stats[k]) && stats[k] !== 0);
+  if (!hasNumericStat && (slot === 'accessory' || (xianxia && (slot === 'weapon' || slot === 'armor')))) {
+    const inferredStats = slot === 'accessory'
+      ? inferAccessoryFallbackStats(gName, tier)
+      : inferWeaponOrArmorFallbackStats(gName, slot, tier);
+    stats = {
+      ...(Array.isArray(stats?.traits) && stats.traits.length > 0 ? { traits: stats.traits } : {}),
+      ...inferredStats
+    };
   }
   return {
     id: (typeof raw.id === 'string' && raw.id.trim()) ? raw.id.trim() : `eq_${normalizeName(gName)}`,
@@ -600,6 +620,82 @@ function inferXianxiaTalismanFallback(name = '', summary = '') {
   };
 }
 
+function inferXianxiaPillFallback(name = '', summary = '') {
+  const s = String(name || '').trim();
+  if (!s || !/丹|散|膏|丸|液|露|乳|茶|酒|药/.test(s) || /丹炉|药鼎|丹方|药方|药锄|药篓|药田/.test(s)) return null;
+  const text = `${s} ${String(summary || '')}`;
+  const isHighTier = /二阶|三阶|中品|上品|极品|筑基|结丹|百年|千年|万年/.test(text);
+  if (/清毒|解毒|洗髓|化毒|辟毒|祛毒|清灵/.test(text)) {
+    const detox = isHighTier ? -24 : -15;
+    return {
+      useMode: 'instant',
+      effects: { attrDelta: { injury: detox } },
+      effectHint: `清化丹毒/道伤 ${detox}`
+    };
+  }
+  if (/回春|疗伤|治伤|生肌|续骨|补血|愈伤|金创/.test(text)) {
+    const hp = isHighTier ? 38 : 20;
+    const inj = isHighTier ? -8 : -4;
+    return {
+      useMode: 'instant',
+      effects: { attrDelta: { hp, injury: inj } },
+      effectHint: `恢复气血+${hp}，减轻道伤${inj}`
+    };
+  }
+  if (/回气|回灵|补灵|复灵|聚灵液|灵乳|灵茶/.test(text)) {
+    const lingli = isHighTier ? 30 : 16;
+    return {
+      useMode: 'instant',
+      effects: { attrDelta: { lingli } },
+      effectHint: `补充灵力+${lingli}`
+    };
+  }
+  if (/筑基|降尘|凝金|破境|结丹/.test(text)) {
+    const rollMod = isHighTier ? 2 : 1;
+    return {
+      useMode: 'combat_buff',
+      effects: { nextRollBuff: { rollMod, actionClass: 'breakthrough', tag: '破境丹力' } },
+      effectHint: `破境冲关检定+${rollMod}`
+    };
+  }
+  if (/养魂|凝神|清神|神识|定神|悟道/.test(text)) {
+    const comp = isHighTier ? 4 : 2;
+    return {
+      useMode: 'instant',
+      effects: { attrDelta: { comprehension: comp } },
+      effectHint: `滋养神识+${comp}`
+    };
+  }
+  if (/延寿|长生|驻颜|增寿/.test(text)) {
+    const life = isHighTier ? 8 : 3;
+    return {
+      useMode: 'instant',
+      effects: { attrDelta: { lifespan: life } },
+      effectHint: `滋补生机，寿元+${life}`
+    };
+  }
+  const neili = isHighTier ? 10 : 5;
+  const inj = isHighTier ? 3 : 2;
+  return {
+    useMode: 'instant',
+    effects: { attrDelta: { neili, injury: inj } },
+    effectHint: `服后打坐炼化修为+${neili}（丹毒+${inj}）`
+  };
+}
+
+function inferXianxiaManualFallback(name = '', summary = '') {
+  const s = String(name || '').trim();
+  if (!s) return null;
+  const text = `${s} ${String(summary || '')}`;
+  const isHighTier = /古修|上古|筑基|结丹|秘传|真解|全篇|高阶|二阶|三阶/.test(text);
+  const comp = isHighTier ? 3 : 1;
+  return {
+    useMode: 'study',
+    effects: { attrDelta: { comprehension: comp } },
+    effectHint: `研读参悟，神识+${comp}并收录图谱`
+  };
+}
+
 function buildItemEntry(raw, comp = null, maxQty = Infinity, options = {}) {
   const xianxia = isXianxiaContext(options);
   const name = stripLayerSuffix(comp?.name || raw?.name);
@@ -617,8 +713,14 @@ function buildItemEntry(raw, comp = null, maxQty = Infinity, options = {}) {
   const reqRaw = comp?.req ?? raw.req;
   let effects = sanitizeItemEffects(comp?.effects ?? raw.effects);
   let fallbackHint = '';
-  if (xianxia && !comp && !effects && category === 'consumable' && !id.startsWith('tal_')) {
-    const inferred = inferXianxiaTalismanFallback(name, summaryText);
+  const isPresetItemId = /^(tal_|pill_|mat_|curio_)/.test(id);
+  if (xianxia && !comp && !effects && !isPresetItemId) {
+    let inferred = null;
+    if (category === 'consumable') {
+      inferred = inferXianxiaTalismanFallback(name, summaryText) || inferXianxiaPillFallback(name, summaryText);
+    } else if (category === 'manual') {
+      inferred = inferXianxiaManualFallback(name, summaryText);
+    }
     if (inferred) {
       effects = inferred.effects;
       if (!VALID_ITEM_USE_MODES.has(useModeRaw)) useModeRaw = inferred.useMode;
