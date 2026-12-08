@@ -550,6 +550,56 @@ function sanitizeItemEffects(rawEffects) {
   return Object.keys(out).length > 0 ? out : null;
 }
 
+function inferXianxiaTalismanFallback(name = '', summary = '') {
+  const s = String(name || '').trim();
+  if (!s || !/符/.test(s) || /符纸|符笔|符谱|符墨|信符|传音符|引路符|令牌/.test(s)) return null;
+  const text = `${s} ${String(summary || '')}`;
+  const isHighTier = /符宝|高阶|三阶|上阶|极品|中阶|二阶/.test(text);
+  const rollMod = isHighTier ? 2 : 1;
+  if (/回春|疗伤|治伤|续命|愈伤/.test(text)) {
+    return {
+      useMode: 'instant',
+      effects: { attrDelta: { hp: isHighTier ? 35 : 18 } },
+      effectHint: `激发疗伤，恢复气血+${isHighTier ? 35 : 18}`
+    };
+  }
+  if (/回灵|聚灵|补灵/.test(text)) {
+    return {
+      useMode: 'instant',
+      effects: { attrDelta: { lingli: isHighTier ? 28 : 14 } },
+      effectHint: `激发引灵，恢复灵力+${isHighTier ? 28 : 14}`
+    };
+  }
+  if (/敛息|隐身|潜行|匿踪|隐匿|闭气|龟息/.test(text)) {
+    return {
+      useMode: 'combat_buff',
+      effects: { nextRollBuff: { rollMod, actionClass: 'stealth', tag: '敛息隐匿' } },
+      effectHint: `隐匿潜行检定+${rollMod}`
+    };
+  }
+  if (/清心|静心|定神|凝神|破境|镇魂/.test(text)) {
+    return {
+      useMode: 'combat_buff',
+      effects: { nextRollBuff: { rollMod, actionClass: 'breakthrough', tag: '静心凝神' } },
+      effectHint: `破境/抗心魔检定+${rollMod}`
+    };
+  }
+  if (/神行|轻身|御风|土遁|水遁|遁行|破禁|寻踪|探查/.test(text)) {
+    const tag = /破禁/.test(text) ? '破禁探微' : '遁行提速';
+    return {
+      useMode: 'combat_buff',
+      effects: { nextRollBuff: { rollMod, actionClass: 'explore', tag } },
+      effectHint: `探索/遁逃检定+${rollMod}`
+    };
+  }
+  const tag = /盾|护|甲|御|壁|金刚|防/.test(text) ? '护体灵盾' : '符箓攻伐';
+  return {
+    useMode: 'combat_buff',
+    effects: { nextRollBuff: { rollMod, tag } },
+    effectHint: `临阵检定+${rollMod}`
+  };
+}
+
 function buildItemEntry(raw, comp = null, maxQty = Infinity, options = {}) {
   const xianxia = isXianxiaContext(options);
   const name = stripLayerSuffix(comp?.name || raw?.name);
@@ -562,9 +612,19 @@ function buildItemEntry(raw, comp = null, maxQty = Infinity, options = {}) {
   const rawCat = comp?.category || raw.category;
   const mappedCat = xianxia ? (ITEM_CATEGORY_ALIAS[rawCat] || rawCat) : rawCat;
   const category = VALID_ITEM_CATEGORIES.has(mappedCat) ? mappedCat : inferFallbackItemCategory(name);
-  const useModeRaw = comp?.useMode ?? raw.useMode;
+  const summaryText = stripLayerSuffix(raw.summary || comp?.summary || '');
+  let useModeRaw = comp?.useMode ?? raw.useMode;
   const reqRaw = comp?.req ?? raw.req;
-  const effects = sanitizeItemEffects(comp?.effects ?? raw.effects);
+  let effects = sanitizeItemEffects(comp?.effects ?? raw.effects);
+  let fallbackHint = '';
+  if (xianxia && !comp && !effects && category === 'consumable' && !id.startsWith('tal_')) {
+    const inferred = inferXianxiaTalismanFallback(name, summaryText);
+    if (inferred) {
+      effects = inferred.effects;
+      if (!VALID_ITEM_USE_MODES.has(useModeRaw)) useModeRaw = inferred.useMode;
+      fallbackHint = inferred.effectHint;
+    }
+  }
   const cue = stripLayerSuffix(String(comp?.narrativeCue || raw.narrativeCue || ''));
   return {
     id, name, category, qty,
@@ -573,8 +633,8 @@ function buildItemEntry(raw, comp = null, maxQty = Infinity, options = {}) {
     ...(reqRaw && typeof reqRaw === 'object' && !Array.isArray(reqRaw) ? { req: cloneJson(reqRaw) } : {}),
     ...(effects ? { effects } : {}),
     ...(cue ? { narrativeCue: cue } : {}),
-    ...(raw.effectHint || comp?.effectHint ? { effectHint: stripLayerSuffix(String(raw.effectHint || comp?.effectHint)) } : {}),
-    summary: stripLayerSuffix(raw.summary || comp?.summary || '')
+    ...(raw.effectHint || comp?.effectHint || fallbackHint ? { effectHint: stripLayerSuffix(String(raw.effectHint || comp?.effectHint || fallbackHint)) } : {}),
+    summary: summaryText
   };
 }
 
