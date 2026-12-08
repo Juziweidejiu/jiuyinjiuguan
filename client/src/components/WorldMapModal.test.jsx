@@ -171,4 +171,28 @@ describe('WorldMapModal & MiniMapCard', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开《五方山河图》' }));
     expect(onOpenMap).toHaveBeenCalledTimes(1);
   });
+
+  it('MiniMapCard displays secret site name directly without near-node prefix when inside a secret site', () => {
+    const mapState = {
+      ...createInitialMapState(FANREN_WORLD_MAP, '盐津口·血雾禁地'),
+      secretOpenedAt: { secret_blood_mist: 4 },
+    };
+    const worldClocks = [
+      { id: 'clock_blood_mist', title: '血雾禁地', segments: 8, progress: 8, status: 'resolved' },
+    ];
+
+    const { container } = render(
+      <MiniMapCard
+        worldMap={FANREN_WORLD_MAP}
+        mapState={mapState}
+        worldClocks={worldClocks}
+        turnCount={5}
+        onOpenMap={vi.fn()}
+      />
+    );
+
+    const footerText = container.textContent || '';
+    expect(footerText).toContain('所在：血雾禁地');
+    expect(footerText).not.toContain('所在：盐津口 · 血雾禁地');
+  });
 });

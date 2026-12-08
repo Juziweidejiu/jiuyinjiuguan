@@ -415,6 +415,7 @@ export function createInitialMapState(worldMap, currentLocation = '') {
     regionId: defaultNode.regionId || worldMap.defaultRegionId || 'region_songchuan',
     nodeId: defaultNode.id,
     subLocation: '',
+    activeSecretId: null,
     discoveredNodeIds,
     visitedNodeIds: [defaultNode.id],
     discoveredSecretIds: [],
@@ -456,6 +457,9 @@ export function sanitizeMapState(raw, worldMap, currentLocation = '') {
     : (currentNode?.regionId || worldMap.defaultRegionId || 'region_songchuan');
 
   const subLocation = typeof raw.subLocation === 'string' ? raw.subLocation.trim().slice(0, 40) : '';
+  const activeSecretId = (typeof raw.activeSecretId === 'string' && validSecretIds.has(raw.activeSecretId))
+    ? raw.activeSecretId
+    : null;
 
   const discoveredNodeIds = dedupeStrings([
     ...defaultDiscovered,
@@ -508,6 +512,7 @@ export function sanitizeMapState(raw, worldMap, currentLocation = '') {
     regionId,
     nodeId,
     subLocation,
+    activeSecretId,
     discoveredNodeIds,
     visitedNodeIds,
     discoveredSecretIds,
@@ -622,11 +627,13 @@ export function resolveLocationNode(locationText, worldMap, prevMapState = null)
   if (matchedNode) {
     const discoveredNodeIds = dedupeStrings([...base.discoveredNodeIds, matchedNode.id]);
     const visitedNodeIds = dedupeStrings([...base.visitedNodeIds, matchedNode.id]);
-    const mentionedSecretIds = Array.isArray(worldMap.secretSites)
-      ? worldMap.secretSites
-        .filter((site) => site?.name && rawText.includes(site.name))
-        .map((site) => site.id)
+    const mentionedSecrets = Array.isArray(worldMap.secretSites)
+      ? worldMap.secretSites.filter((site) => site?.name && rawText.includes(site.name))
       : [];
+    const mentionedSecretIds = mentionedSecrets.map((site) => site.id);
+    const activeSecretHit = discoveredSecretId
+      ? (worldMap.secretSites || []).find((site) => site.id === discoveredSecretId) || null
+      : mentionedSecrets.find((site) => site.nearNodeId === matchedNode.id) || null;
     const discoveredSecretIds = dedupeStrings([
       ...base.discoveredSecretIds,
       ...(discoveredSecretId ? [discoveredSecretId] : []),
@@ -638,6 +645,7 @@ export function resolveLocationNode(locationText, worldMap, prevMapState = null)
       regionId: matchedNode.regionId || base.regionId,
       nodeId: matchedNode.id,
       subLocation,
+      activeSecretId: activeSecretHit ? activeSecretHit.id : null,
       discoveredNodeIds,
       visitedNodeIds,
       discoveredSecretIds,
@@ -671,6 +679,7 @@ export function resolveLocationNode(locationText, worldMap, prevMapState = null)
   const nextMapState = {
     ...base,
     subLocation: rawText.slice(0, 32),
+    activeSecretId: null,
     ephemeralNodes: nextEphemerals,
   };
   return {
@@ -979,9 +988,17 @@ export function buildWorldMapPromptBlock(gameState, worldMap) {
   ).filter((s) => s.status === 'open' || s.status === 'rumored');
 
   const alerts = getNodeAlerts(worldMap, gameState?.worldClocks);
-  const locHeader = mapState.subLocation
-    ? `${region?.name || '松川'}·${node.name}·${mapState.subLocation}`
-    : `${region?.name || '松川'}·${node.name}`;
+  const activeSecret = mapState.activeSecretId
+    ? (worldMap.secretSites || []).find((s) => s.id === mapState.activeSecretId) || null
+    : null;
+  const secretExtraSub = (activeSecret && mapState.subLocation && mapState.subLocation !== activeSecret.name && !mapState.subLocation.includes(activeSecret.name))
+    ? mapState.subLocation
+    : '';
+  const locHeader = activeSecret
+    ? `${region?.name || '松川'}·${activeSecret.name}${secretExtraSub ? `·${secretExtraSub}` : ''}（秘境，出口邻近${node.name}）`
+    : (mapState.subLocation
+      ? `${region?.name || '松川'}·${node.name}·${mapState.subLocation}`
+      : `${region?.name || '松川'}·${node.name}`);
 
   const lines = [
     `[地理硬约束] 当前所在：${locHeader}（${node.terrain}；治安：${node.localLaw}；常驻境界：${node.realmCeiling.common}，最高常驻${node.realmCeiling.maxPresent}）。`,

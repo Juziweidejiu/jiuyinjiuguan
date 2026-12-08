@@ -314,4 +314,19 @@ test('复合地名同步与存档 reconcile 自动对齐 currentLocation 与 map
   );
   assert.strictEqual(reconciled.mapState.nodeId, 'node_kuteng');
   assert.ok(reconciled.mapState.discoveredSecretIds.includes('secret_blood_mist'));
+
+  // 进入血雾禁地后，activeSecretId 设为 secret_blood_mist，且 Prompt 明确标为秘境（出口邻近盐津口）
+  const enterRes = resolveLocationNode('盐津口·血雾禁地', FANREN_WORLD_MAP, prevMap);
+  assert.strictEqual(enterRes.nextMapState.nodeId, 'node_yanjin');
+  assert.strictEqual(enterRes.nextMapState.activeSecretId, 'secret_blood_mist');
+  const secretPrompt = buildWorldMapPromptBlock(
+    {
+      currentLocation: '盐津口·血雾禁地',
+      mapState: enterRes.nextMapState,
+      playerAttributes: { neili: 50 },
+      worldClocks: [],
+    },
+    FANREN_WORLD_MAP
+  );
+  assert.ok(secretPrompt.includes('松川·血雾禁地（秘境，出口邻近盐津口）'));
 });

@@ -64,6 +64,15 @@ export function MiniMapCard({
   );
   const activeSecrets = secretStates.filter((s) => s.status === 'open' || s.status === 'rumored');
   const openSecretCount = secretStates.filter((s) => s.status === 'open').length;
+  const currentSecret = (worldMap.secretSites || []).find((s) => s.id === safeMapState?.activeSecretId)
+    || (safeMapState?.subLocation
+      ? (worldMap.secretSites || []).find((s) => safeMapState.subLocation === s.name || safeMapState.subLocation.includes(s.name))
+      : null);
+  const secretExtraSub = (currentSecret && safeMapState?.subLocation
+    && safeMapState.subLocation !== currentSecret.name
+    && !safeMapState.subLocation.includes(currentSecret.name))
+    ? safeMapState.subLocation
+    : '';
   const alerts = getNodeAlerts(worldMap, worldClocks);
   const abodeNodeId = resolveAbodeNodeId(abode, worldMap);
 
@@ -195,26 +204,50 @@ export function MiniMapCard({
           })}
 
           {/* 开启或传闻秘境红点 */}
-          {activeSecrets.map((site) => (
-            <g key={`mini-sec-${site.id}`} transform={`translate(${toX(site.pos[0])}, ${toY(site.pos[1])})`}>
-              <circle
-                r={site.status === 'open' ? 5.5 : 4.2}
-                fill={site.status === 'open' ? 'var(--jy-crimson-soft)' : 'none'}
-                stroke="var(--jy-crimson)"
-                strokeWidth="1"
-                strokeDasharray={site.status === 'rumored' ? '2 1.5' : undefined}
-              />
-              <circle
-                r={site.status === 'open' ? 2.4 : 1.7}
-                fill="var(--jy-crimson)"
-              />
-            </g>
-          ))}
+          {activeSecrets.map((site) => {
+            const isInSecret = currentSecret?.id === site.id;
+            return (
+              <g key={`mini-sec-${site.id}`} transform={`translate(${toX(site.pos[0])}, ${toY(site.pos[1])})`}>
+                <circle
+                  r={isInSecret ? 6.8 : (site.status === 'open' ? 5.5 : 4.2)}
+                  fill={site.status === 'open' || isInSecret ? 'var(--jy-crimson-soft)' : 'none'}
+                  stroke="var(--jy-crimson)"
+                  strokeWidth={isInSecret ? '1.4' : '1'}
+                  strokeDasharray={site.status === 'rumored' && !isInSecret ? '2 1.5' : undefined}
+                />
+                <circle
+                  r={isInSecret ? 3.8 : (site.status === 'open' ? 2.4 : 1.7)}
+                  fill="var(--jy-crimson)"
+                  stroke={isInSecret ? 'var(--jy-bg-paper)' : 'none'}
+                  strokeWidth={isInSecret ? '1' : '0'}
+                />
+                {isInSecret && (
+                  <text
+                    x="0"
+                    y="-8.5"
+                    textAnchor="middle"
+                    fontSize="8"
+                    fontWeight="700"
+                    fill="var(--jy-crimson)"
+                    style={{
+                      paintOrder: 'stroke',
+                      stroke: 'var(--jy-bg-paper)',
+                      strokeWidth: 2.5,
+                      strokeLinejoin: 'round',
+                    }}
+                  >
+                    {site.name}
+                  </text>
+                )}
+              </g>
+            );
+          })}
 
           {/* 节点点位 */}
           {visibleNodes.map((node) => {
-            const isCurrent = node.id === currentNode.id;
-            const isNeighbor = neighborIds.has(node.id);
+            const isCurrent = !currentSecret && node.id === currentNode.id;
+            const isAnchorNearSecret = Boolean(currentSecret) && node.id === currentNode.id;
+            const isNeighbor = neighborIds.has(node.id) || isAnchorNearSecret;
             const hasAlert = Boolean(alerts[node.id]?.length);
             const hasAbode = abodeNodeId === node.id;
             const x = toX(node.pos[0]);
@@ -285,8 +318,10 @@ export function MiniMapCard({
         }}
       >
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          所在：<strong style={{ color: 'var(--jy-text-primary)' }}>{currentNode.name}</strong>
-          {safeMapState?.subLocation ? ` · ${safeMapState.subLocation}` : ''}
+          所在：<strong style={{ color: 'var(--jy-text-primary)' }}>{currentSecret ? currentSecret.name : currentNode.name}</strong>
+          {currentSecret
+            ? (secretExtraSub ? ` · ${secretExtraSub}` : '')
+            : (safeMapState?.subLocation ? ` · ${safeMapState.subLocation}` : '')}
         </span>
         <span
           style={{

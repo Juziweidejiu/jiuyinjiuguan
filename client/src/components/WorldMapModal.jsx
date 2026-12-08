@@ -110,6 +110,11 @@ export function WorldMapModal({
   const discoveredSet = new Set(safeMapState?.discoveredNodeIds || []);
   const ephemeralNodes = Array.isArray(safeMapState?.ephemeralNodes) ? safeMapState.ephemeralNodes : [];
   const secretStates = computeSecretSiteStates(worldMap, safeMapState, worldClocks, turnCount, currentTime);
+  const currentSecret = (worldMap.secretSites || []).find((s) => s.id === safeMapState?.activeSecretId)
+    || (safeMapState?.subLocation
+      ? (worldMap.secretSites || []).find((s) => safeMapState.subLocation === s.name || safeMapState.subLocation.includes(s.name))
+      : null);
+  const currentSecretId = currentSecret?.id || null;
   const nodeAlerts = getNodeAlerts(worldMap, worldClocks);
   const abodeNodeId = resolveAbodeNodeId(abode, worldMap);
 
@@ -593,6 +598,7 @@ export function WorldMapModal({
                       const sy = toY(site.pos[1]);
                       const isOpenSecret = site.status === 'open';
                       const isSel = selected.kind === 'secret' && selected.id === site.id;
+                      const isHereSecret = site.id === currentSecretId;
                       return (
                         <g
                           key={site.id}
@@ -625,6 +631,23 @@ export function WorldMapModal({
                               strokeDasharray="4 3"
                             />
                           )}
+                          {isHereSecret && (
+                            <g transform="translate(18, -14)">
+                              <rect
+                                x="-10"
+                                y="-10"
+                                width="20"
+                                height="20"
+                                rx="2"
+                                fill="var(--jy-crimson)"
+                                stroke="var(--jy-bg-paper)"
+                                strokeWidth="1.2"
+                              />
+                              <text y="4" textAnchor="middle" fontSize="12" fontWeight="700" fill="#faf4e8">
+                                身
+                              </text>
+                            </g>
+                          )}
                           <text
                             y="22"
                             textAnchor="middle"
@@ -643,7 +666,7 @@ export function WorldMapModal({
                     {nodes.map((node) => {
                       const nx = toX(node.pos[0]);
                       const ny = toY(node.pos[1]);
-                      const isCurrent = node.id === currentNodeId;
+                      const isCurrent = !currentSecretId && node.id === currentNodeId;
                       const isDiscovered = discoveredSet.has(node.id);
                       const isSel = selected.kind === 'node' && selected.id === node.id;
                       const alerts = nodeAlerts[node.id] || [];
@@ -906,12 +929,15 @@ export function WorldMapModal({
               const nearNode = nodes.find((n) => n.id === selectedSecret.nearNodeId);
               const est = nearNode ? computeTravelEstimate(worldMap, currentNodeId, nearNode.id, neili) : null;
               const isOpenSecret = selectedSecret.status === 'open';
-              const travelText = formatTravelActionText(
-                worldMap,
-                currentNodeId,
-                { type: 'secret', id: selectedSecret.id },
-                { neili }
-              );
+              const isInThisSecret = selectedSecret.id === currentSecretId;
+              const travelText = isInThisSecret
+                ? `在「${selectedSecret.name}」内谨慎前行，探查灵药与古修遗迹`
+                : formatTravelActionText(
+                  worldMap,
+                  currentNodeId,
+                  { type: 'secret', id: selectedSecret.id },
+                  { neili }
+                );
 
               return (
                 <>
@@ -936,19 +962,25 @@ export function WorldMapModal({
                       ))}
                     </div>
                   )}
-                  {est && est.reachable && (
-                    <div style={{ padding: '0.4rem 0.55rem', background: 'var(--jy-bg-slot)', borderRadius: '2px', fontSize: '0.78rem' }}>
-                      经 {nearNode.name} 前往约 <strong>{est.turns} 回合</strong>
-                    </div>
-                  )}
+                  <div style={{ padding: '0.4rem 0.55rem', background: 'var(--jy-bg-slot)', borderRadius: '2px', fontSize: '0.78rem' }}>
+                    {isInThisSecret ? (
+                      <span>当前正身处此秘境</span>
+                    ) : est && est.reachable ? (
+                      <span>
+                        经 {nearNode.name} 前往约 <strong>{est.turns} 回合</strong>
+                      </span>
+                    ) : (
+                      <span>暂不可直达</span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     className="hud-button hud-button-primary"
-                    disabled={!isOpenSecret}
-                    style={{ marginTop: 'auto', opacity: isOpenSecret ? 1 : 0.6 }}
+                    disabled={!isOpenSecret && !isInThisSecret}
+                    style={{ marginTop: 'auto', opacity: (isOpenSecret || isInThisSecret) ? 1 : 0.6 }}
                     onClick={() => triggerTravel(travelText)}
                   >
-                    {isOpenSecret ? '启程前往秘境' : '尚在传闻中，暂未开启'}
+                    {isInThisSecret ? '在秘境内继续探查' : (isOpenSecret ? '启程前往秘境' : '尚在传闻中，暂未开启')}
                   </button>
                 </>
               );
