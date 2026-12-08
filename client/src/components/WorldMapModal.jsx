@@ -138,12 +138,22 @@ export function WorldMapModal({
   return (
     <div className="modal-overlay world-map-modal-overlay" onClick={onClose}>
       <style>{`
+        .modal-content.world-map-modal-shell,
         .world-map-modal-shell {
-          width: min(1080px, 96vw);
+          width: min(1100px, 94vw) !important;
+          max-width: min(1100px, 94vw) !important;
           max-height: 92vh;
           display: flex;
           flex-direction: column;
           overflow: hidden;
+        }
+        .world-map-modal-shell .modal-header {
+          background: var(--jy-bg-slot);
+          color: var(--jy-text-primary);
+          border-bottom: 1px solid var(--jy-border-outer);
+        }
+        .world-map-modal-shell .modal-header h3 {
+          color: var(--jy-text-primary);
         }
         .world-map-body {
           display: grid;
@@ -165,7 +175,7 @@ export function WorldMapModal({
         .world-map-canvas-inner {
           position: relative;
           width: 100%;
-          min-width: 560px;
+          min-width: 0;
           aspect-ratio: 1000 / 620;
           transform-origin: top left;
           transition: width 0.2s ease;
@@ -176,14 +186,14 @@ export function WorldMapModal({
           width: 100%;
           height: 100%;
           object-fit: cover;
-          opacity: 0.36;
+          opacity: 0.56;
           pointer-events: none;
           mix-blend-mode: multiply;
         }
         html[data-theme="xuantan"] .world-map-base-img {
           filter: invert(0.86) hue-rotate(180deg) brightness(0.72) sepia(0.28);
           mix-blend-mode: screen;
-          opacity: 0.32;
+          opacity: 0.42;
         }
         @keyframes worldMapPulse {
           0%, 100% { transform: scale(1); opacity: 0.85; }
