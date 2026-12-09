@@ -121,7 +121,9 @@ export function StatusPanel({
   onTabChange = null,
   hideInternalTabs = false,
   hasWorldMap = false,
-  onOpenWorldMap = null
+  onOpenWorldMap = null,
+  onAbsorbSpiritStone,
+  absorbingSpiritStone = false
 }) {
   const [activeTab, setActiveTab] = useState('stats');
   const [craftsExpanded, setCraftsExpanded] = useState(true);
@@ -172,6 +174,16 @@ export function StatusPanel({
     storyId: story?.id || gameState?.storyId,
     genre: story?.genre || gameState?.genre
   });
+  const traitBonuses = derivedStats.traitBonuses || {};
+  const atkTooltip = traitBonuses.armorPiercing > 0 ? `词条生效：破甲 +${traitBonuses.armorPiercing}` : undefined;
+  const defTipParts = [];
+  if (derivedStats.maxHpBonus > 0) defTipParts.push(`气血上限 +${derivedStats.maxHpBonus}`);
+  if (traitBonuses.injuryResist > 0) defTipParts.push(`抗伤 +${traitBonuses.injuryResist}`);
+  const defTooltip = defTipParts.length > 0 ? `词条生效：${defTipParts.join(' · ')}` : undefined;
+  const modTipParts = [];
+  if (traitBonuses.cultivateBonus > 0) modTipParts.push(`聚灵 +${Math.round(traitBonuses.cultivateBonus * 100)}%`);
+  if (traitBonuses.stealthBonus > 0) modTipParts.push(`隐匿 +${traitBonuses.stealthBonus}`);
+  const modTooltip = modTipParts.length > 0 ? `词条生效：${modTipParts.join(' · ')}` : undefined;
   const neiliAttrDef = globalAttributes.find((a) => a && a.key === 'neili');
   const currentNeili = playerAttributes.neili !== undefined
     ? playerAttributes.neili
@@ -329,9 +341,9 @@ export function StatusPanel({
                     )}
                   </div>
                   <div className="jy-dossier-subrow">
-                    <span className="jy-dossier-tag">{isXianxia ? '攻伐' : '劲力'} {derivedStats.totalAtk}</span>
-                    <span className="jy-dossier-tag">{isXianxia ? '护体' : '护身'} {derivedStats.totalDef}</span>
-                    <span className="jy-dossier-tag">修正 {formatSigned(derivedStats.combatRollMod)}</span>
+                    <span className="jy-dossier-tag" title={atkTooltip}>{isXianxia ? '攻伐' : '劲力'} {derivedStats.totalAtk}</span>
+                    <span className="jy-dossier-tag" title={defTooltip}>{isXianxia ? '护体' : '护身'} {derivedStats.totalDef}</span>
+                    <span className="jy-dossier-tag" title={modTooltip}>修正 {formatSigned(derivedStats.combatRollMod)}</span>
                   </div>
                 </div>
               )}
@@ -354,20 +366,36 @@ export function StatusPanel({
                     : (attr.default !== undefined ? attr.default : 0);
                   if (attr.hiddenUntilPositive && Number(val) <= 0) return null;
                   const min = attr.min !== undefined ? attr.min : 0;
-                  const max = getEffectiveAttrMax({ playerAttributeMax }, attr);
-                  const hardMax = attr.hardMax !== undefined ? Math.max(max, attr.hardMax) : max;
+                  const baseMax = getEffectiveAttrMax({ playerAttributeMax }, attr);
+                  const hpGearBonus = attr.key === 'hp' ? Math.max(0, Number(derivedStats.maxHpBonus || 0)) : 0;
+                  const effectiveMax = baseMax + hpGearBonus;
+                  const hardMax = attr.hardMax !== undefined ? Math.max(effectiveMax, attr.hardMax) : effectiveMax;
                   const hasDynamicCap = attr.hardMax !== undefined && hardMax > (attr.max !== undefined ? attr.max : 100);
-                  const range = max - min > 0 ? max - min : 1;
+                  const range = effectiveMax - min > 0 ? effectiveMax - min : 1;
                   const percentage = Math.max(0, Math.min(100, ((val - min) / range) * 100));
                   const tone = getAttrTone(attr.key, attr.name);
-                  const capTooltip = hasDynamicCap
-                    ? (attr.growthSource ? `↗ 随${attr.growthSource}提升上限` : '↗ 上限可突破')
-                    : undefined;
+                  const tooltipParts = [];
+                  if (hasDynamicCap) {
+                    tooltipParts.push(attr.growthSource ? `↗ 随${attr.growthSource}提升上限` : '↗ 上限可突破');
+                  }
+                  if (hpGearBonus > 0) {
+                    tooltipParts.push(`含护体法器 +${hpGearBonus}`);
+                  }
+                  const capTooltip = tooltipParts.length > 0 ? tooltipParts.join(' · ') : undefined;
                   const rawDelta = lastAttrDeltas && typeof lastAttrDeltas === 'object' ? lastAttrDeltas[attr.key] : undefined;
                   const delta = rawDelta !== undefined && rawDelta !== null && rawDelta !== '' ? Number(rawDelta) : 0;
                   const hasDelta = Number.isFinite(delta) && delta !== 0;
                   const isPositiveChange = NEGATIVE_ATTR_KEYS.has(attr.key) ? delta < 0 : delta > 0;
                   const deltaText = delta > 0 ? `+${delta}` : `${delta}`;
+                  const showAbsorbBtn = isXianxia && attr.key === 'lingli' && typeof onAbsorbSpiritStone === 'function';
+                  const curSilver = Number(playerAttributes.silver ?? 0);
+                  const curLingli = Number(playerAttributes.lingli ?? 0);
+                  const canAbsorb = curSilver >= 1 && curLingli < effectiveMax && !absorbingSpiritStone;
+                  const absorbTitle = curLingli >= effectiveMax
+                    ? '灵力已满，无须汲取灵石'
+                    : (curSilver < 1
+                      ? '灵石不足（需至少 1 块下品灵石）'
+                      : '消耗 1 块灵石汲取灵气恢复灵力');
 
                   return (
                     <div
@@ -378,9 +406,9 @@ export function StatusPanel({
                     >
                       <div className="attr-label-row">
                         <span className="attr-name">{attr.name || attr.key}</span>
-                        {(hasDynamicCap || hasDelta) ? (
+                        {(hasDynamicCap || hasDelta || showAbsorbBtn) ? (
                           <span className="attr-value-group">
-                            <span className="attr-value">{val} / {max}</span>
+                            <span className="attr-value">{val} / {effectiveMax}</span>
                             {hasDelta && (
                               <span
                                 className={`attr-delta-pill ${isPositiveChange ? 'is-positive' : 'is-negative'}`}
@@ -391,12 +419,23 @@ export function StatusPanel({
                             )}
                             {hasDynamicCap && (
                               <span className="attr-cap-badge">
-                                {max >= hardMax ? `极境已满 (${hardMax})` : `极境 ${hardMax}`}
+                                {effectiveMax >= hardMax ? `极境已满 (${hardMax})` : `极境 ${hardMax}`}
                               </span>
+                            )}
+                            {showAbsorbBtn && (
+                              <button
+                                type="button"
+                                className="jy-dossier-mini-btn"
+                                disabled={!canAbsorb}
+                                title={absorbTitle}
+                                onClick={() => onAbsorbSpiritStone(1)}
+                              >
+                                吸灵石
+                              </button>
                             )}
                           </span>
                         ) : (
-                          <span className="attr-value">{val} / {max}</span>
+                          <span className="attr-value">{val} / {effectiveMax}</span>
                         )}
                       </div>
                       <div className="attr-bar-container">
@@ -761,6 +800,7 @@ export function StatusPanel({
           story={story}
           gameState={gameState}
           isXianxia={isXianxia}
+          playerComprehension={Number(playerAttributes?.comprehension ?? 0)}
         />
       )}
     </div>

@@ -1147,22 +1147,50 @@ export function computeDerivedStats(dossier, options = {}) {
     karmaBonus: 0,
     notorietyMod: 0,
     spiritBonus: 0,
-    lifespanBonus: 0
+    lifespanBonus: 0,
+    traitBonuses: {
+      armorPiercing: 0,
+      cultivateBonus: 0,
+      stealthBonus: 0,
+      injuryResist: 0
+    }
   };
   const eq = dossier?.equipment;
   if (eq && typeof eq === 'object') {
     for (const slot of VALID_EQUIP_SLOTS) {
-      const s = eq[slot]?.stats;
-      if (!s || typeof s !== 'object') continue;
-      out.totalAtk += Number(s.atk) || 0;
-      out.totalDef += Number(s.def) || 0;
-      out.maxHpBonus += Number(s.maxHpBonus) || 0;
-      out.combatRollMod += Number(s.rollMod) || 0;
-      out.stealthRollMod += Number(s.stealthMod) || 0;
-      out.neiliBonus += Number(s.neiliBonus) || 0;
-      out.compBonus += Number(s.compBonus) || 0;
-      out.karmaBonus += Number(s.karmaBonus) || 0;
-      out.notorietyMod += Number(s.notorietyMod) || 0;
+      const gear = eq[slot];
+      if (!gear || typeof gear !== 'object') continue;
+      const s = gear.stats;
+      if (s && typeof s === 'object') {
+        out.totalAtk += Number(s.atk) || 0;
+        out.totalDef += Number(s.def) || 0;
+        out.maxHpBonus += Number(s.maxHpBonus) || 0;
+        out.combatRollMod += Number(s.rollMod) || 0;
+        out.stealthRollMod += Number(s.stealthMod) || 0;
+        out.neiliBonus += Number(s.neiliBonus) || 0;
+        out.compBonus += Number(s.compBonus) || 0;
+        out.karmaBonus += Number(s.karmaBonus) || 0;
+        out.notorietyMod += Number(s.notorietyMod) || 0;
+      }
+      const mergedTraits = new Set([
+        ...(Array.isArray(gear.traits) ? gear.traits : []),
+        ...(Array.isArray(s?.traits) ? s.traits : [])
+      ]);
+      for (const trait of mergedTraits) {
+        if (typeof trait !== 'string') continue;
+        if (trait.includes('破甲') || trait.includes('利刃') || trait.includes('断金')) {
+          out.traitBonuses.armorPiercing += 4;
+        }
+        if (trait.includes('聚灵') || trait.includes('温养')) {
+          out.traitBonuses.cultivateBonus += 0.1;
+        }
+        if (trait.includes('敛息') || trait.includes('隐匿') || trait.includes('御风')) {
+          out.traitBonuses.stealthBonus += 1;
+        }
+        if (trait.includes('护体') || trait.includes('固本') || trait.includes('反震')) {
+          out.traitBonuses.injuryResist += 1;
+        }
+      }
     }
   }
   if (isXianxiaContext(options)) {
@@ -1180,7 +1208,50 @@ export function computeDerivedStats(dossier, options = {}) {
   }
   out.combatRollMod = clamp(out.combatRollMod, -2, 2);
   out.stealthRollMod = clamp(out.stealthRollMod, -1, 2);
+  out.traitBonuses.armorPiercing = clamp(out.traitBonuses.armorPiercing, 0, 6);
+  out.traitBonuses.cultivateBonus = Number(clamp(out.traitBonuses.cultivateBonus, 0, 0.25).toFixed(2));
+  out.traitBonuses.stealthBonus = clamp(out.traitBonuses.stealthBonus, 0, 2);
+  out.traitBonuses.injuryResist = clamp(out.traitBonuses.injuryResist, 0, 2);
   return out;
+}
+
+export function absorbSpiritStone(gameState, story = null, count = 1) {
+  if (!isXianxiaContext({ story, gameState })) {
+    return { ok: false, reason: '当前剧本不支持汲取灵石' };
+  }
+  const qty = Math.max(1, Math.round(Number(count) || 1));
+  const attrs = gameState?.playerAttributes || {};
+  const attrMax = gameState?.playerAttributeMax || {};
+  const curSilver = Number(attrs.silver ?? 0) || 0;
+  if (curSilver < qty) {
+    return { ok: false, reason: '灵石不足' };
+  }
+  const curLingli = Number(attrs.lingli ?? 0) || 0;
+  const storyLingliDef = Array.isArray(story?.globalAttributes)
+    ? story.globalAttributes.find((a) => a && a.key === 'lingli')
+    : null;
+  const maxLingli = (attrMax.lingli !== undefined && attrMax.lingli !== null && Number.isFinite(Number(attrMax.lingli)))
+    ? Number(attrMax.lingli)
+    : ((storyLingliDef?.max !== undefined && storyLingliDef?.max !== null && Number.isFinite(Number(storyLingliDef.max)))
+      ? Number(storyLingliDef.max)
+      : 40);
+  if (curLingli >= maxLingli) {
+    return { ok: false, reason: '灵力已满，无须汲取灵石' };
+  }
+  const perStone = Math.max(25, Math.round(maxLingli * 0.5));
+  const nextLingli = Math.min(maxLingli, curLingli + perStone * qty);
+  const gainedLingli = nextLingli - curLingli;
+  const nextSilver = curSilver - qty;
+  return {
+    ok: true,
+    spentSilver: qty,
+    gainedLingli,
+    nextLingli,
+    maxLingli,
+    nextSilver,
+    nextAttributes: { ...attrs, silver: nextSilver, lingli: nextLingli },
+    itemEvent: `指尖捏碎${qty}块下品灵石汲取灵气，灵力恢复+${gainedLingli}（当前${nextLingli}/${maxLingli}）`
+  };
 }
 
 const ATTR_ZH_LABEL = { hp: '气血', injury: '内伤', neili: '内力', lingli: '灵力', comprehension: '悟性', silver: '银两', lifespan: '寿元', reputation: '声望', karma: '善恶', notoriety: '恶名' };

@@ -7,6 +7,13 @@
 
 ## 进行中 / 当前排期（P0 / P1）
 
+- [x] **FIX-017**（P0 · Red-Team QA `PASSED`）：`shared/dossierEngine.js` `computeDerivedStats`（第 1175 行）仅读取顶层 `gear.traits`，但 `sanitizeGearStats` / `sanitizeGearEntry` / `applyDossierChanges` 与 `shared/fanrenCompendium.js` 均将法器词条持久化在 `gear.stats.traits` 并剥离顶层 `traits`，导致实战回合、图鉴法器与前端 `StatusPanel` 中所有 `traitBonuses`（`armorPiercing` / `cultivateBonus` / `stealthBonus` / `injuryResist`）在 `sanitizePlayerDossier` 后全部失效为 `0`。
+  - **复现命令**：`$env:NODE_OPTIONS='--no-experimental-webstorage'; npm test --prefix client`（见 `client/src/services/feat012.redteam.test.js` 第 3 条）
+  - **实际现象**：`playerDossier.equipment.armor` 佩带 `traits: ['护体']` 经 `executeAction`（`reconcileGameStateWithStory` -> `sanitizePlayerDossier`）清洗后，`traits` 迁入 `armor.stats.traits`，`computeDerivedStats` 未读取 `stats.traits`，导致 `traitBonuses.injuryResist` 为 `0`，`injury: 3` 未被减免仍落账为 `3`。
+  - **期望行为**：`computeDerivedStats` 应兼容合并读取 `gear.traits` 与 `gear.stats?.traits`（同件法器按 `Set` 去重防止重复累加），使图鉴与 `sanitizeGearEntry` 清洗后的法器词条（`破甲`/`聚灵`/`温养`/`敛息`/`隐匿`/`御风`/`护体`/`固本`/`反震`）在双端实战与 UI 中正常生效。
+  - **根因线索**：`shared/dossierEngine.js#L1175`（对比 `shared/dossierEngine.js#L490`、`#L541`、`#L1055` 及 `client/src/components/DossierGearTab.jsx#L211`）。
+  - **验收记录（2026-12-09）**：`PASSED` -> 已核验 `shared/dossierEngine.js#L1175-L1178` 使用 `Set` 合并 `gear.traits` 与 `s?.traits` 并去重，且补充 `server/test/feat012.redteam.test.js` 经 `sanitizePlayerDossier` 持久化与同件双源词条去重边界用例；FEAT-012 全部 5 项全量门禁全绿通过，准予销单。
+
 - [x] **FIX-016**（P1 · Red-Team QA `CHANGES_REQUESTED`）：`shared/worldMap.js` `buildWorldMapPromptBlock` 第 953 行读取 `gameState?.attributes?.neili`，但全项目 `gameState` 玩家属性字段为 `playerAttributes`（导致筑基期及以上修士 `playerAttributes.neili >= 100` 时，前端 `WorldMapModal` 显示已减免 1 回合而注入 LLM 的 `[地理硬约束]` 仍按 `neili = 0` 输出未减免回合数）。
   - **复现命令**：`$env:NODE_ENV='test'; node --test server/test/worldMap.redteam.test.js`
   - **实际现象**：`playerAttributes.neili = 120` 时，`computeTravelEstimate` 返回 `百药堂` 为 `1 回合`，但 `buildWorldMapPromptBlock` 输出 `百药堂(2回合·安稳)`。

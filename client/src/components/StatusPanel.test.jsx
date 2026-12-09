@@ -1756,4 +1756,101 @@ describe('StatusPanel & NPC Inner OS', () => {
     expect(screen.getByText('行迹与志向')).toBeDefined();
     expect(screen.queryByRole('button', { name: '舆图' })).toBeNull();
   });
+
+  it('FEAT-012 Wave 3A: applies maxHpBonus to hp bar cap and handles xianxia absorb-spirit-stone button states', () => {
+    const onAbsorbSpiritStone = vi.fn();
+    const xianxiaAttrs = [
+      { key: 'hp', name: '气血', default: 100, min: 0, max: 100 },
+      { key: 'lingli', name: '灵力', default: 60, min: 0, max: 100 },
+      { key: 'silver', name: '灵石', default: 10, min: 0, max: 999999 }
+    ];
+    const dossierWithArmor = {
+      equipment: {
+        weapon: null,
+        armor: {
+          id: 'armor_jade_robe',
+          name: '青云护体法袍',
+          slot: 'armor',
+          tier: 2,
+          stats: { def: 8, maxHpBonus: 20 }
+        },
+        accessory: null
+      },
+      bag: { gears: [], items: [] }
+    };
+
+    const { rerender } = render(
+      <StatusPanel
+        enableDossier={true}
+        story={{ id: 'fanren_xiuxian', genre: 'xianxia' }}
+        storyKey="fanren_xiuxian"
+        globalAttributes={xianxiaAttrs}
+        playerAttributes={{ hp: 90, lingli: 40, silver: 5 }}
+        playerAttributeMax={{ hp: 100, lingli: 100 }}
+        playerDossier={dossierWithArmor}
+        onAbsorbSpiritStone={onAbsorbSpiritStone}
+      />
+    );
+
+    // 1) 气血上限正确叠加 maxHpBonus (+20 -> 120) 且 title 注明含护体法器
+    expect(screen.getByText('90 / 120')).toBeDefined();
+    expect(screen.getByTitle(/含护体法器 \+20/)).toBeDefined();
+
+    // 2) 灵力未满且灵石>=1 时吸灵石按钮可点并触发 onAbsorbSpiritStone(1)
+    const absorbBtn = screen.getByRole('button', { name: '吸灵石' });
+    expect(absorbBtn.disabled).toBe(false);
+    expect(absorbBtn.getAttribute('title')).toBe('消耗 1 块灵石汲取灵气恢复灵力');
+    fireEvent.click(absorbBtn);
+    expect(onAbsorbSpiritStone).toHaveBeenCalledTimes(1);
+    expect(onAbsorbSpiritStone).toHaveBeenCalledWith(1);
+
+    // 3) 灵力已满时禁用
+    rerender(
+      <StatusPanel
+        enableDossier={true}
+        story={{ id: 'fanren_xiuxian', genre: 'xianxia' }}
+        storyKey="fanren_xiuxian"
+        globalAttributes={xianxiaAttrs}
+        playerAttributes={{ hp: 90, lingli: 100, silver: 5 }}
+        playerAttributeMax={{ hp: 100, lingli: 100 }}
+        playerDossier={dossierWithArmor}
+        onAbsorbSpiritStone={onAbsorbSpiritStone}
+      />
+    );
+    const fullBtn = screen.getByRole('button', { name: '吸灵石' });
+    expect(fullBtn.disabled).toBe(true);
+    expect(fullBtn.getAttribute('title')).toBe('灵力已满，无须汲取灵石');
+
+    // 4) 灵石为 0 时禁用
+    rerender(
+      <StatusPanel
+        enableDossier={true}
+        story={{ id: 'fanren_xiuxian', genre: 'xianxia' }}
+        storyKey="fanren_xiuxian"
+        globalAttributes={xianxiaAttrs}
+        playerAttributes={{ hp: 90, lingli: 40, silver: 0 }}
+        playerAttributeMax={{ hp: 100, lingli: 100 }}
+        playerDossier={dossierWithArmor}
+        onAbsorbSpiritStone={onAbsorbSpiritStone}
+      />
+    );
+    const noStoneBtn = screen.getByRole('button', { name: '吸灵石' });
+    expect(noStoneBtn.disabled).toBe(true);
+    expect(noStoneBtn.getAttribute('title')).toBe('灵石不足（需至少 1 块下品灵石）');
+
+    // 5) 武侠剧本不渲染吸灵石按钮
+    rerender(
+      <StatusPanel
+        enableDossier={true}
+        story={{ id: 'jiuyin_sandbox', genre: 'wuxia' }}
+        storyKey="jiuyin_sandbox"
+        globalAttributes={xianxiaAttrs}
+        playerAttributes={{ hp: 90, lingli: 40, silver: 5 }}
+        playerAttributeMax={{ hp: 100, lingli: 100 }}
+        playerDossier={dossierWithArmor}
+        onAbsorbSpiritStone={onAbsorbSpiritStone}
+      />
+    );
+    expect(screen.queryByRole('button', { name: '吸灵石' })).toBeNull();
+  });
 });

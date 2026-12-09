@@ -1,4 +1,5 @@
-import { sanitizePlayerDossier } from './dossierEngine.js';
+import { sanitizePlayerDossier, computeDerivedStats } from './dossierEngine.js';
+import { ensureNpcLoadout } from './npcPouch.js';
 import { getStoryWorldMap, resolveLocationNode, sanitizeMapState } from './worldMap.js';
 
 export const VALID_DISPOSITIONS = new Set(['friendly', 'neutral', 'wary', 'hostile']);
@@ -242,6 +243,23 @@ export function reconcileGameStateWithStory(currentGameState, story) {
   }
   reconcileTurbulenceAndDispositions(nextState);
 
+  const isXianxia = story?.genre === 'xianxia'
+    || story?.id === 'fanren_xiuxian'
+    || nextState.genre === 'xianxia'
+    || nextState.storyId === 'fanren_xiuxian';
+  if (isXianxia) {
+    Object.entries(nextState.npcs).forEach(([id, npc]) => {
+      if (npc && typeof npc === 'object') {
+        const ensured = ensureNpcLoadout({ id, ...npc }, { story, gameState: nextState });
+        nextState.npcs[id] = {
+          ...npc,
+          equipped: ensured.equipped,
+          pouch: ensured.pouch
+        };
+      }
+    });
+  }
+
   // 5. Reconcile playerDossier for dossier-enabled / jiuyin_sandbox / fanren_xiuxian stories (or legacy saves carrying playerDossier)
   if (isDossierEnabledStory(story, nextState)) {
     const dossierOpts = {
@@ -315,11 +333,7 @@ function backfillXianxiaStarterArts(targetState, story, dossierOpts) {
   }
 }
 
-/**
- * Resolve current effective maximum cap for a player attribute.
- * Uses gameState.playerAttributeMax when the script allows dynamic growth via hardMax.
- */
-export function getEffectiveAttrMax(gameState, attrDef) {
+function getBaseAttrMax(gameState, attrDef) {
   if (!attrDef) return 100;
   const baseMax = attrDef.max !== undefined ? attrDef.max : 100;
   const hardMax = attrDef.hardMax !== undefined ? Math.max(baseMax, attrDef.hardMax) : baseMax;
@@ -328,6 +342,25 @@ export function getEffectiveAttrMax(gameState, attrDef) {
     return Math.min(hardMax, Math.max(baseMax, customMax));
   }
   return baseMax;
+}
+
+/**
+ * Resolve current effective maximum cap for a player attribute.
+ * Uses gameState.playerAttributeMax when the script allows dynamic growth via hardMax.
+ */
+export function getEffectiveAttrMax(gameState, attrDef, story = null) {
+  const baseCap = getBaseAttrMax(gameState, attrDef);
+  if (attrDef?.key === 'hp' && gameState?.playerDossier && isDossierEnabledStory(story, gameState)) {
+    const derived = computeDerivedStats(gameState.playerDossier, {
+      story,
+      gameState,
+      storyId: story?.id || gameState?.storyId,
+      genre: story?.genre || gameState?.genre
+    });
+    const bonus = Math.max(0, Number(derived?.maxHpBonus || 0));
+    return baseCap + bonus;
+  }
+  return baseCap;
 }
 
 /**
@@ -350,7 +383,7 @@ export function applyAttributeMaxChanges(currentGameState, story, attributeMaxCh
     const numDelta = Number(delta);
     if (!Number.isFinite(numDelta) || numDelta === 0) return;
 
-    const curCap = getEffectiveAttrMax(currentGameState, attrDef);
+    const curCap = getBaseAttrMax(currentGameState, attrDef);
     const baseMax = attrDef.max !== undefined ? attrDef.max : 100;
     const hardMax = Math.max(baseMax, attrDef.hardMax);
     currentGameState.playerAttributeMax[key] = Math.min(hardMax, Math.max(baseMax, Math.round(curCap + numDelta)));
@@ -441,6 +474,23 @@ export function sanitizeNpcExtensions(rawNpc = {}, prevNpc = {}, { id = '', curr
   return { tier, sectId, quirk, teachableArts, lootTags };
 }
 
+function attachXianxiaLoadout(targetNpc, prevNpc, id, { isXianxia, gameState }) {
+  if (!isXianxia) return targetNpc;
+  const seedNpc = {
+    ...targetNpc,
+    id: targetNpc.id || id,
+    name: targetNpc.name || prevNpc?.name || id,
+    ...(prevNpc?.equipped !== undefined ? { equipped: prevNpc.equipped } : {}),
+    ...(prevNpc?.pouch !== undefined ? { pouch: prevNpc.pouch } : {})
+  };
+  const ensured = ensureNpcLoadout(seedNpc, { gameState });
+  return {
+    ...targetNpc,
+    equipped: ensured.equipped,
+    pouch: ensured.pouch
+  };
+}
+
 /**
  * Sanitize and validate tracker output from LLM.
  * "如果 llm 的 tracker 给的非法 就用上一个状态的"
@@ -451,13 +501,15 @@ export function sanitizeTrackerState(rawTracked, currentGameState) {
   const prevNpcs = prevState.npcs || {};
   const fallbackLoc = prevState.currentLocation || '未知地点';
   const trackerCtx = { genre: prevState.genre || '', storyId: prevState.storyId || '' };
+  const isXianxia = trackerCtx.genre === 'xianxia' || trackerCtx.storyId === 'fanren_xiuxian';
+  const loadoutCtx = { isXianxia, gameState: prevState };
 
   // If rawTracked is completely invalid or non-object, preserve 100% of previous state
   if (!rawTracked || typeof rawTracked !== 'object' || Array.isArray(rawTracked)) {
     const fallbackNpcs = {};
     Object.entries(prevNpcs).forEach(([id, npc]) => {
       const ext = sanitizeNpcExtensions(npc, npc, { id, currentLocation: fallbackLoc, isNewNpc: false, ...trackerCtx });
-      fallbackNpcs[id] = {
+      fallbackNpcs[id] = attachXianxiaLoadout({
         location: npc.location || fallbackLoc,
         innerThought: npc.innerThought || '',
         shortTermGoal: npc.shortTermGoal || '',
@@ -465,7 +517,7 @@ export function sanitizeTrackerState(rawTracked, currentGameState) {
         disposition: resolveFallbackDisposition(npc),
         stanceIntent: npc.stanceIntent || '',
         ...ext
-      };
+      }, npc, id, loadoutCtx);
     });
     return {
       currentTime: prevState.currentTime || '第1天 开始',
@@ -527,7 +579,7 @@ export function sanitizeTrackerState(rawTracked, currentGameState) {
 
     if (trackedNpc && typeof trackedNpc === 'object' && !Array.isArray(trackedNpc)) {
       const ext = sanitizeNpcExtensions(trackedNpc, prevNpc, { id, currentLocation, isNewNpc: !hasPrev, ...trackerCtx });
-      sanitizedNpcs[id] = {
+      sanitizedNpcs[id] = attachXianxiaLoadout({
         location: isValidTrackedString(trackedNpc.location)
           ? trackedNpc.location.trim()
           : (prevNpc.location || currentLocation || '未知地点'),
@@ -547,11 +599,11 @@ export function sanitizeTrackerState(rawTracked, currentGameState) {
           ? trackedNpc.stanceIntent.trim().slice(0, 25)
           : (prevNpc.stanceIntent || ''),
         ...ext
-      };
+      }, hasPrev ? prevNpc : null, id, loadoutCtx);
     } else {
       // Fall back 100% to previous NPC state
       const ext = sanitizeNpcExtensions(prevNpc, prevNpc, { id, currentLocation, isNewNpc: false, ...trackerCtx });
-      sanitizedNpcs[id] = {
+      sanitizedNpcs[id] = attachXianxiaLoadout({
         location: prevNpc.location || currentLocation || '未知地点',
         innerThought: prevNpc.innerThought || '',
         shortTermGoal: prevNpc.shortTermGoal || '',
@@ -559,7 +611,7 @@ export function sanitizeTrackerState(rawTracked, currentGameState) {
         disposition: resolveFallbackDisposition(prevNpc),
         stanceIntent: prevNpc.stanceIntent || '',
         ...ext
-      };
+      }, hasPrev ? prevNpc : null, id, loadoutCtx);
     }
   });
 
@@ -581,7 +633,7 @@ export function sanitizeTrackerState(rawTracked, currentGameState) {
       const hasPrev = Object.prototype.hasOwnProperty.call(prevNpcs, newId);
       const prevNpc = prevNpcs[newId] || {};
       const ext = sanitizeNpcExtensions(rawNewNpc, prevNpc, { id: newId, currentLocation, isNewNpc: !hasPrev, ...trackerCtx });
-      const cleanNewNpc = {
+      const cleanNewNpc = attachXianxiaLoadout({
         id: newId,
         name: isValidTrackedString(rawNewNpc.name) ? rawNewNpc.name.trim() : (prevNpc.name || newId),
         description: typeof rawNewNpc.description === 'string' ? rawNewNpc.description.trim() : (prevNpc.description || ''),
@@ -595,7 +647,7 @@ export function sanitizeTrackerState(rawTracked, currentGameState) {
         location: isValidTrackedString(rawNewNpc.location) ? rawNewNpc.location.trim() : currentLocation,
         isDynamic: newId.startsWith('dyn_') ? true : Boolean(rawNewNpc.isDynamic ?? prevNpc.isDynamic),
         ...ext
-      };
+      }, hasPrev ? prevNpc : null, newId, loadoutCtx);
       result.newNpc = cleanNewNpc;
       if (!sanitizedNpcs[newId]) {
         sanitizedNpcs[newId] = {
@@ -605,7 +657,8 @@ export function sanitizeTrackerState(rawTracked, currentGameState) {
           longTermGoal: prevNpc.longTermGoal || '',
           disposition: cleanNewNpc.disposition,
           stanceIntent: cleanNewNpc.stanceIntent,
-          ...ext
+          ...ext,
+          ...(isXianxia ? { equipped: cleanNewNpc.equipped, pouch: cleanNewNpc.pouch } : {})
         };
       }
     } else {

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { canInspectNpcPouch, getNpcCombatProfile } from '../utils/npcPouch';
 
 const CHAOS_LEVELS = [
   { min: 70, key: 'storm', label: '风雨欲来' },
@@ -102,6 +103,8 @@ export function WorldSituationPanel({
   promotedCodexIds,
   story = null,
   gameState = null,
+  playerAttributes = null,
+  playerComprehension,
   isXianxia: isXianxiaProp
 }) {
   const [overrideExpandedMap, setOverrideExpandedMap] = useState({});
@@ -110,6 +113,9 @@ export function WorldSituationPanel({
   const [showAllNpcs, setShowAllNpcs] = useState(false);
   const isXianxia = resolveIsXianxia({ isXianxia: isXianxiaProp, story, gameState, storyKey });
   const tierLabelMap = isXianxia ? XIANXIA_NPC_TIER_LABELS : NPC_TIER_LABELS;
+  const playerComp = Number(
+    playerComprehension ?? gameState?.playerAttributes?.comprehension ?? playerAttributes?.comprehension
+  ) || 0;
 
   useEffect(() => {
     setOverrideExpandedMap({});
@@ -299,6 +305,25 @@ export function WorldSituationPanel({
               const canPromote = isDynamicNpc && typeof onPromoteCodex === 'function';
               const promoted = canPromote && isIdPromoted(npcId, promotedCodexIds);
               const hasHeadMeta = Boolean(sectLabel || (isExpanded && isTemp) || (!isExpanded && safeNpc.location));
+              const equippedGears = isXianxia
+                ? [safeNpc.equipped?.weapon, safeNpc.equipped?.armor].filter((g) => g && typeof g === 'object' && g.name)
+                : [];
+              const hasPouch = isXianxia && Boolean(
+                safeNpc.pouch && typeof safeNpc.pouch === 'object' && !Array.isArray(safeNpc.pouch)
+              );
+              const pouchProfile = hasPouch ? getNpcCombatProfile(safeNpc) : null;
+              const pouchInspectable = hasPouch ? canInspectNpcPouch(safeNpc, playerComp) : false;
+              const pouchSilver = hasPouch ? Math.max(0, Math.round(Number(safeNpc.pouch.silver) || 0)) : 0;
+              const pouchItems = hasPouch && Array.isArray(safeNpc.pouch.items)
+                ? safeNpc.pouch.items.filter((item) => item && typeof item === 'object' && item.name)
+                : [];
+              const pouchGears = hasPouch && Array.isArray(safeNpc.pouch.gears)
+                ? safeNpc.pouch.gears.filter((gear) => gear && typeof gear === 'object' && gear.name)
+                : [];
+              const isPouchEmpty = hasPouch && (
+                Boolean(safeNpc.pouch.looted)
+                || (pouchSilver === 0 && pouchItems.length === 0 && pouchGears.length === 0)
+              );
 
               return (
                 <div
@@ -403,6 +428,63 @@ export function WorldSituationPanel({
                             </div>
                           )}
                         </div>
+                      )}
+
+                      {/* Xianxia Equipped Gears (Openly Visible) */}
+                      {isXianxia && equippedGears.length > 0 && (
+                        <div className="npc-meta-row npc-equipped-row" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.28rem', marginTop: '0.28rem' }}>
+                          <span className="npc-meta-label">佩器：</span>
+                          {equippedGears.map((gear, idx) => (
+                            <span key={gear.id || `${gear.name}-${idx}`} className="jy-dossier-tag">
+                              {gear.tier ? `${gear.name}(${gear.tier})` : gear.name}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Xianxia Spirit Pouch (Strictly Gated by Comprehension) */}
+                      {hasPouch && (
+                        pouchInspectable ? (
+                          <div
+                            className="npc-pouch-box"
+                            style={{
+                              marginTop: '0.32rem',
+                              padding: '0.28rem 0.42rem',
+                              borderRadius: '3px',
+                              background: 'var(--jy-bg-slot)',
+                              border: '1px solid var(--jy-border-outer)'
+                            }}
+                          >
+                            <div className="jy-dossier-layer" style={{ marginBottom: '0.2rem' }}>
+                              神识洞见·储物袋
+                            </div>
+                            {isPouchEmpty ? (
+                              <div className="npc-meta-row" style={{ color: 'var(--jy-text-secondary)' }}>
+                                储物袋已空
+                              </div>
+                            ) : (
+                              <div className="jy-dossier-tags-row" style={{ marginTop: 0 }}>
+                                {pouchSilver > 0 && (
+                                  <span className="jy-dossier-tag">{`灵石 ${pouchSilver}`}</span>
+                                )}
+                                {pouchItems.map((item, idx) => (
+                                  <span key={item.id || `${item.name}-${idx}`} className="jy-dossier-tag">
+                                    {`${item.name}×${Math.max(1, Math.round(Number(item.qty) || 1))}`}
+                                  </span>
+                                ))}
+                                {pouchGears.map((gear, idx) => (
+                                  <span key={gear.id || `${gear.name}-${idx}`} className="jy-dossier-tag">
+                                    {gear.tier ? `${gear.name}(${gear.tier})` : gear.name}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="npc-meta-row npc-pouch-locked" style={{ marginTop: '0.28rem', color: 'var(--jy-text-secondary)' }}>
+                            {`储物袋：神识未及（需神识 > ${pouchProfile.spiritThreshold} 方可窥探）`}
+                          </div>
+                        )
                       )}
 
                       {/* Status and Relationship Tags */}

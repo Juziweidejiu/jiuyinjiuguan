@@ -33,8 +33,13 @@ import {
   applyDossierChanges,
   getXianxiaRealmInfo,
   inferFallbackItemCategory,
-  discardDossierItem
+  discardDossierItem,
+  absorbSpiritStone
 } from '../utils/dossierEngine.js';
+import {
+  getXianxiaEffectiveCultivationRate,
+  settleXianxiaMeditationPreTurn
+} from '../../shared/turnRules.js';
 import { resolveFateRoll } from '../utils/chaosEngine.js';
 import { lookupFanrenEntry } from '../utils/fanrenCompendium.js';
 
@@ -1683,6 +1688,154 @@ test('动态修仙符箓/丹药/秘籍/法器缺失属性时自动按名与品�
   assert.equal(pillDetox.effects.attrDelta.injury, -24);
   assert.equal(manual.useMode, 'study');
   assert.equal(manual.effects.attrDelta.comprehension, 3);
+});
+
+test('FEAT-012 Wave 1C: computeDerivedStats 聚合装备词条 traitBonuses 并严格钳位', () => {
+  const single = computeDerivedStats({
+    equipment: {
+      weapon: { traits: ['破甲'] },
+      armor: { traits: ['护体', '敛息'] },
+      accessory: { traits: ['聚灵'] }
+    }
+  });
+  assert.deepEqual(single.traitBonuses, {
+    armorPiercing: 4,
+    cultivateBonus: 0.1,
+    stealthBonus: 1,
+    injuryResist: 1
+  });
+
+  const capped = computeDerivedStats({
+    equipment: {
+      weapon: { stats: { atk: 10 }, traits: ['破甲', '利刃', '断金', '聚灵'] },
+      armor: { stats: { def: 8 }, traits: ['护体', '固本', '反震', '隐匿', '御风'] },
+      accessory: { stats: { compBonus: 3 }, traits: ['聚灵', '温养', '敛息'] }
+    }
+  });
+  assert.deepEqual(capped.traitBonuses, {
+    armorPiercing: 6,
+    cultivateBonus: 0.25,
+    stealthBonus: 2,
+    injuryResist: 2
+  });
+});
+
+test('FEAT-012 Wave 1C: absorbSpiritStone 纯函数校验剧本/灵石/上限且不修改原入参', () => {
+  const nonXianxia = absorbSpiritStone(
+    { storyId: 'jiuyin_sandbox', playerAttributes: { silver: 10, lingli: 0 } },
+    { id: 'jiuyin_sandbox' }
+  );
+  assert.equal(nonXianxia.ok, false);
+  assert.equal(nonXianxia.reason, '当前剧本不支持汲取灵石');
+
+  const noStone = absorbSpiritStone(
+    { storyId: 'fanren_xiuxian', genre: 'xianxia', playerAttributes: { silver: 1, lingli: 5 }, playerAttributeMax: { lingli: 60 } },
+    null,
+    2
+  );
+  assert.equal(noStone.ok, false);
+  assert.equal(noStone.reason, '灵石不足');
+
+  const fullLingli = absorbSpiritStone(
+    { storyId: 'fanren_xiuxian', genre: 'xianxia', playerAttributes: { silver: 5, lingli: 40 } },
+    null,
+    1
+  );
+  assert.equal(fullLingli.ok, false);
+  assert.equal(fullLingli.reason, '灵力已满，无须汲取灵石');
+
+  const state = {
+    storyId: 'fanren_xiuxian',
+    genre: 'xianxia',
+    playerAttributes: { silver: 10, lingli: 10 },
+    playerAttributeMax: { lingli: 60 }
+  };
+  const ok1 = absorbSpiritStone(state, null, 1);
+  assert.equal(ok1.ok, true);
+  assert.equal(ok1.spentSilver, 1);
+  assert.equal(ok1.gainedLingli, 30);
+  assert.equal(ok1.nextLingli, 40);
+  assert.equal(ok1.maxLingli, 60);
+  assert.equal(ok1.nextSilver, 9);
+  assert.match(ok1.itemEvent, /指尖捏碎1块下品灵石汲取灵气，灵力恢复\+30（当前40\/60）/);
+  // 纯函数不 mutate 入参
+  assert.equal(state.playerAttributes.silver, 10);
+  assert.equal(state.playerAttributes.lingli, 10);
+
+  // 从 story.globalAttributes 获取 maxLingli 并钳位
+  const okStoryMax = absorbSpiritStone(
+    { storyId: 'fanren_xiuxian', genre: 'xianxia', playerAttributes: { silver: 5, lingli: 35 } },
+    { id: 'fanren_xiuxian', genre: 'xianxia', globalAttributes: [{ key: 'lingli', max: 50 }] },
+    2
+  );
+  assert.equal(okStoryMax.ok, true);
+  assert.equal(okStoryMax.maxLingli, 50);
+  assert.equal(okStoryMax.gainedLingli, 15);
+  assert.equal(okStoryMax.nextLingli, 50);
+  assert.equal(okStoryMax.nextSilver, 3);
+});
+
+test('FEAT-012 Wave 1C: getXianxiaEffectiveCultivationRate 叠加聚灵/温养词条与 settleXianxiaMeditationPreTurn 确定性回灵回血', () => {
+  const story = {
+    id: 'fanren_xiuxian',
+    genre: 'xianxia',
+    globalAttributes: [
+      { key: 'hp', max: 100 },
+      { key: 'lingli', max: 60 }
+    ]
+  };
+  const activeNg = { id: 'ng_qyc', name: '长春功', cultivationRate: 1.0, maxNeili: 100 };
+
+  const gsAbode = {
+    storyId: 'fanren_xiuxian',
+    genre: 'xianxia',
+    currentLocation: '青瓦小院',
+    abode: { name: '青瓦小院', tier: 1, patrolTier: 1, auraBonus: 0.1, formations: [{ name: '小聚灵阵', role: 'gather', tier: 1, status: 'active' }] },
+    playerAttributes: { neili: 20, lingli: 10, hp: 70, injury: 20 },
+    playerAttributeMax: { lingli: 60, hp: 100 },
+    playerDossier: {
+      neigong: { activeId: 'ng_qyc', learned: [activeNg] },
+      equipment: {
+        weapon: null,
+        armor: { stats: { maxHpBonus: 20 } },
+        accessory: { traits: ['聚灵', '温养'] }
+      }
+    },
+    pendingRefinement: { neili: 10 }
+  };
+
+  // baseRate 1.0 + abodeBonus (0.1 + 0.15 = 0.25) + traitBonus (0.2) = 1.45
+  assert.equal(getXianxiaEffectiveCultivationRate(gsAbode, activeNg), 1.45);
+
+  const resAbode = settleXianxiaMeditationPreTurn(gsAbode, '我在静室打坐调息', story);
+  assert.equal(resAbode.isMeditating, true);
+  // 炼化 10 * 1.45 = 15 → neili = 35
+  assert.equal(gsAbode.playerAttributes.neili, 35);
+  // 洞府回灵比例 min(0.85, 0.65 + 0.25) = 0.85 -> round(60 * 0.85) = 51 -> 10 + 51 clamped to 60 (+50)
+  assert.equal(gsAbode.playerAttributes.lingli, 60);
+  // effectiveHpMax = 100 + 20 = 120 -> round(120 * 0.15) = 18 -> 70 + 18 = 88
+  assert.equal(gsAbode.playerAttributes.hp, 88);
+  assert.ok(resAbode.events.some((e) => e.includes('本次打坐调息回复') && e.includes('灵力+50') && e.includes('气血+18')));
+
+  // 洞府外 & 重伤(injury >= 60)不回血
+  const gsOutside = {
+    storyId: 'fanren_xiuxian',
+    genre: 'xianxia',
+    currentLocation: '嘉元城客栈',
+    playerAttributes: { neili: 20, lingli: 5, hp: 50, injury: 60 },
+    playerAttributeMax: { lingli: 20, hp: 100 },
+    playerDossier: {
+      neigong: { activeId: 'ng_qyc', learned: [activeNg] },
+      equipment: { weapon: null, armor: null, accessory: null }
+    }
+  };
+  const resOut = settleXianxiaMeditationPreTurn(gsOutside, '我原地打坐吐纳', story);
+  assert.equal(resOut.isMeditating, true);
+  // 洞府外 ratio=0.5, max(12, round(20 * 0.5)) = 12 -> 5 + 12 = 17
+  assert.equal(gsOutside.playerAttributes.lingli, 17);
+  // injury >= 60 不回血
+  assert.equal(gsOutside.playerAttributes.hp, 50);
+  assert.ok(resOut.events.some((e) => e.includes('灵力+12') && !e.includes('气血')));
 });
 
 

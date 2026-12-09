@@ -36,6 +36,7 @@ import {
   previewNeigongRespecClient,
   respecNeigongClient,
   useDossierItemClient as applyDossierItemClient,
+  absorbSpiritStoneClient,
   fetchCodexOverlayClient,
   promoteCodexClient,
   deployAbodeFormationClient,
@@ -267,6 +268,7 @@ function App() {
   const [lastCraftDeltas, setLastCraftDeltas] = useState({});
   const [abodeBusy, setAbodeBusy] = useState(false);
   const [abodeFeedback, setAbodeFeedback] = useState('');
+  const [isAbsorbingSpiritStone, setIsAbsorbingSpiritStone] = useState(false);
   const [selectedStoryId, setSelectedStoryId] = useState(null);
 
   // Form & Action states
@@ -1161,6 +1163,34 @@ function App() {
     showStatusBanner('success', result.itemEvent || '已使用行囊物品');
   }, [isSubmitting, gameState, selectedStoryId, standaloneMode, activeStoryTitle, persistGameState, showStatusBanner]);
 
+  const handleAbsorbSpiritStone = useCallback(async (count = 1) => {
+    if (isAbsorbingSpiritStone || isSubmitting || !gameState) return;
+    const storyId = gameState.storyId || selectedStoryId || '';
+    setIsAbsorbingSpiritStone(true);
+    try {
+      const result = await absorbSpiritStoneClient({
+        saveId: storyId,
+        count,
+        gameState,
+        story: activeStoryDetail,
+        isOffline: standaloneMode,
+        standaloneMode,
+        saveContext: { storyId, storyTitle: activeStoryTitle || storyId, storyDetail: activeStoryDetail, gameState }
+      });
+      if (result.fallbackToStandalone) setStandaloneMode(true);
+      if (!result.ok || !result.gameState) {
+        showStatusBanner('error', result.error || '汲取灵石失败');
+        return;
+      }
+      setGameState(result.gameState);
+      setLastAttrDeltas(computeAttrDeltas(gameState?.playerAttributes, result.gameState?.playerAttributes));
+      persistGameState(result.gameState.storyId || storyId, result.gameState);
+      showStatusBanner('success', result.itemEvent || '汲取灵石恢复了灵力');
+    } finally {
+      setIsAbsorbingSpiritStone(false);
+    }
+  }, [isAbsorbingSpiritStone, isSubmitting, gameState, selectedStoryId, activeStoryDetail, standaloneMode, activeStoryTitle, persistGameState, showStatusBanner]);
+
   const executeAbodeAction = useCallback(async ({ runClient, defaultSuccess, defaultError }) => {
     if (abodeBusy || isSubmitting || !gameState) return;
     const storyId = gameState.storyId || selectedStoryId || '';
@@ -1758,6 +1788,8 @@ function App() {
             onUnequipSlot={handleUnequipSlot}
             onQuickInsert={handleQuickInsert}
             onUseItem={handleUseItem}
+            onAbsorbSpiritStone={handleAbsorbSpiritStone}
+            absorbingSpiritStone={isAbsorbingSpiritStone}
             onDiscardItem={handleDiscardItem}
             onPromoteCodex={handlePromoteCodex}
             promotedCodexIds={promotedCodexIds}
@@ -2111,6 +2143,7 @@ function App() {
               onUseItem={handleUseItem}
               onPromoteCodex={handlePromoteCodex}
               promotedCodexIds={promotedCodexIds}
+              playerComprehension={Number(gameState?.playerAttributes?.comprehension ?? 0)}
             />
           </aside>
         )}

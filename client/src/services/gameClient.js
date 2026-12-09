@@ -1,5 +1,6 @@
 import {
   useOfflineDossierItem as applyOfflineDossierItem,
+  absorbOfflineSpiritStone,
   previewStandaloneNeigongRespec,
   respecStandaloneNeigong,
   deployStandaloneAbodeFormation,
@@ -147,6 +148,53 @@ export const useDossierItemClient = async ({ gameState, itemId, standaloneMode, 
       return { ok: false, reason: data?.error || '物品使用失败', fallbackToStandalone: false };
     }
     return { ok: true, gameState: data.gameState, itemEvent: data.itemEvent || '已使用行囊物品', fallbackToStandalone: false };
+  } catch {
+    return runOffline(true);
+  }
+};
+
+export const absorbSpiritStoneClient = async ({
+  saveId,
+  count = 1,
+  gameState,
+  story = null,
+  isOffline = false,
+  standaloneMode = false,
+  saveContext = null
+} = {}) => {
+  if (!gameState) {
+    return { ok: false, error: '当前状态不可汲取灵石', fallbackToStandalone: false };
+  }
+  const effectiveSaveId = saveId || saveContext?.storyId || gameState.storyId || '';
+  const effectiveStory = story || saveContext?.storyDetail || null;
+  const offline = Boolean(isOffline || standaloneMode);
+  const runOffline = (fallbackToStandalone) => {
+    const res = absorbOfflineSpiritStone(gameState, effectiveStory, count);
+    if (!res?.ok) return { ok: false, error: res?.error || '汲取灵石失败', fallbackToStandalone };
+    return { ...res, fallbackToStandalone };
+  };
+  if (offline) return runOffline(false);
+  try {
+    const res = await postWithSaveRetry(
+      '/api/game/absorb-spirit-stone',
+      { saveId: effectiveSaveId, count },
+      { ...(saveContext || {}), storyId: effectiveSaveId, gameState }
+    );
+    const data = await res.json();
+    if (!res.ok || !data?.ok || !data?.gameState) {
+      return { ok: false, error: data?.error || '汲取灵石失败', fallbackToStandalone: false };
+    }
+    return {
+      ok: true,
+      gameState: data.gameState,
+      spentSilver: data.spentSilver,
+      gainedLingli: data.gainedLingli,
+      nextLingli: data.nextLingli,
+      maxLingli: data.maxLingli,
+      nextSilver: data.nextSilver,
+      itemEvent: data.itemEvent,
+      fallbackToStandalone: false
+    };
   } catch {
     return runOffline(true);
   }

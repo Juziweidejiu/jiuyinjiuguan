@@ -9,6 +9,7 @@ import {
   DC_TIER_CONFIG,
   FATE_TIER_META,
   classifyAction,
+  resolveActiveTargetDefense,
   resolveFateRoll,
   evaluateChaosOracle,
   advanceWorldClocks,
@@ -753,4 +754,165 @@ test('FIX-012: 凡人修仙传 5 个软触发器双端关键词一致、防误�
   assert.equal(evalIds('去青松早市地摊捡漏', { comprehension: 25 }).includes('T07_morning_market_find'), true, '主动逛早市地摊捡漏应命中 T07');
   assert.equal(evalIds('参加外门试炼拜入百药堂', { neili: 35 }).includes('T11_outer_sect_induction'), true, '主动参加外门试炼拜入应命中 T11');
   assert.equal(evalIds('申请晋升内门获赐洞府', { neili: 120 }).includes('T14_inner_sect_promotion'), true, '主动晋升内门赐洞府应命中 T14');
+});
+
+test('FEAT-012 Wave 1B: resolveActiveTargetDefense 与法器攻伐压制、潜行词条、有效气血上限及 Prompt 注入', () => {
+  // 1. resolveActiveTargetDefense 优先级与修为回退
+  const mixedNpcState = baseJiuyinState({
+    activeNpcs: ['npc_friendly', 'npc_hostile'],
+    npcs: {
+      npc_friendly: { name: '店小二', tier: 'mortal', disposition: 'friendly' },
+      npc_hostile: {
+        name: '黑衣劫修',
+        tier: 'adept',
+        disposition: 'hostile',
+        equipped: { weapon: { stats: { def: 2 } }, armor: { stats: { def: 4 } } }
+      }
+    }
+  });
+  assert.equal(resolveActiveTargetDefense(mixedNpcState), 22); // adept(16) + 2 + 4
+
+  const friendlyOnlyState = baseJiuyinState({
+    activeNpcs: ['npc_friendly'],
+    npcs: { npc_friendly: { name: '店小二', tier: 'mortal', disposition: 'friendly' } }
+  });
+  assert.equal(resolveActiveTargetDefense(friendlyOnlyState), 3);
+
+  assert.equal(resolveActiveTargetDefense(baseJiuyinState({ playerAttributes: { neili: 20 } })), 7);
+  assert.equal(resolveActiveTargetDefense(baseJiuyinState({ playerAttributes: { neili: 100 } })), 15);
+  assert.equal(resolveActiveTargetDefense(baseJiuyinState({ playerAttributes: { neili: 240 } })), 26);
+
+  // 2. 法器锋锐压制 (+2)、破甲词条、combatMod+gearAdvMod 钳制 [-2,3] 与总修正上限放宽至 5
+  const highGearRoll = resolveFateRoll({
+    playerInput: '祭出青竹剑斗法抢攻',
+    gameState: baseJiuyinState({
+      storyId: 'fanren_xiuxian',
+      genre: 'xianxia',
+      playerAttributes: { hp: 100, injury: 0, neili: 130, comprehension: 40, gear: 120, reputation: 20, karma: 50 },
+      activeNpcs: ['npc_thug'],
+      npcs: { npc_thug: { name: '散修恶汉', tier: 'novice', disposition: 'hostile' } } // targetDef = 8
+    }),
+    stance: 'reckless', // +2
+    derivedStats: {
+      combatRollMod: 2,
+      totalAtk: 12,
+      totalDef: 11,
+      traitBonuses: { armorPiercing: 3 } // effectiveAtk = 15, diff = +7 >= 6 => gearAdvMod = +2
+    },
+    rng: makeSeqRng([0.5, 0.5]) // 4 + 4 = 8
+  });
+  // attr(+2) + combat(+2) + gearAdv(+1, clamped to combined 3) + reckless(+2) = 7 => clamped to 5
+  assert.equal(highGearRoll.modifier, 5);
+  assert.ok(highGearRoll.modifierBreakdown.some((b) => b.label === '法器锋锐压制' && b.value === 1));
+  assert.ok(highGearRoll.gearCombatNote.includes('攻伐15 vs 目标护体8（器物占优+2）'));
+  assert.ok(highGearRoll.gearCombatNote.includes('护体11可减免斗法损血'));
+
+  const promptBlock = buildDirectorChaosPromptBlock({ fateResult: highGearRoll, gameState: baseJiuyinState() });
+  assert.ok(promptBlock.includes(`- 器物交锋态势：${highGearRoll.gearCombatNote}`));
+
+  // 3. 器物攻伐占优 (+1) 与器物难破护体 (-1)
+  const advOneRoll = resolveFateRoll({
+    playerInput: '拔刀迎敌',
+    gameState: baseJiuyinState({ playerAttributes: { hp: 100, injury: 0, neili: 10, gear: 10, karma: 50 } }), // targetDef = 7
+    derivedStats: { totalAtk: 4, totalDef: 2 }, // effectiveAtk = 4, targetDef <= 8 => +1
+    rng: makeSeqRng([0.5, 0.5])
+  });
+  assert.ok(advOneRoll.modifierBreakdown.some((b) => b.label === '器物攻伐占优' && b.value === 1));
+
+  const hardBreakRoll = resolveFateRoll({
+    playerInput: '出剑强攻老怪',
+    gameState: baseJiuyinState({
+      activeNpcs: ['npc_gm'],
+      npcs: { npc_gm: { name: '宗师', tier: 'grandmaster', disposition: 'hostile' } } // targetDef = 42
+    }),
+    derivedStats: { totalAtk: 5, totalDef: 3 }, // diff = -37 <= -12 => -1
+    rng: makeSeqRng([0.5, 0.5])
+  });
+  assert.ok(hardBreakRoll.modifierBreakdown.some((b) => b.label === '器物难破护体' && b.value === -1));
+  assert.ok(hardBreakRoll.gearCombatNote.includes('破防吃力'));
+
+  // 4. stealth 合并 stealthRollMod + traitBonuses.stealthBonus 并钳制 [-2, 2]
+  const stealthTraitRoll = resolveFateRoll({
+    playerInput: '夜探府库潜入',
+    gameState: baseJiuyinState({ playerAttributes: { hp: 100, injury: 0, neili: 10, comprehension: 10, karma: 50 } }),
+    derivedStats: { stealthRollMod: 1, traitBonuses: { stealthBonus: 2 } },
+    rng: makeSeqRng([0.5, 0.5])
+  });
+  assert.ok(stealthTraitRoll.modifierBreakdown.some((b) => b.label === '潜踪身法' && b.value === 2));
+
+  // 5. effectiveMaxHp = maxHp + maxHpBonus 参与危殆气血判定
+  const hpBonusRoll = resolveFateRoll({
+    playerInput: '拔刀硬撼对手',
+    gameState: baseJiuyinState({
+      playerAttributes: { hp: 45, injury: 0, neili: 10, comprehension: 10, gear: 10, karma: 50 },
+      playerAttributeMax: { hp: 100 }
+    }),
+    derivedStats: { maxHpBonus: 100 }, // effectiveMaxHp = 200, 25% = 50 => hp 45 触发气血垂危 -1
+    rng: makeSeqRng([0.5, 0.5])
+  });
+  assert.ok(hpBonusRoll.modifierBreakdown.some((b) => b.label === '气血垂危' && b.value === -1));
+});
+
+test('FEAT-012 Wave 1B: enforceFateOutcomeGuard 非战斗止血铁律、护体减伤与内伤减免', () => {
+  const gs = baseJiuyinState();
+
+  // 1. 非战斗行动（craft / social / explore / stealth / isTraining）零代价绝不补扣 hp
+  for (const actionClass of ['craft', 'social', 'explore', 'stealth']) {
+    const failRes = enforceFateOutcomeGuard({
+      fateResult: { requiresRoll: true, tier: 'failure', actionClass },
+      parsedDirector: { storyText: '未能如愿', attributeChanges: { player: {} } },
+      currentGameState: gs
+    });
+    assert.equal(failRes.guardedDirector.attributeChanges.player.hp, undefined, `${actionClass} failure 不应补扣气血`);
+    assert.equal(failRes.mitigatedHp, 0);
+
+    const partialRes = enforceFateOutcomeGuard({
+      fateResult: { requiresRoll: true, tier: 'partial_success', actionClass },
+      parsedDirector: { storyText: '勉强推进', attributeChanges: { player: {} } },
+      currentGameState: gs
+    });
+    assert.equal(partialRes.guardedDirector.attributeChanges.player.hp, undefined, `${actionClass} partial_success 不应补扣气血`);
+  }
+
+  const trainingFail = enforceFateOutcomeGuard({
+    fateResult: { requiresRoll: true, tier: 'failure', isTraining: true },
+    parsedDirector: { storyText: '吐纳微滞', attributeChanges: { player: {} } },
+    currentGameState: gs
+  });
+  assert.equal(trainingFail.guardedDirector.attributeChanges.player.hp, undefined, '练功下签不应补扣气血');
+
+  // 2. 战斗行动（conflict）在 failure / great_success 均触发护体减伤且保底至少扣 1 血
+  const conflictMitigated = enforceFateOutcomeGuard({
+    fateResult: { requiresRoll: true, tier: 'failure', actionClass: 'conflict' },
+    parsedDirector: { storyText: '遭剑气扫中', attributeChanges: { player: { hp: -10, injury: 5 } } },
+    currentGameState: gs,
+    derivedStats: { totalDef: 11, traitBonuses: { injuryResist: 2 } } // mitigated = min(6, 3) = 3; injMit = min(4, 2) = 2
+  });
+  assert.equal(conflictMitigated.guardedDirector.attributeChanges.player.hp, -7);
+  assert.equal(conflictMitigated.mitigatedHp, 3);
+  assert.equal(conflictMitigated.guardedDirector.attributeChanges.player.injury, 3);
+  assert.ok(conflictMitigated.guardNotes.some((n) => n.includes('护体法器减伤 3 点气血')));
+  assert.ok(conflictMitigated.guardNotes.some((n) => n.includes('护体词条减免 2 点内伤')));
+
+  // great_success 下若有斗法扣血也走护体减伤，且 injury === 1 可被 resist 减至 0
+  const greatMitigated = enforceFateOutcomeGuard({
+    fateResult: { requiresRoll: true, tier: 'great_success', actionClass: 'conflict' },
+    parsedDirector: { storyText: '以伤换胜破敌', attributeChanges: { player: { hp: -10, injury: 1 } } },
+    currentGameState: gs,
+    derivedStats: { totalDef: 15, traitBonuses: { injuryResist: 1 } } // mitigated = min(6, 4) = 4
+  });
+  assert.equal(greatMitigated.guardApplied, true);
+  assert.equal(greatMitigated.guardedDirector.attributeChanges.player.hp, -6);
+  assert.equal(greatMitigated.mitigatedHp, 4);
+  assert.equal(greatMitigated.guardedDirector.attributeChanges.player.injury, 0);
+
+  // 保底至少扣 1 血（rawLoss = 1 时不减至 0）
+  const minOneLoss = enforceFateOutcomeGuard({
+    fateResult: { requiresRoll: true, tier: 'partial_success', actionClass: 'conflict' },
+    parsedDirector: { storyText: '轻擦衣袖', attributeChanges: { player: { hp: -1 } } },
+    currentGameState: gs,
+    derivedStats: { totalDef: 20 }
+  });
+  assert.equal(minOneLoss.guardedDirector.attributeChanges.player.hp, -1);
+  assert.equal(minOneLoss.mitigatedHp, 0);
 });

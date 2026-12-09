@@ -382,4 +382,93 @@ describe('WorldSituationPanel', () => {
     expect(container.querySelectorAll('.npc-card').length).toBe(1);
     expect(container.querySelector('.npc-name').textContent).toBe('胡三娘');
   });
+
+  it('shows open equipped gears and gates NPC pouch visibility strictly by player comprehension in xianxia', () => {
+    const xianxiaNpcs = {
+      npc_chen: {
+        name: '陈青石',
+        tier: 'novice',
+        sectId: 'sanxiumeng',
+        equipped: {
+          weapon: { id: 'w1', name: '青竹飞剑', tier: '上品法器' },
+          armor: { id: 'a1', name: '玄铁护心镜', tier: '下品法器' }
+        },
+        pouch: {
+          silver: 36,
+          items: [{ id: 'i1', name: '回春丹', qty: 2 }],
+          gears: [{ id: 'g1', name: '炎阳符宝', tier: '符宝' }],
+          revealed: false,
+          looted: false
+        }
+      },
+      npc_empty: {
+        name: '寒酸散修',
+        tier: 'mortal',
+        pouch: {
+          silver: 0,
+          items: [],
+          gears: [],
+          revealed: true,
+          looted: true
+        }
+      }
+    };
+
+    // 1. 神识 <= 门槛 (novice spiritThreshold = 20): 佩器可见，储物袋隐藏且只显示门槛提示
+    const { container, rerender } = render(
+      <WorldSituationPanel
+        story={{ id: 'fanren_xiuxian', genre: 'xianxia' }}
+        npcs={xianxiaNpcs}
+        activeNpcs={['npc_chen', 'npc_empty']}
+        playerComprehension={20}
+      />
+    );
+
+    const cards = container.querySelectorAll('.npc-card');
+    expect(cards[0].textContent).toContain('佩器：');
+    expect(screen.getByText('青竹飞剑(上品法器)')).toBeDefined();
+    expect(screen.getByText('玄铁护心镜(下品法器)')).toBeDefined();
+    expect(cards[0].textContent).toContain('储物袋：神识未及（需神识 > 20 方可窥探）');
+    expect(cards[0].textContent).not.toContain('神识洞见·储物袋');
+    expect(cards[0].textContent).not.toContain('回春丹');
+    expect(cards[0].textContent).not.toContain('炎阳符宝');
+    expect(cards[0].textContent).not.toContain('灵石 36');
+    // 已搜身/空袋可见「储物袋已空」，且无佩器时不渲染佩器行
+    expect(cards[1].textContent).toContain('神识洞见·储物袋');
+    expect(cards[1].textContent).toContain('储物袋已空');
+    expect(container.querySelectorAll('.npc-equipped-row').length).toBe(1);
+
+    // 2. 神识 > 门槛（通过 gameState.playerAttributes.comprehension 兜底读取）
+    rerender(
+      <WorldSituationPanel
+        story={{ id: 'fanren_xiuxian', genre: 'xianxia' }}
+        gameState={{ storyId: 'fanren_xiuxian', playerAttributes: { comprehension: 21 } }}
+        npcs={xianxiaNpcs}
+        activeNpcs={['npc_chen']}
+      />
+    );
+
+    expect(screen.getByText('神识洞见·储物袋')).toBeDefined();
+    expect(screen.getByText('灵石 36')).toBeDefined();
+    expect(screen.getByText('回春丹×2')).toBeDefined();
+    expect(screen.getByText('炎阳符宝(符宝)')).toBeDefined();
+    expect(container.textContent).not.toContain('神识未及');
+
+    // 3. 非修仙剧本完全不渲染佩器或储物袋区块
+    rerender(
+      <WorldSituationPanel
+        storyKey="jiuyin_mortal"
+        npcs={xianxiaNpcs}
+        activeNpcs={['npc_chen']}
+        playerComprehension={99}
+      />
+    );
+
+    expect(container.querySelector('.npc-equipped-row')).toBeNull();
+    expect(container.querySelector('.npc-pouch-box')).toBeNull();
+    expect(container.querySelector('.npc-pouch-locked')).toBeNull();
+    expect(container.textContent).not.toContain('青竹飞剑');
+    expect(container.textContent).not.toContain('神识洞见·储物袋');
+    expect(container.textContent).not.toContain('回春丹');
+  });
 });

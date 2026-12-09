@@ -131,6 +131,24 @@ function evaluateXianxiaCraftModifier(playerInput, gameState, story) {
 
 const clamp = (val, min, max) => Math.max(min, Math.min(max, val));
 
+const NPC_TIER_DEF_FALLBACK = { mortal: 3, novice: 8, adept: 16, master: 28, grandmaster: 42 };
+
+/** 估算当前在场对抗目标（或按主角修为估算的基准目标）的护体防御值。 */
+export function resolveActiveTargetDefense(gameState) {
+  const activeIds = Array.isArray(gameState?.activeNpcs) ? gameState.activeNpcs : [];
+  const npcs = gameState?.npcs || {};
+  const presentNpcs = activeIds.map((id) => npcs[id]).filter((npc) => npc && typeof npc === 'object');
+  if (presentNpcs.length > 0) {
+    const target = presentNpcs.find((npc) => npc.disposition === 'hostile' || npc.disposition === 'wary') || presentNpcs[0];
+    const baseDef = NPC_TIER_DEF_FALLBACK[target.tier] ?? 8;
+    const weaponDef = Number(target?.equipped?.weapon?.stats?.def || 0);
+    const armorDef = Number(target?.equipped?.armor?.stats?.def || 0);
+    return baseDef + (Number.isFinite(weaponDef) ? weaponDef : 0) + (Number.isFinite(armorDef) ? armorDef : 0);
+  }
+  const neili = Number(gameState?.playerAttributes?.neili ?? 0);
+  return neili >= 200 ? 26 : neili >= 80 ? 15 : 7;
+}
+
 /** 判定玩家输入所属行动类型，日常非对抗行为豁免掷骰。 */
 export function classifyAction(playerInput, gameState) {
   const text = typeof playerInput === 'string' ? playerInput.trim() : '';
@@ -263,6 +281,7 @@ export function resolveFateRoll({ playerInput, gameState, story, stance = 'norma
       title: m.title,
       summary: m.summary,
       penaltyHint: '',
+      gearCombatNote: '',
       recklessPressure: false
     };
   }
@@ -278,11 +297,40 @@ export function resolveFateRoll({ playerInput, gameState, story, stance = 'norma
   if (attrMod !== 0) breakdown.push({ label: '功底态势', value: attrMod });
 
   const effDerived = derivedStats || gameState?.derivedStats || {};
+  let gearAdvMod = 0;
+  let gearCombatNote = '';
   if (classification.actionClass === 'conflict') {
     const combatMod = clamp(Math.trunc(Number(effDerived.combatRollMod ?? 0)), -2, 2);
+    const totalAtk = Number(effDerived.totalAtk || 0);
+    const armorPiercing = Number(effDerived.traitBonuses?.armorPiercing || 0);
+    const effectiveAtk = totalAtk + armorPiercing;
+    const totalDef = Math.max(0, Number(effDerived.totalDef || 0));
+    let gearAdvLabel = '';
+    if (effectiveAtk > 0) {
+      const targetDef = resolveActiveTargetDefense(gameState);
+      const diff = effectiveAtk - targetDef;
+      if (diff >= 6) {
+        gearAdvMod = 2;
+        gearAdvLabel = '法器锋锐压制';
+      } else if (diff >= 1 || (effectiveAtk >= 4 && targetDef <= 8)) {
+        gearAdvMod = 1;
+        gearAdvLabel = '器物攻伐占优';
+      } else if (diff <= -12) {
+        gearAdvMod = -1;
+        gearAdvLabel = '器物难破护体';
+      }
+      gearCombatNote = `攻伐${effectiveAtk} vs 目标护体${targetDef}（${gearAdvMod > 0 ? `器物占优+${gearAdvMod}` : gearAdvMod < 0 ? '破防吃力' : '势均力敌'}），护体${totalDef}可减免斗法损血`;
+    } else if (totalDef > 0) {
+      const targetDef = resolveActiveTargetDefense(gameState);
+      gearCombatNote = `攻伐0 vs 目标护体${targetDef}（势均力敌），护体${totalDef}可减免斗法损血`;
+    }
+    const combinedCombatMod = clamp(combatMod + gearAdvMod, -2, 3);
     if (combatMod !== 0) breakdown.push({ label: '兵刃态势', value: combatMod });
+    const appliedGearAdv = combinedCombatMod - combatMod;
+    if (appliedGearAdv !== 0) breakdown.push({ label: gearAdvLabel || '器物攻伐占优', value: appliedGearAdv });
   } else if (classification.actionClass === 'stealth') {
-    const stealthMod = clamp(Math.trunc(Number(effDerived.stealthRollMod ?? 0)), -2, 2);
+    const rawStealth = Math.trunc(Number(effDerived.stealthRollMod ?? 0)) + Math.trunc(Number(effDerived.traitBonuses?.stealthBonus ?? 0));
+    const stealthMod = clamp(rawStealth, -2, 2);
     if (stealthMod !== 0) breakdown.push({ label: '潜踪身法', value: stealthMod });
   } else if (classification.actionClass === 'craft') {
     const craftMod = evaluateXianxiaCraftModifier(playerInput, gameState, story);
@@ -299,13 +347,15 @@ export function resolveFateRoll({ playerInput, gameState, story, stance = 'norma
 
   const hpDefMax = Array.isArray(story?.globalAttributes) ? (story.globalAttributes.find((a) => a.key === 'hp')?.max ?? 100) : 100;
   const maxHp = Number(gameState?.playerAttributeMax?.hp ?? hpDefMax);
-  if (Number(attrs.hp ?? maxHp) <= Math.max(20, Math.round(maxHp * 0.25))) breakdown.push({ label: '气血垂危', value: -1 });
+  const effectiveMaxHp = maxHp + Math.max(0, Number(effDerived.maxHpBonus || 0));
+  if (Number(attrs.hp ?? effectiveMaxHp) <= Math.max(20, Math.round(effectiveMaxHp * 0.25))) breakdown.push({ label: '气血垂危', value: -1 });
 
   const stanceMod = STANCE_CONFIG[normalizedStance].rollModifier;
   if (stanceMod !== 0) breakdown.push({ label: `行事·${STANCE_CONFIG[normalizedStance].label}`, value: stanceMod });
   if (Number(gameState?.chaosLevel ?? 20) >= 70) breakdown.push({ label: '动荡压迫', value: -1 });
 
-  const modifier = clamp(breakdown.reduce((sum, item) => sum + item.value, 0), -4, 4);
+  const maxMod = gearAdvMod > 0 ? 5 : 4;
+  const modifier = clamp(breakdown.reduce((sum, item) => sum + item.value, 0), -4, maxMod);
   const total = rawRoll + modifier;
   const recklessPressure = (classification.actionClass === 'conflict' || classification.actionClass === 'social')
     && Number(attrs.neili ?? 0) <= 15 && Number(attrs.reputation ?? 0) <= 10
@@ -387,6 +437,7 @@ export function resolveFateRoll({ playerInput, gameState, story, stance = 'norma
     title: meta.title,
     summary,
     penaltyHint,
+    gearCombatNote,
     recklessPressure
   };
 }
@@ -617,6 +668,9 @@ export function buildDirectorChaosPromptBlock({ fateResult, oracleResult, clockR
     if (fateResult.isTraining) {
       extraRules.push('- 练功底薪与顿悟铁律：练功必得基础进度，上签触发顿悟破层；下签仅耗气力、进境偏缓，绝不空转伤及根本。');
     }
+    if (fateResult.gearCombatNote) {
+      extraRules.push(`- 器物交锋态势：${fateResult.gearCombatNote}`);
+    }
     const tierRule = fateResult.tier === 'failure'
       ? (fateResult.isTraining
         ? '- 铁律：本次练功偏缓耗力，不可凭空大进，但允许给予微幅基础进度与切磋磨砺感，绝不空转伤及根本。'
@@ -650,14 +704,15 @@ export function buildDirectorChaosPromptBlock({ fateResult, oracleResult, clockR
   return parts.join('\n\n');
 }
 
-/** Post-Director 引擎护栏：剥离下签非法正增益、补扣兜底代价并执行非致命危殆兜底。 */
-export function enforceFateOutcomeGuard({ fateResult, parsedDirector, currentGameState, story }) {
+/** Post-Director 引擎护栏：剥离下签非法正增益、补扣兜底代价、护体法器减伤并执行非致命危殆兜底。 */
+export function enforceFateOutcomeGuard({ fateResult, parsedDirector, currentGameState, story, derivedStats }) {
   if (!parsedDirector || typeof parsedDirector !== 'object' || !fateResult?.requiresRoll) {
-    return { guardedDirector: parsedDirector, guardApplied: false, guardNotes: [], nearDeathTriggered: false };
+    return { guardedDirector: parsedDirector, guardApplied: false, guardNotes: [], nearDeathTriggered: false, mitigatedHp: 0 };
   }
   const tier = fateResult.tier;
-  if (tier !== 'failure' && tier !== 'partial_success') {
-    return { guardedDirector: parsedDirector, guardApplied: false, guardNotes: [], nearDeathTriggered: false };
+  const isConflict = fateResult.actionClass === 'conflict' || (fateResult.actionClass == null && !fateResult.isTraining);
+  if (tier !== 'failure' && tier !== 'partial_success' && !isConflict) {
+    return { guardedDirector: parsedDirector, guardApplied: false, guardNotes: [], nearDeathTriggered: false, mitigatedHp: 0 };
   }
 
   const rawChanges = (parsedDirector.attributeChanges && typeof parsedDirector.attributeChanges === 'object') ? parsedDirector.attributeChanges : {};
@@ -672,6 +727,7 @@ export function enforceFateOutcomeGuard({ fateResult, parsedDirector, currentGam
   const guardNotes = [];
   let guardApplied = false;
   let nearDeathTriggered = false;
+  let mitigatedHp = 0;
   let maxChanges = parsedDirector.attributeMaxChanges ? { ...parsedDirector.attributeMaxChanges } : {};
 
   if (tier === 'failure') {
@@ -698,14 +754,41 @@ export function enforceFateOutcomeGuard({ fateResult, parsedDirector, currentGam
     || (typeof playerChanges.injury === 'number' && playerChanges.injury > 0);
   const hasClockCost = Array.isArray(parsedDirector.clockUpdates) && parsedDirector.clockUpdates.some((u) => Number(u?.delta) > 0);
 
-  if (tier === 'failure' && !hasNegativeCost()) {
-    playerChanges.hp = -8;
-    guardNotes.push('下签零代价兜底：补扣气血 -8');
-    guardApplied = true;
-  } else if (tier === 'partial_success' && !hasNegativeCost() && !hasClockCost) {
-    playerChanges.hp = -4;
-    guardNotes.push('中签零代价兜底：补扣气血 -4');
-    guardApplied = true;
+  if (isConflict) {
+    if (tier === 'failure' && !hasNegativeCost()) {
+      playerChanges.hp = -8;
+      guardNotes.push('下签零代价兜底：补扣气血 -8');
+      guardApplied = true;
+    } else if (tier === 'partial_success' && !hasNegativeCost() && !hasClockCost) {
+      playerChanges.hp = -4;
+      guardNotes.push('中签零代价兜底：补扣气血 -4');
+      guardApplied = true;
+    }
+
+    const effDerived = derivedStats || currentGameState?.derivedStats || {};
+    const totalDef = Math.max(0, Number(effDerived.totalDef || 0));
+    if (typeof playerChanges.hp === 'number' && playerChanges.hp < 0 && totalDef >= 3) {
+      const rawLoss = Math.abs(playerChanges.hp);
+      const mitigated = Math.min(Math.floor(rawLoss * 0.6), Math.floor((totalDef + 1) / 4));
+      if (mitigated > 0 && rawLoss - mitigated >= 1) {
+        playerChanges.hp = -(rawLoss - mitigated);
+        mitigatedHp = mitigated;
+        guardApplied = true;
+        guardNotes.push(`护体法器减伤 ${mitigated} 点气血`);
+      }
+    }
+
+    const injuryResist = Math.max(0, Math.trunc(Number(effDerived.traitBonuses?.injuryResist || 0)));
+    if (typeof playerChanges.injury === 'number' && playerChanges.injury > 0 && injuryResist > 0) {
+      const injMit = playerChanges.injury === 1
+        ? Math.min(playerChanges.injury, injuryResist)
+        : Math.min(playerChanges.injury - 1, injuryResist);
+      if (injMit > 0) {
+        playerChanges.injury -= injMit;
+        guardApplied = true;
+        guardNotes.push(`护体词条减免 ${injMit} 点内伤`);
+      }
+    }
   }
 
   const curHp = Number(currentGameState?.playerAttributes?.hp ?? (story?.globalAttributes?.find((a) => a.key === 'hp')?.default ?? 100));
@@ -717,7 +800,11 @@ export function enforceFateOutcomeGuard({ fateResult, parsedDirector, currentGam
     guardNotes.push('气血垂危触发非致命兜底，钳位保留一线生机(hp=1)');
   }
 
+  if (tier !== 'failure' && tier !== 'partial_success' && !guardApplied) {
+    return { guardedDirector: parsedDirector, guardApplied: false, guardNotes: [], nearDeathTriggered: false, mitigatedHp: 0 };
+  }
+
   const useNested = Boolean(rawChanges.player) || Object.keys(otherChanges).length > 0 || Object.keys(rawChanges).length === 0;
   const nextAttributeChanges = useNested ? { ...otherChanges, player: playerChanges } : playerChanges;
-  return { guardedDirector: { ...parsedDirector, attributeChanges: nextAttributeChanges, attributeMaxChanges: maxChanges }, guardApplied, guardNotes, nearDeathTriggered };
+  return { guardedDirector: { ...parsedDirector, attributeChanges: nextAttributeChanges, attributeMaxChanges: maxChanges }, guardApplied, guardNotes, nearDeathTriggered, mitigatedHp };
 }

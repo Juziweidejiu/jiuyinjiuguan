@@ -14,6 +14,7 @@ import {
   formatPriceAnchorPrompt
 } from './fanrenCompendium.js';
 import { getStoryWorldMap, buildWorldMapPromptBlock } from './worldMap.js';
+import { formatActiveNpcPouchPromptBlock } from './npcPouch.js';
 
 const formatPriceTag = (item, lookup) => {
   if (!item) return '';
@@ -32,7 +33,13 @@ export const buildDossierRuleBudgetBlock = (gameState, story = null) => {
     ? `${sp.sectName}(${sp.rank || '外门弟子'}, 贡献${sp.contribution ?? 0})`
     : `${sp.sectName || (isXianxia ? '无宗散修' : '江湖散人')}(${sp.status === 'traitor' ? '叛出师门' : sp.status === 'graduated' ? '已出师' : '无门无派'})`;
   const d = computeDerivedStats(dossier, { storyId: story?.id || gameState?.storyId, genre: story?.genre || gameState?.genre });
-  const derivedSummary = `攻+${d.totalAtk} 防+${d.totalDef} 气血上限+${d.maxHpBonus} 战骰${d.combatRollMod >= 0 ? '+' : ''}${d.combatRollMod} 潜行${d.stealthRollMod >= 0 ? '+' : ''}${d.stealthRollMod}`;
+  const tb = d.traitBonuses || {};
+  const traitParts = [];
+  if (Number(tb.armorPiercing) > 0) traitParts.push(`破甲+${tb.armorPiercing}`);
+  if (Number(tb.cultivateBonus) > 0) traitParts.push(`聚灵+${Math.round(tb.cultivateBonus * 100)}%`);
+  if (Number(tb.stealthBonus) > 0) traitParts.push(`潜行词条+${tb.stealthBonus}`);
+  if (Number(tb.injuryResist) > 0) traitParts.push(`抗伤+${tb.injuryResist}`);
+  const derivedSummary = `攻+${d.totalAtk} 防+${d.totalDef} 气血上限+${d.maxHpBonus} 战骰${d.combatRollMod >= 0 ? '+' : ''}${d.combatRollMod} 潜行${d.stealthRollMod >= 0 ? '+' : ''}${d.stealthRollMod}${traitParts.length > 0 ? ` 词条[${traitParts.join(' ')}]` : ''}`;
   const bagItems = Array.isArray(dossier?.bag?.items) ? dossier.bag.items : [];
   const bagGears = Array.isArray(dossier?.bag?.gears) ? dossier.bag.gears : [];
   const eq = dossier?.equipment || {};
@@ -112,7 +119,7 @@ export const buildDossierRuleBudgetBlock = (gameState, story = null) => {
       `- ${formatPriceAnchorPrompt()} 交易定价严格对齐坊市零售 1.0x、百宝阁收购 ~0.6x、鬼市销赃 ~0.45x，严禁胡乱报价。`,
       '- 【洞府与阵法落账】：若主角购置/升阶洞府、更名或布设护院阵法，可通过 dossierChanges.abodeChanges（可选：{ deployFormation: { name, tier, role }, upgradeTier: 2|3, rename }）落账。',
       '- 【已悟图谱与炼丹/布阵兑现铁律】：主角已收录的丹方/阵诀/器谱/符录见上方【已悟丹方与阵诀】，开炉炼丹、布阵、炼器或画符时须对照已悟图谱与储物袋实有灵材演义；若通过传授、拆解或顿悟习得新丹方/阵诀/器谱/符录，可通过 dossierChanges.addBlueprints（数组，单回合最多 2 条，格式 [{"name":"名称","kind":"alchemy|formation|forging|talisman","summary":"功效与主材简介"}]）落账。',
-      '- 【灵力与修为分离铁律】：lingli（灵力）是日常施法、御器、炼丹、画符、布阵消耗与打坐调息/回气散回复的常规蓝条（见底力竭但绝不掉境界）；neili（修为）是境界道行积累，日常斗法/施法/画符绝不可扣减 neili（仅冲关失败/散功等极端重创可扣），亦不可因单纯回气刷高 neili，唯有静坐吐纳、修炼灵丹或悟道方可稳步微增 neili。',
+      '- 【灵力与修为分离铁律】：lingli（灵力）是日常施法、御器、炼丹、画符、布阵消耗与打坐调息/回气散回复的常规蓝条（见底力竭但绝不掉境界）；日常赶路、闲谈、寻常神识一扫不扣灵力，仅实战斗法、催动法器/阵法、开炉炼丹/画符时才按量扣减灵力；neili（修为）是境界道行积累，日常斗法/施法/画符绝不可扣减 neili（仅冲关失败/散功等极端重创可扣），亦不可因单纯回气刷高 neili，唯有静坐吐纳、修炼灵丹或悟道方可稳步微增 neili。',
       '- 凡已佩身法器即视为已认主生效，严禁在 nextSuggestedChoices 或正文中反复安排「初次祭炼/认主」，仅可安排进阶温养、修补或实战御使；新增法器须尽量附带明确 stats（atk/def/rollMod/maxHpBonus）。',
       '- 百艺品阶门槛：初窥(0~14)仅能试手低阶杂物且易废；入门(15~44)可炼一阶低品丹/修补下品法器/画初阶符/布小聚灵阵；熟练(45~99)稳出黄龙丹/中阶符/下品~上品法器且丹毒略减；精通(100~179)可触筑基辅助丹/符宝临摹/古阵破禁；宗师(180+)方触结丹丹药与本命法宝温养。炼丹/炼器/画符/布阵实践后可通过 dossierChanges.craftDelta({alchemy,forging,talisman,formation}) 增加熟练度（下签损炉亦可得 +1~+3，中/上签 +2~+8）。',
       '- 法器分「下品法器/上品法器/符宝/法宝」四档：炼气（法力<80）至多上品法器，80~199至多符宝，>=200方许法宝；自创法器/丹药/符箓须附合理 stats/effects 并严守境界数值上限。凡通过 addItems 新增自创物品，必须填写 category（consumable=丹药/符箓, manual=玉简/残图/丹方, curio=灵材/灵草/储物袋/信符）与简洁 summary（10~25字直白说明具体效果或用途），丹药/符箓尽量附带 effects（如 attrDelta 或 nextRollBuff）。凡正文明确清点入袋的战利品（含残缺丹方、残篇、残破法器等）须逐一写入 addItems 或 addGears，且单回合勿一次生成超过 6 种战利品，避免正文写了却超限漏记。',
@@ -154,6 +161,8 @@ export const buildDirectorPromptPayload = ({
   const mapPromptBlock = worldMap ? buildWorldMapPromptBlock(gameState, worldMap) : '';
   const mapNotice = mapPromptBlock ? `\n${mapPromptBlock}\n` : '';
   const dossierBudgetNotice = dossierEnabled ? `\n${buildDossierRuleBudgetBlock(gameState, story)}\n` : '';
+  const npcPouchBlock = formatActiveNpcPouchPromptBlock(gameState, story);
+  const npcPouchNotice = npcPouchBlock ? `\n${npcPouchBlock}\n` : '';
   const pendingEvents = Array.isArray(gameState?.pendingItemEvents)
     ? gameState.pendingItemEvents.map((e) => (typeof e === 'string' ? e.trim() : (e?.summary || e?.text || '').trim())).filter(Boolean)
     : [];
@@ -196,7 +205,7 @@ export const buildDirectorPromptPayload = ({
 【当前玩家属性数值】：${JSON.stringify(gameState?.playerAttributes || {})}
 【当前玩家属性上限】：${JSON.stringify(gameState?.playerAttributeMax || {})}
 【当前NPC列表及各角色状态/好感度】：${JSON.stringify(gameState?.npcs || {})}
-${triggersNotice}${chaosNotice}${mapNotice}${compendiumNotice}${dossierBudgetNotice}${pendingItemNotice}
+${triggersNotice}${chaosNotice}${mapNotice}${compendiumNotice}${dossierBudgetNotice}${npcPouchNotice}${pendingItemNotice}
 请扮演游戏 GM，根据当前故事背景、环境时空地点、玩家属性、NPC状态、历史记录以及玩家最新的自由输入行动或对话，生动而富有沉浸感地推动故事剧情发展。
 要求：
 1. 生成接下来的故事叙述 (storyText)。叙述需严格符合当前的时间、地点、在场角色以及主角的状态。

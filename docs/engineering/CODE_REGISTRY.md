@@ -19,6 +19,7 @@
 | `shared/turnRules.js` | 双端同构回合核心规则（修仙打坐预结算、功法倍率与虚拟 Buff 组装、初始状态构建、属性变更应用与触发器判定） | `XIANXIA_MEDITATION_RE`、`XIANXIA_BREAKTHROUGH_RE`、`isXianxiaStory`、`getActiveXianxiaNeigong`、`getXianxiaEffectiveCultivationRate`、`settleXianxiaMeditationPreTurn`、`buildXianxiaEffectiveRollBuffs`、`buildInitialGameState`、`applyAttributeChanges`、`evaluateActiveTriggers` |
 | `shared/prompts.js` | 双端同构 Prompt 模板拼装（实时账本/百艺/图谱/待炼化药力预算块、Director 导演上下文与 Tracker 追踪器载荷） | `buildDossierRuleBudgetBlock`、`buildDirectorPromptPayload`、`buildTrackerDossierSummary`、`buildTrackerPromptPayload` |
 | `shared/worldMap.js` | 双端同构世界/区域舆图单源引擎（《五方山河图》5 大域、松川 9 节点、14 条拓扑边、4 类动态秘境、老存档懒迁移、自由文本归口与防幻觉地理 Prompt 预算） | `FANREN_WORLD_MAP`、`getStoryWorldMap`、`createInitialMapState`、`sanitizeMapState`、`resolveLocationNode`、`computeSecretSiteStates`、`getNodeAlerts`、`computeTravelEstimate`、`buildWorldMapPromptBlock`、`formatTravelActionText` |
+| `shared/npcPouch.js` | 双端同构修仙修士佩器与储物袋单源引擎（五档境界攻防基准、确定性明面佩器与储物袋生成、老存档幂等补全、神识探查门槛、缴获/交易扣减与在场实账 Prompt 注入） | `NPC_TIER_BASE_COMBAT`、`generateNpcLoadout`、`ensureNpcLoadout`、`getNpcCombatProfile`、`canInspectNpcPouch`、`deductNpcPouchItems`、`formatActiveNpcPouchPromptBlock` |
 
 ---
 
@@ -53,6 +54,7 @@
 | `client/src/utils/fanrenCompendium.js` | `shared/fanrenCompendium.js` 的 1 行薄转发壳（`export * from '../../../shared/fanrenCompendium.js'`，严禁在此写业务） | 转发 `shared/fanrenCompendium.js` 全量导出 |
 | `client/src/utils/dossierEngine.js` | `shared/dossierEngine.js` 的 1 行薄转发壳（`export * from '../../../shared/dossierEngine.js'`，严禁在此写业务） | 转发 `shared/dossierEngine.js` 全量导出 |
 | `client/src/utils/worldMap.js` | `shared/worldMap.js` 的 1 行薄转发壳（`export * from '../../../shared/worldMap.js'`，严禁在此写业务） | 转发 `shared/worldMap.js` 全量导出 |
+| `client/src/utils/npcPouch.js` | `shared/npcPouch.js` 的 1 行薄转发壳（`export * from '../../../shared/npcPouch.js'`，严禁在此写业务） | 转发 `shared/npcPouch.js` 全量导出 |
 | `client/src/utils/storage.js` | 浏览器本地配置（API/Tracker/ComfyUI/TTS/主题/字体字号）读写与自动纠偏 | `getStoredLLMConfig`、`saveLLMConfig`、`fetchAndSyncConfig`、`TTS_PROVIDER_DEFAULTS`、`DEFAULT_TTS_CONFIG`、`normalizeTtsConfig` |
 | `client/src/utils/ttsSegmenter.js` | 叙事文本 Markdown 剥离与旁白（`narrator`）/对白（`dialogue`）双声线语音切片器 | `cleanNarrativeForTts`、`segmentNarrativeToVoiceChunks` |
 | `client/src/utils/ttsPlayer.js` | 双声线并发预加载音频队列播放器（代理优先自动回落直连、手势解锁、`AbortController` 停播与对象 URL 释放） | `resolveChunkVoice`、`buildDirectTtsRequest`、`createTtsPlayer`、`ttsPlayer` |

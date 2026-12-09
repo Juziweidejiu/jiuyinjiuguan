@@ -55,6 +55,8 @@ import {
   extractJson,
   compressHistory
 } from '../../../shared/llmClient.js';
+import { absorbSpiritStone } from '../../../shared/dossierEngine.js';
+import { ensureNpcLoadout, deductNpcPouchItems } from '../../../shared/npcPouch.js';
 import {
   XIANXIA_BREAKTHROUGH_RE,
   isXianxiaStory,
@@ -521,6 +523,39 @@ export const useOfflineDossierItem = (gameState, itemId) => {
   };
 };
 
+export const absorbOfflineSpiritStone = (gameState, story = null, count = 1) => {
+  if (!gameState || typeof gameState !== 'object') {
+    return { ok: false, error: '当前状态不可汲取灵石' };
+  }
+  const res = absorbSpiritStone(gameState, story, count);
+  if (!res.ok) {
+    return { ok: false, error: res.reason };
+  }
+  const prevEvents = Array.isArray(gameState.pendingItemEvents) ? gameState.pendingItemEvents : [];
+  const nextPendingItemEvents = res.itemEvent
+    ? [...prevEvents, res.itemEvent].slice(-5)
+    : [...prevEvents].slice(-5);
+  const nextGameState = {
+    ...gameState,
+    playerAttributes: {
+      ...(gameState.playerAttributes || {}),
+      silver: res.nextSilver,
+      lingli: res.nextLingli
+    },
+    pendingItemEvents: nextPendingItemEvents
+  };
+  return {
+    ok: true,
+    gameState: nextGameState,
+    spentSilver: res.spentSilver,
+    gainedLingli: res.gainedLingli,
+    nextLingli: res.nextLingli,
+    maxLingli: res.maxLingli,
+    nextSilver: res.nextSilver,
+    itemEvent: res.itemEvent
+  };
+};
+
 export const discardStandaloneDossierItem = (story, gameState, itemId, qty = 'all') => {
   if (!gameState || typeof gameState !== 'object' || !gameState.playerDossier) {
     return { ok: false, reason: '当前剧本未开启行囊档案', gameState };
@@ -758,6 +793,17 @@ export const initGameState = (story) => {
     initialHistoryRole: 'director',
     defaultLocation: '起始地点'
   });
+
+  if (isXianxiaStory(story, finalGameState) && finalGameState.npcs && typeof finalGameState.npcs === 'object') {
+    Object.entries(finalGameState.npcs).forEach(([npcId, npcObj]) => {
+      if (npcObj && typeof npcObj === 'object') {
+        finalGameState.npcs[npcId] = ensureNpcLoadout(
+          { id: npcId, ...npcObj },
+          { story, gameState: finalGameState }
+        );
+      }
+    });
+  }
 
   return {
     storyId: story?.id,
@@ -1110,12 +1156,28 @@ export const executeAction = async ({
       .map(t => t?.grantDossier)
       .filter(g => g && typeof g === 'object');
 
-    const { guardedDirector, nearDeathTriggered } = enforceFateOutcomeGuard({
+    const {
+      guardedDirector,
+      nearDeathTriggered,
+      mitigatedHp = 0,
+      guardNotes: fateGuardNotes = []
+    } = enforceFateOutcomeGuard({
       fateResult,
       parsedDirector: parsed,
       currentGameState,
-      story
+      story,
+      derivedStats
     });
+    const initialGuardNotes = Array.isArray(fateGuardNotes) ? [...fateGuardNotes] : [];
+    if (mitigatedHp > 0) {
+      if (fateResult && typeof fateResult === 'object') {
+        fateResult.mitigatedHp = mitigatedHp;
+      }
+      const mitigationNote = `护体法器减伤 ${mitigatedHp} 点气血`;
+      if (!initialGuardNotes.includes(mitigationNote)) {
+        initialGuardNotes.push(mitigationNote);
+      }
+    }
 
     const hpBefore = currentGameState.playerAttributes?.hp;
     const injuryBefore = currentGameState.playerAttributes?.injury;
@@ -1150,7 +1212,7 @@ export const executeAction = async ({
     applyAttributeChanges(currentGameState, story, guardedDirector.attributeChanges);
     applyGuaranteedAndReckless({ hpBefore, injuryBefore, nearDeathTriggered });
 
-    let dossierGuardNotes = [];
+    let dossierGuardNotes = [...initialGuardNotes];
     const extraClockUpdates = [];
     const dossierOptions = {
       storyId: story?.id || currentGameState.storyId,
@@ -1191,7 +1253,60 @@ export const executeAction = async ({
           extraClockUpdates.push(clockSpec);
         }
       }
-      dossierGuardNotes = dossierResult.guardNotes || [];
+      dossierGuardNotes = [...initialGuardNotes, ...(dossierResult.guardNotes || [])];
+    }
+
+    if (isXianxiaAction && Array.isArray(currentGameState.activeNpcs) && currentGameState.activeNpcs.length > 0 && currentGameState.npcs) {
+      let remainingItems = Array.isArray(guardedDirector.dossierChanges?.addItems) ? [...guardedDirector.dossierChanges.addItems] : [];
+      let remainingGears = Array.isArray(guardedDirector.dossierChanges?.addGears) ? [...guardedDirector.dossierChanges.addGears] : [];
+      const rawSilverDelta = guardedDirector.attributeChanges?.player?.silver ?? guardedDirector.attributeChanges?.silver ?? 0;
+      let remainingSilver = Number(rawSilverDelta) > 0 ? Math.round(Number(rawSilverDelta)) : 0;
+      if (remainingItems.length > 0 || remainingGears.length > 0 || remainingSilver > 0) {
+        for (const ref of currentGameState.activeNpcs) {
+          if (remainingItems.length === 0 && remainingGears.length === 0 && remainingSilver <= 0) break;
+          const npcId = typeof ref === 'string' ? ref : ref?.id;
+          const npcObj = npcId ? currentGameState.npcs[npcId] : null;
+          if (!npcObj || typeof npcObj !== 'object') continue;
+          const prevSilver = Math.max(0, Math.round(Number(npcObj?.pouch?.silver) || 0));
+          const { nextNpc, deductedNames } = deductNpcPouchItems(npcObj, {
+            items: remainingItems,
+            gears: remainingGears,
+            silverDelta: remainingSilver
+          });
+          if (deductedNames.length > 0) {
+            currentGameState.npcs[npcId] = nextNpc;
+            const nextSilver = Math.max(0, Math.round(Number(nextNpc?.pouch?.silver) || 0));
+            remainingSilver = Math.max(0, remainingSilver - Math.max(0, prevSilver - nextSilver));
+            const deductedSet = new Set(deductedNames);
+            const prevItemQtyById = new Map((npcObj?.pouch?.items || []).map((it) => [it.id, Number(it.qty) || 0]));
+            const nextItemQtyById = new Map((nextNpc?.pouch?.items || []).map((it) => [it.id, Number(it.qty) || 0]));
+            const prevGearIds = new Set([
+              ...(npcObj?.pouch?.gears || []).map((g) => g?.id),
+              npcObj?.equipped?.weapon?.id,
+              npcObj?.equipped?.armor?.id
+            ].filter(Boolean));
+            const nextGearIds = new Set([
+              ...(nextNpc?.pouch?.gears || []).map((g) => g?.id),
+              nextNpc?.equipped?.weapon?.id,
+              nextNpc?.equipped?.armor?.id
+            ].filter(Boolean));
+            remainingItems = remainingItems.filter((it) => {
+              const name = typeof it === 'string' ? it : it?.name;
+              if (name && deductedSet.has(name)) return false;
+              const id = typeof it === 'object' ? it?.id : null;
+              if (id && prevItemQtyById.has(id) && (nextItemQtyById.get(id) || 0) < prevItemQtyById.get(id)) return false;
+              return true;
+            });
+            remainingGears = remainingGears.filter((g) => {
+              const name = typeof g === 'string' ? g : g?.name;
+              if (name && deductedSet.has(name)) return false;
+              const id = typeof g === 'object' ? g?.id : null;
+              if (id && prevGearIds.has(id) && !nextGearIds.has(id)) return false;
+              return true;
+            });
+          }
+        }
+      }
     }
 
     const combinedClockUpdates = [
@@ -1227,6 +1342,12 @@ export const executeAction = async ({
         status: status || {},
         ...npcExt
       };
+      if (isXianxiaAction) {
+        currentGameState.npcs[id] = ensureNpcLoadout(
+          { id, ...currentGameState.npcs[id] },
+          { story, gameState: currentGameState }
+        );
+      }
     }
 
     const cleanStoryText = dossierEnabled

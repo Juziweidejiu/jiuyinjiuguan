@@ -4,6 +4,7 @@
  */
 import { VALID_DISPOSITIONS, getEffectiveAttrMax, isDossierEnabledStory, resolveFallbackDisposition } from './gameState.js';
 import {
+  computeDerivedStats,
   getSpellProficiencyInfo,
   getXianxiaMajorBreakthroughCap,
   sanitizePlayerDossier,
@@ -131,7 +132,10 @@ export const getXianxiaEffectiveCultivationRate = (gameState, activeNg) => {
   const abodeBonus = (gameState?.abode && isPlayerAtAbode(gameState))
     ? (getAbodeDefenseProfile(gameState.abode).totalAuraBonus || 0)
     : 0;
-  return Number((baseRate + peakBonus + abodeBonus).toFixed(2));
+  const traitCultivateBonus = Number(
+    computeDerivedStats(gameState?.playerDossier, { gameState }).traitBonuses?.cultivateBonus || 0
+  );
+  return Number((baseRate + peakBonus + abodeBonus + traitCultivateBonus).toFixed(2));
 };
 
 export const settleXianxiaMeditationPreTurn = (gameState, playerInput, story) => {
@@ -174,15 +178,54 @@ export const settleXianxiaMeditationPreTurn = (gameState, playerInput, story) =>
     events.push(`已至《${activeNg.name}》极境，打坐不再增修为，需转修高阶功法`);
   }
 
+  const attrMax = gameState.playerAttributeMax || {};
+  const getAttrMax = (key, fallback) => {
+    if (attrMax[key] !== undefined && attrMax[key] !== null && Number.isFinite(Number(attrMax[key]))) {
+      return Number(attrMax[key]);
+    }
+    const def = Array.isArray(story?.globalAttributes) ? story.globalAttributes.find((a) => a?.key === key) : null;
+    return (def?.max !== undefined && def?.max !== null && Number.isFinite(Number(def.max))) ? Number(def.max) : fallback;
+  };
+
+  const maxLingli = getAttrMax('lingli', 40);
+  const baseMaxHp = getAttrMax('hp', 100);
+  const effectiveHpMax = baseMaxHp + computeDerivedStats(gameState.playerDossier, { story, gameState }).maxHpBonus;
+  const recoverParts = [];
+  let actualLingliGain = 0;
+  let actualHpGain = 0;
+
+  if (attrs.lingli !== undefined && Number(attrs.lingli) < maxLingli) {
+    const curLingli = Number(attrs.lingli) || 0;
+    const ratio = (gameState?.abode && isPlayerAtAbode(gameState))
+      ? Math.min(0.85, 0.65 + (getAbodeDefenseProfile(gameState.abode).totalAuraBonus || 0))
+      : 0.5;
+    const lingliGain = Math.max(12, Math.round(maxLingli * ratio));
+    const nextLingli = Math.min(maxLingli, curLingli + lingliGain);
+    actualLingliGain = nextLingli - curLingli;
+    attrs.lingli = nextLingli;
+    if (actualLingliGain > 0) {
+      recoverParts.push(`灵力+${actualLingliGain}（${nextLingli}/${maxLingli}）`);
+    }
+  }
+
+  if (attrs.hp !== undefined && Number(attrs.hp) < effectiveHpMax && Number(attrs.injury ?? 0) < 60) {
+    const curHp = Number(attrs.hp) || 0;
+    const hpGain = Math.max(8, Math.round(effectiveHpMax * 0.15));
+    const nextHp = Math.min(effectiveHpMax, curHp + hpGain);
+    actualHpGain = nextHp - curHp;
+    attrs.hp = nextHp;
+    if (actualHpGain > 0) {
+      recoverParts.push(`气血+${actualHpGain}（${nextHp}/${effectiveHpMax}）`);
+    }
+  }
+
+  if (actualLingliGain > 0 || actualHpGain > 0) {
+    events.push(`本次打坐调息回复${recoverParts.join('、')}（系统已精确结算，切勿在 attributeChanges 中重复加算打坐回灵）`);
+  }
+
   const side = activeNg?.meditateSideEffect && typeof activeNg.meditateSideEffect === 'object' ? activeNg.meditateSideEffect : null;
   if (side) {
     const sideNotes = [];
-    const attrMax = gameState.playerAttributeMax || {};
-    const getAttrMax = (key, fallback) => {
-      if (Number.isFinite(Number(attrMax[key]))) return Number(attrMax[key]);
-      const def = Array.isArray(story?.globalAttributes) ? story.globalAttributes.find((a) => a?.key === key) : null;
-      return Number.isFinite(Number(def?.max)) ? Number(def.max) : fallback;
-    };
     const applySideDelta = (key, rawDelta, defaultMax, label, onlyPositive = false) => {
       const delta = Math.round(Number(rawDelta) || 0);
       if ((onlyPositive ? delta <= 0 : delta === 0) || attrs[key] === undefined) return;
