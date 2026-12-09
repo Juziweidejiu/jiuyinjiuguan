@@ -2206,4 +2206,113 @@ describe('StatusPanel & NPC Inner OS', () => {
     fireEvent.click(screen.getByRole('button', { name: '收回「青云飞剑」' }));
     expect(onUnequipSlot).toHaveBeenCalledWith('eq_active_sword');
   });
+
+  it('treasure-grid UX: compact cell effects, portal hover tooltip, and inline-top vs sticky-bottom detail card', () => {
+    const dossier = {
+      martialArts: [],
+      neigong: { activeId: null, learned: [] },
+      equipment: { weapon: null, armor: null, accessory: null },
+      activeGears: [
+        {
+          id: 'eq_active_azure',
+          name: '青云飞剑',
+          slot: 'weapon',
+          tier: '上品法器',
+          stats: { atk: 14, rollMod: 1, traits: ['破风'] },
+          summary: '青云宗制式飞剑，御剑迅疾。'
+        }
+      ],
+      bag: {
+        gears: [],
+        items: [
+          {
+            id: 'it_pill_juqi',
+            name: '聚气丹',
+            category: 'consumable',
+            qty: 3,
+            effects: { attrDelta: { lingli: 15, injury: 2 } },
+            summary: '炼气期常用补灵丹药。'
+          },
+          {
+            id: 'it_tal_fire',
+            name: '烈火符',
+            category: 'consumable',
+            qty: 2,
+            effects: { nextRollBuff: { rollMod: 1 } },
+            summary: '催动化作炽烈火球攻敌。'
+          },
+          {
+            id: 'it_jade_wind',
+            name: '御风诀玉简',
+            category: 'manual',
+            qty: 1,
+            effects: { unlockArtId: 'spell_yufeng' },
+            summary: '记载御风遁术之法。'
+          },
+          {
+            id: 'it_mat_ore',
+            name: '赤铜精矿',
+            category: 'curio',
+            qty: 4,
+            summary: '炼制低阶火系法器的常见灵材。'
+          }
+        ]
+      },
+      sectProfile: { sectId: 'none', sectName: '散修', rank: 'none', contribution: 0, status: 'free' }
+    };
+
+    const { container } = render(
+      <StatusPanel
+        enableDossier={true}
+        story={{ id: 'fanren_xiuxian', genre: 'xianxia' }}
+        storyKey="fanren_xiuxian"
+        playerAttributes={{ comprehension: 30 }}
+        playerDossier={dossier}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: '储物袋' }));
+
+    // 1) 格内极简效果微字：聚气丹→灵+15，烈火符→斗+1，御风诀玉简→功法，赤铜精矿保持格面干净
+    const pillCell = screen.getByRole('button', { name: '查看「聚气丹」' });
+    const talCell = screen.getByRole('button', { name: '查看「烈火符」' });
+    const jadeCell = screen.getByRole('button', { name: '查看「御风诀玉简」' });
+    const oreCell = screen.getByRole('button', { name: '查看「赤铜精矿」' });
+    expect(pillCell.querySelector('.jy-bag-cell-eff')?.textContent).toBe('灵+15');
+    expect(pillCell.querySelector('.jy-bag-cell-corner')?.textContent).toBe('×3');
+    expect(talCell.querySelector('.jy-bag-cell-eff')?.textContent).toBe('斗+1');
+    expect(jadeCell.querySelector('.jy-bag-cell-eff')?.textContent).toBe('功法');
+    expect(oreCell.querySelector('.jy-bag-cell-eff')).toBeNull();
+
+    // 2) 鼠标悬停 Portal 浮窗：mouseEnter 渲染到 document.body 并展示完整描述，mouseLeave 后消失
+    expect(document.body.querySelector('.jy-bag-hover-tooltip')).toBeNull();
+    fireEvent.mouseEnter(talCell);
+    const tip = document.body.querySelector('.jy-bag-hover-tooltip');
+    expect(tip).not.toBeNull();
+    expect(tip.textContent).toContain('烈火符');
+    expect(tip.textContent).toContain('催动化作炽烈火球攻敌。');
+    expect(tip.textContent).toContain('下次斗法+1');
+    fireEvent.mouseLeave(talCell);
+    expect(document.body.querySelector('.jy-bag-hover-tooltip')).toBeNull();
+
+    // 3) 初始选中储物袋物品时，详情卡吸底在底部；点顶部已御法器时，详情卡就近渲染在神识御器阵位区内
+    const equippedSection = container.querySelector('.jy-equipped-section');
+    expect(equippedSection).not.toBeNull();
+    expect(equippedSection.querySelector('.jy-bag-detail-card')).toBeNull();
+    expect(container.querySelectorAll('.jy-bag-detail-card').length).toBe(1);
+    expect(container.querySelector('.jy-bag-detail-card.is-sticky')).not.toBeNull();
+
+    const activeCell = screen.getByRole('button', { name: '查看已御法器「青云飞剑」' });
+    fireEvent.click(activeCell);
+    expect(container.querySelectorAll('.jy-bag-detail-card').length).toBe(1);
+    const inlineTopCard = equippedSection.querySelector('.jy-bag-detail-card.is-inline-top');
+    expect(inlineTopCard).not.toBeNull();
+    expect(inlineTopCard.querySelector('.jy-bag-detail-name')?.textContent).toBe('青云飞剑');
+    expect(inlineTopCard.textContent).toContain('青云宗制式飞剑，御剑迅疾。');
+
+    // 点「收起」按钮可收起顶部详情卡并回到储物袋吸底详情卡
+    fireEvent.click(screen.getByRole('button', { name: '收起「青云飞剑」详情' }));
+    expect(equippedSection.querySelector('.jy-bag-detail-card')).toBeNull();
+    expect(container.querySelector('.jy-bag-detail-card.is-sticky')).not.toBeNull();
+  });
 });

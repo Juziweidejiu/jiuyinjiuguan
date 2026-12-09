@@ -5050,7 +5050,7 @@ html[data-theme="xuantan"] .jy-desk-dropdown {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.4rem;
-  max-height: 290px;
+  max-height: 235px;
   overflow-y: auto;
   padding: 2px;
 }
@@ -5194,8 +5194,43 @@ html[data-theme="xuantan"] .jy-desk-dropdown {
   word-break: break-word;
 }
 
+.jy-bag-cell-footer {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.2rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.jy-bag-cell-eff {
+  font-family: var(--font-mono-cn);
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--jy-jade);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.jy-bag-cell-eff[data-tone="crimson"] {
+  color: var(--jy-crimson);
+}
+
+.jy-bag-cell-eff[data-tone="indigo"] {
+  color: var(--jy-indigo);
+}
+
+.jy-bag-cell-eff[data-tone="gold"],
+.jy-bag-cell-eff[data-tone="ochre"] {
+  color: var(--jy-gold);
+}
+
 .jy-bag-cell-corner {
   align-self: flex-end;
+  margin-left: auto;
   font-family: var(--font-mono-cn);
   font-size: 0.65rem;
   font-weight: 700;
@@ -5214,6 +5249,18 @@ html[data-theme="xuantan"] .jy-desk-dropdown {
   border-left: 3px solid var(--jy-gold);
   background: var(--jy-bg-paper);
   box-shadow: var(--jy-shadow-card);
+}
+
+.jy-bag-detail-card.is-inline-top {
+  margin-top: 0.45rem;
+}
+
+.jy-bag-detail-card.is-sticky {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  background: var(--jy-bg-paper);
+  box-shadow: 0 -4px 12px rgba(24, 18, 12, 0.08), var(--jy-shadow-card);
 }
 
 .jy-bag-detail-card[data-tone="jade"] {
@@ -5298,6 +5345,67 @@ html[data-theme="xuantan"] .jy-desk-dropdown {
   border-top: 1px dashed var(--jy-border-outer);
 }
 
+.jy-bag-detail-close-btn {
+  margin-right: auto;
+}
+
+/* 鼠标悬停侧边古风 Game Tooltip 浮窗（Portal 至 document.body） */
+.jy-bag-hover-tooltip {
+  position: fixed;
+  z-index: 1200;
+  pointer-events: none;
+  width: 252px;
+  max-width: calc(100vw - 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  padding: 0.56rem 0.68rem;
+  border-radius: 4px;
+  border: 1px solid var(--jy-border-inner);
+  border-top: 3px solid var(--jy-gold);
+  background: var(--jy-bg-paper);
+  color: var(--jy-text-primary);
+  box-shadow: 0 8px 24px rgba(24, 18, 12, 0.2), var(--jy-shadow-card);
+}
+
+.jy-bag-hover-tooltip[data-tone="jade"] {
+  border-top-color: var(--jy-jade);
+}
+
+.jy-bag-hover-tooltip[data-tone="indigo"] {
+  border-top-color: var(--jy-indigo);
+}
+
+.jy-bag-hover-tooltip[data-tone="crimson"] {
+  border-top-color: var(--jy-crimson);
+}
+
+.jy-bag-hover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.36rem;
+}
+
+.jy-bag-hover-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.28rem;
+  min-width: 0;
+}
+
+.jy-bag-hover-name {
+  font-family: var(--font-serif-cn);
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--jy-text-primary);
+}
+
+.jy-bag-hover-desc {
+  line-height: 1.48;
+}
+
 /* 玄檀泥金暗色主题微调 */
 html[data-theme="xuantan"] .jy-bag-cell.is-selected {
   background: var(--jy-bg-hover);
@@ -5308,4 +5416,12 @@ html[data-theme="xuantan"] .jy-bag-cat-pill.is-active {
   background: var(--jy-crimson-soft);
   border-color: var(--jy-crimson);
   color: var(--jy-crimson);
+}
+
+html[data-theme="xuantan"] .jy-bag-detail-card.is-sticky {
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.45), var(--jy-shadow-card);
+}
+
+html[data-theme="xuantan"] .jy-bag-hover-tooltip {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6), var(--jy-shadow-card);
 }
