@@ -34,20 +34,24 @@ export const VALID_GEAR_TRAITS = ['易损', '利刃', '破甲', '轻灵', '断�
 const VALID_GEAR_TRAIT_SET = new Set(VALID_GEAR_TRAITS);
 const XIANXIA_GEAR_TRAIT_SET = new Set([...VALID_GEAR_TRAITS, '聚灵', '辟毒', '敛息', '护体', '镇魂', '御风', '温养', '破盾', '反震', '瞬步', '藏拙', '威能有限']);
 const TIER_1_BOUNDS = { weapon: { atk: [2, 6], rollMod: [0, 0] }, armor: { def: [1, 4], maxHpBonus: [0, 10], stealthMod: [-1, 1] }, accessory: { statMax: 5, notorietyRange: [0, 0], maxCount: 2 } };
-const TIER_1_5_BOUNDS = { weapon: { atk: [5, 10], rollMod: [0, 1] }, armor: { def: [4, 7], maxHpBonus: [8, 18], stealthMod: [-1, 1] }, accessory: { statMax: 8, notorietyRange: [-2, 2], maxCount: 2 } };
 const TIER_2_BOUNDS = { weapon: { atk: [7, 14], rollMod: [0, 1] }, armor: { def: [5, 10], maxHpBonus: [10, 25], stealthMod: [-1, 1] }, accessory: { statMax: 12, notorietyRange: [-5, 5], maxCount: 2 } };
 const TIER_3_BOUNDS = { weapon: { atk: [15, 26], rollMod: [1, 2] }, armor: { def: [11, 18], maxHpBonus: [25, 50], stealthMod: [-1, 2] }, accessory: { statMax: 25, notorietyRange: [-10, 10], maxCount: 2 } };
 const TIER_4_BOUNDS = { weapon: { atk: [27, 42], rollMod: [2, 2] }, armor: { def: [19, 28], maxHpBonus: [50, 90], stealthMod: [0, 2] }, accessory: { statMax: 45, notorietyRange: [-20, 20], maxCount: 2 } };
+const XIANXIA_TIER_1_BOUNDS = { weapon: { atk: [2, 5], rollMod: [0, 0] }, armor: { def: [1, 3], maxHpBonus: [0, 10], stealthMod: [-1, 1] }, accessory: { statMax: 5, notorietyRange: [0, 0], maxCount: 2 } };
+const XIANXIA_TIER_1_5_BOUNDS = { weapon: { atk: [6, 10], rollMod: [0, 1] }, armor: { def: [4, 7], maxHpBonus: [12, 22], stealthMod: [-1, 1] }, accessory: { statMax: 9, notorietyRange: [-2, 2], maxCount: 2 } };
+const XIANXIA_TIER_2_BOUNDS = { weapon: { atk: [11, 16], rollMod: [1, 1] }, armor: { def: [8, 12], maxHpBonus: [24, 38], stealthMod: [-1, 1] }, accessory: { statMax: 14, notorietyRange: [-5, 5], maxCount: 2 } };
+const XIANXIA_TIER_3_BOUNDS = { weapon: { atk: [17, 26], rollMod: [1, 2] }, armor: { def: [13, 18], maxHpBonus: [40, 60], stealthMod: [-1, 2] }, accessory: { statMax: 25, notorietyRange: [-10, 10], maxCount: 2 } };
+const XIANXIA_TIER_4_BOUNDS = { weapon: { atk: [27, 42], rollMod: [2, 2] }, armor: { def: [19, 28], maxHpBonus: [65, 95], stealthMod: [0, 2] }, accessory: { statMax: 45, notorietyRange: [-20, 20], maxCount: 2 } };
 export const GEAR_TIER_BOUNDS = {
   凡品: TIER_1_BOUNDS,
   良品: TIER_2_BOUNDS,
   百炼: TIER_3_BOUNDS,
   奇珍: TIER_4_BOUNDS,
-  下品法器: TIER_1_BOUNDS,
-  中品法器: TIER_1_5_BOUNDS,
-  上品法器: TIER_2_BOUNDS,
-  符宝: TIER_3_BOUNDS,
-  法宝: TIER_4_BOUNDS
+  下品法器: XIANXIA_TIER_1_BOUNDS,
+  中品法器: XIANXIA_TIER_1_5_BOUNDS,
+  上品法器: XIANXIA_TIER_2_BOUNDS,
+  符宝: XIANXIA_TIER_3_BOUNDS,
+  法宝: XIANXIA_TIER_4_BOUNDS
 };
 const TIER_ALIAS = { 寻常: '凡品', 精良: '良品', 传世: '奇珍' };
 const XIANXIA_TIER_ALIAS = { 顶阶法器: '上品法器', 伪法宝: '符宝', 本命法宝: '法宝', 上古奇宝: '法宝', 寻常: '凡品', 精良: '良品', 传世: '奇珍' };

@@ -677,11 +677,12 @@ test('修仙题材黑名单隔离、4档法器品阶钳制与 useDossierItem 丹
   assert.equal(L0_L1_BLACKLIST_RE.test('灵石'), true);
   assert.equal(XIANXIA_BLACKLIST_RE.test('灵石'), false);
 
-  // 2. 修仙 4 档装备品阶映射到相同攻防/rollMod 上限，并按修仙法力分层钳制
-  assert.deepEqual(GEAR_TIER_BOUNDS.下品法器, GEAR_TIER_BOUNDS.凡品);
-  assert.deepEqual(GEAR_TIER_BOUNDS.上品法器, GEAR_TIER_BOUNDS.良品);
-  assert.deepEqual(GEAR_TIER_BOUNDS.符宝, GEAR_TIER_BOUNDS.百炼);
-  assert.deepEqual(GEAR_TIER_BOUNDS.法宝, GEAR_TIER_BOUNDS.奇珍);
+  // 2. 修仙五档法器攻防区间严格递进不重叠，并按修仙法力分层钳制
+  assert.deepEqual(GEAR_TIER_BOUNDS.下品法器.weapon.atk, [2, 5]);
+  assert.deepEqual(GEAR_TIER_BOUNDS.中品法器.weapon.atk, [6, 10]);
+  assert.deepEqual(GEAR_TIER_BOUNDS.上品法器.weapon.atk, [11, 16]);
+  assert.deepEqual(GEAR_TIER_BOUNDS.符宝.weapon.atk, [17, 26]);
+  assert.deepEqual(GEAR_TIER_BOUNDS.法宝.weapon.atk, [27, 42]);
 
   const qiArtifact = sanitizeDynamicEntry('gear', {
     name: '青竹飞剑',
@@ -692,7 +693,7 @@ test('修仙题材黑名单隔离、4档法器品阶钳制与 useDossierItem 丹
   assert.equal(qiArtifact.name, '青竹飞剑');
   assert.equal(qiArtifact.tier, '上品法器');
   assert.equal(qiArtifact.stats.weaponType, '飞剑');
-  assert.equal(qiArtifact.stats.atk, 14);
+  assert.equal(qiArtifact.stats.atk, 16);
   assert.equal(qiArtifact.stats.rollMod, 1);
   assert.deepEqual(qiArtifact.stats.traits, ['轻灵', '聚灵']);
 
@@ -1316,7 +1317,7 @@ test('FIX-013: 法器同基础名去重就地升阶、低属性拦截、已佩�
 
   assert.equal(equipUpgradeRes.nextDossier.equipment.weapon.id, 'dyn_eq_equipped_halberd', '已佩身武器就地升阶须保留原 id');
   assert.equal(equipUpgradeRes.nextDossier.equipment.weapon.name, '寒刃青铜戈');
-  assert.equal(equipUpgradeRes.nextDossier.equipment.weapon.stats.atk, 8);
+  assert.equal(equipUpgradeRes.nextDossier.equipment.weapon.stats.atk, 11);
   assert.equal(equipUpgradeRes.nextDossier.equipment.weapon.stats.rollMod, 1);
   assert.equal(equipUpgradeRes.nextDossier.bag.gears.length, 0, '已佩身武器升阶不应落入 bag.gears 造成重复');
   assert.equal(equipUpgradeRes.guardNotes.some((n) => n.includes('法器就地升阶')), true);
@@ -1990,7 +1991,7 @@ test('FEAT-014 Wave 1: 中品法器独立档位、丹药/符箓成色加成(幂�
 
   // 1. 中品法器独立档位与数值/估价区间
   assert.ok(GEAR_TIER_BOUNDS['中品法器']);
-  assert.deepEqual(GEAR_TIER_BOUNDS['中品法器'].weapon.atk, [5, 10]);
+  assert.deepEqual(GEAR_TIER_BOUNDS['中品法器'].weapon.atk, [6, 10]);
 
   const dynMidSword = sanitizeDynamicEntry('gear', {
     name: '青竹剑',
