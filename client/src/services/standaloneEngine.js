@@ -79,6 +79,18 @@ import {
   getStoryWorldMap,
   resolveLocationNode
 } from '../../../shared/worldMap.js';
+import {
+  isMarketEnabledStory,
+  sanitizeMarketState,
+  advanceMarketTurn,
+  buyMarketListing,
+  sellDossierAsset,
+  placeAuctionBid,
+  passAuctionLot,
+  consignAuctionLot,
+  claimAuctionPayout,
+  consumePendingMarketEvents
+} from '../utils/marketEngine';
 
 export {
   normalizeLlmBaseUrl as normalizeBaseUrl,
@@ -785,6 +797,79 @@ export const harvestStandaloneAbodeHerb = (storyId, payload = {}) => {
   return { ok: true, gameState, yieldItem: harvestRes.yieldItem, message: harvestRes.message };
 };
 
+const wrapOfflineMarketResult = (res, fallbackError, fallbackGameState = null) => {
+  if (!res?.ok) {
+    return {
+      ok: false,
+      gameState: res?.gameState ?? fallbackGameState,
+      eventSummary: '',
+      error: res?.reason || res?.error || fallbackError
+    };
+  }
+  return {
+    ...res,
+    ok: true,
+    gameState: res.gameState,
+    eventSummary: res.message || '',
+    error: ''
+  };
+};
+
+export const buyOfflineMarketListing = (gameState, { shopId, listingId, qty = 1 } = {}) => {
+  if (!gameState || typeof gameState !== 'object') {
+    return { ok: false, gameState: gameState || null, eventSummary: '', error: '当前存档状态无效' };
+  }
+  return wrapOfflineMarketResult(
+    buyMarketListing(gameState, { shopId, listingId, qty }),
+    '购买坊市商品失败',
+    gameState
+  );
+};
+
+export const sellOfflineDossierAsset = (gameState, { shopId, assetType, assetId, qty = 1 } = {}) => {
+  if (!gameState || typeof gameState !== 'object') {
+    return { ok: false, gameState: gameState || null, eventSummary: '', error: '当前存档状态无效' };
+  }
+  return wrapOfflineMarketResult(
+    sellDossierAsset(gameState, { shopId, assetType, assetId, qty }),
+    '出售储物袋物品失败',
+    gameState
+  );
+};
+
+export const bidOfflineAuctionLot = (gameState, { lotId, bidAmount } = {}) => {
+  if (!gameState || typeof gameState !== 'object') {
+    return { ok: false, gameState: gameState || null, eventSummary: '', error: '当前存档状态无效' };
+  }
+  return wrapOfflineMarketResult(
+    placeAuctionBid(gameState, { lotId, bidAmount }),
+    '拍卖竞价失败',
+    gameState
+  );
+};
+
+export const passOfflineAuctionLot = (gameState, { lotId } = {}) => {
+  if (!gameState || typeof gameState !== 'object') {
+    return { ok: false, gameState: gameState || null, eventSummary: '', error: '当前存档状态无效' };
+  }
+  return wrapOfflineMarketResult(
+    passAuctionLot(gameState, { lotId }),
+    '放弃拍品失败',
+    gameState
+  );
+};
+
+export const consignOfflineAuctionLot = (gameState, { assetType, assetId } = {}) => {
+  if (!gameState || typeof gameState !== 'object') {
+    return { ok: false, gameState: gameState || null, eventSummary: '', error: '当前存档状态无效' };
+  }
+  return wrapOfflineMarketResult(
+    consignAuctionLot(gameState, { assetType, assetId }),
+    '寄拍登记失败',
+    gameState
+  );
+};
+
 export const initGameState = (story) => {
   const overlay = getOfflineCodexOverlay(story?.id);
   const finalGameState = buildInitialGameState(story, {
@@ -803,6 +888,10 @@ export const initGameState = (story) => {
         );
       }
     });
+  }
+
+  if (isMarketEnabledStory(story, finalGameState)) {
+    finalGameState.marketState = sanitizeMarketState(finalGameState.marketState, finalGameState);
   }
 
   return {
@@ -949,6 +1038,10 @@ export const executeAction = async ({
   const fanrenLookup = isXianxiaAction ? createFanrenCompendiumLookup() : null;
   if (isXianxiaAction) {
     currentGameState = ensureXianxiaAbode(syncXianxiaNeigongLayers(currentGameState, fanrenLookup), story);
+  }
+  const marketEnabled = isMarketEnabledStory(story, currentGameState);
+  if (marketEnabled) {
+    currentGameState.marketState = sanitizeMarketState(currentGameState.marketState, currentGameState);
   }
 
   const inputStr = playerInput || '';
@@ -1399,6 +1492,16 @@ export const executeAction = async ({
     }
 
     currentGameState.turnCount = nextTurnCount;
+    if (marketEnabled) {
+      const consumedMarket = consumePendingMarketEvents(currentGameState.marketState);
+      currentGameState.marketState = advanceMarketTurn(consumedMarket, currentGameState);
+      if ((currentGameState.marketState?.pendingPayoutSilver || 0) > 0) {
+        const payoutRes = claimAuctionPayout(currentGameState);
+        if (payoutRes?.ok && payoutRes.gameState) {
+          currentGameState = payoutRes.gameState;
+        }
+      }
+    }
     currentGameState.chaosLevel = oracleResult.nextChaosLevel;
     currentGameState.chaosCooldown = oracleResult.nextCooldown;
     currentGameState.pendingHooks = oracleResult.nextPendingHooks;
@@ -1492,6 +1595,16 @@ export const executeAction = async ({
     }
   }
   currentGameState.turnCount = nextTurnCount;
+  if (marketEnabled) {
+    const consumedMarket = consumePendingMarketEvents(currentGameState.marketState);
+    currentGameState.marketState = advanceMarketTurn(consumedMarket, currentGameState);
+    if ((currentGameState.marketState?.pendingPayoutSilver || 0) > 0) {
+      const payoutRes = claimAuctionPayout(currentGameState);
+      if (payoutRes?.ok && payoutRes.gameState) {
+        currentGameState = payoutRes.gameState;
+      }
+    }
+  }
   currentGameState.chaosLevel = oracleResult.nextChaosLevel;
   currentGameState.chaosCooldown = oracleResult.nextCooldown;
   currentGameState.pendingHooks = oracleResult.nextPendingHooks;

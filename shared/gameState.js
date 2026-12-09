@@ -1,6 +1,7 @@
 import { sanitizePlayerDossier, computeDerivedStats } from './dossierEngine.js';
 import { ensureNpcLoadout } from './npcPouch.js';
 import { getStoryWorldMap, resolveLocationNode, sanitizeMapState } from './worldMap.js';
+import { isMarketEnabledStory, sanitizeMarketState } from './marketEngine.js';
 
 export const VALID_DISPOSITIONS = new Set(['friendly', 'neutral', 'wary', 'hostile']);
 export const VALID_NPC_TIERS = new Set(['mortal', 'novice', 'adept', 'master', 'grandmaster']);
@@ -279,6 +280,11 @@ export function reconcileGameStateWithStory(currentGameState, story) {
     nextState.mapState = (typeof nextState.currentLocation === 'string' && nextState.currentLocation.trim())
       ? resolveLocationNode(nextState.currentLocation, worldMap, sanitizedMap).nextMapState
       : sanitizedMap;
+  }
+
+  // 7. Reconcile marketState for xianxia / market-enabled stories (idempotent lazy migration; zero intrusion for non-xianxia)
+  if (isMarketEnabledStory(story, nextState)) {
+    nextState.marketState = sanitizeMarketState(nextState.marketState, nextState);
   }
 
   return nextState;

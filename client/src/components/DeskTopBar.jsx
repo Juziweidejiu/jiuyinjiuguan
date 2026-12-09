@@ -12,6 +12,9 @@ export function DeskTopBar({
   currentTime = '',
   hasWorldMap = false,
   onOpenWorldMap,
+  showMarketButton = false,
+  hasOpenAuction = false,
+  onOpenMarket,
   ttsEnabled = false,
   onToggleTts,
   hasGameState = false,
@@ -102,6 +105,34 @@ export function DeskTopBar({
           >
             <span aria-hidden="true">🗺️</span>
             <span className="jy-desk-btn-label">舆图</span>
+          </button>
+        )}
+
+        {showMarketButton && (
+          <button
+            type="button"
+            className="jy-desk-btn jy-desk-btn-map jy-desk-btn-market"
+            style={{ position: 'relative' }}
+            onClick={onOpenMarket}
+            title={hasOpenAuction ? '前往坊市（秘境拍卖会正在开拍）' : '前往修仙坊市交易与寄拍'}
+          >
+            <span aria-hidden="true">🏮</span>
+            <span className="jy-desk-btn-label">坊市</span>
+            {hasOpenAuction && (
+              <span
+                aria-label="拍卖会开拍中"
+                style={{
+                  position: 'absolute',
+                  top: 3,
+                  right: 3,
+                  width: 7,
+                  height: 7,
+                  borderRadius: '50%',
+                  background: '#b91c1c',
+                  boxShadow: '0 0 0 1.5px var(--jy-bg-paper, #f7f1e3)'
+                }}
+              />
+            )}
           </button>
         )}
 

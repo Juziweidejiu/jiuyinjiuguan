@@ -8,6 +8,7 @@ import StorySwitcherModal from './components/StorySwitcherModal';
 import LoadGameModal from './components/LoadGameModal';
 import DeskTopBar from './components/DeskTopBar';
 import WorldMapModal from './components/WorldMapModal';
+import MarketModal from './components/MarketModal';
 import MiniMapCard from './components/MiniMapCard';
 import { getStoryWorldMap, resolveLocationNode } from './utils/worldMap';
 import { getStoredLLMConfig, saveLLMConfig, fetchAndSyncConfig, getStoredUiTheme, applyUiTheme } from './utils/storage';
@@ -41,7 +42,12 @@ import {
   promoteCodexClient,
   deployAbodeFormationClient,
   plantAbodeHerbClient,
-  harvestAbodeHerbClient
+  harvestAbodeHerbClient,
+  buyMarketListingClient,
+  sellMarketAssetClient,
+  bidAuctionLotClient,
+  passAuctionLotClient,
+  consignAuctionLotClient
 } from './services/gameClient';
 
 const extractCodexOverlayIds = (overlay) => {
@@ -208,6 +214,8 @@ function App() {
   const [leftPanelOpen, setLeftPanelOpen] = useState(true);
   const [rightPanelOpen, setRightPanelOpen] = useState(true);
   const [isWorldMapOpen, setIsWorldMapOpen] = useState(false);
+  const [isMarketOpen, setIsMarketOpen] = useState(false);
+  const [marketBusy, setMarketBusy] = useState(false);
   const [isThreeColumnDesktop, setIsThreeColumnDesktop] = useState(() => (
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(min-width: 1280px)').matches
@@ -1018,6 +1026,8 @@ function App() {
     || gameState?.storyId === 'fanren_xiuxian'
     || gameState?.genre === 'xianxia'
   );
+  const showMarketEntry = Boolean(gameState && isXianxiaStory);
+  const hasOpenAuction = Boolean(showMarketEntry && gameState?.marketState?.auction?.phase === 'open');
   const hasAbodeTab = Boolean(isXianxiaStory && dossierEnabled && gameState?.abode);
 
   useEffect(() => {
@@ -1260,6 +1270,85 @@ function App() {
       defaultError: '灵田采收失败'
     });
   }, [executeAbodeAction]);
+
+  const executeMarketAction = useCallback(async (runClient, defaultError) => {
+    if (marketBusy || isSubmitting || !gameState) {
+      return { ok: false, eventSummary: '', error: '当前正在交互或尚未载入档案' };
+    }
+    const storyId = gameState.storyId || selectedStoryId || '';
+    if (!storyId) {
+      return { ok: false, eventSummary: '', error: '未定位到当前剧本档案' };
+    }
+    setMarketBusy(true);
+    try {
+      const saveContext = {
+        storyId,
+        storyTitle: activeStoryTitle || storyId,
+        storyDetail: activeStoryDetail,
+        gameState
+      };
+      const result = await runClient({ storyId, gameState, standaloneMode, saveContext });
+      if (result.fallbackToStandalone) setStandaloneMode(true);
+      if (!result.ok || !result.gameState) {
+        return {
+          ok: false,
+          eventSummary: '',
+          error: result.error || defaultError
+        };
+      }
+      setGameState(result.gameState);
+      setLastAttrDeltas(computeAttrDeltas(gameState?.playerAttributes, result.gameState?.playerAttributes));
+      setLastCraftDeltas(computeCraftDeltas(gameState?.playerDossier?.crafts, result.gameState?.playerDossier?.crafts));
+      persistGameState(result.gameState.storyId || storyId, result.gameState);
+      return {
+        ok: true,
+        eventSummary: result.eventSummary || '',
+        error: ''
+      };
+    } finally {
+      setMarketBusy(false);
+    }
+  }, [marketBusy, isSubmitting, gameState, selectedStoryId, activeStoryTitle, activeStoryDetail, standaloneMode, persistGameState]);
+
+  const handleBuyMarketListing = useCallback(
+    ({ shopId, listingId, qty = 1 } = {}) => executeMarketAction(
+      (ctx) => buyMarketListingClient({ ...ctx, shopId, listingId, qty }),
+      '购买坊市商品失败'
+    ),
+    [executeMarketAction]
+  );
+
+  const handleSellMarketAsset = useCallback(
+    ({ shopId, assetType, assetId, qty = 1 } = {}) => executeMarketAction(
+      (ctx) => sellMarketAssetClient({ ...ctx, shopId, assetType, assetId, qty }),
+      '出售储物袋物品失败'
+    ),
+    [executeMarketAction]
+  );
+
+  const handleBidAuctionLot = useCallback(
+    ({ lotId, bidAmount } = {}) => executeMarketAction(
+      (ctx) => bidAuctionLotClient({ ...ctx, lotId, bidAmount }),
+      '拍卖竞价失败'
+    ),
+    [executeMarketAction]
+  );
+
+  const handlePassAuctionLot = useCallback(
+    ({ lotId } = {}) => executeMarketAction(
+      (ctx) => passAuctionLotClient({ ...ctx, lotId }),
+      '放弃拍品失败'
+    ),
+    [executeMarketAction]
+  );
+
+  const handleConsignAuctionLot = useCallback(
+    ({ assetType, assetId } = {}) => executeMarketAction(
+      (ctx) => consignAuctionLotClient({ ...ctx, assetType, assetId }),
+      '寄拍登记失败'
+    ),
+    [executeMarketAction]
+  );
 
   const handlePromoteCodex = useCallback(async (bucket, entry) => {
     if (!gameState?.storyId || !bucket || !entry) return;
@@ -1611,6 +1700,13 @@ function App() {
           setIsMobileSidebarOpen(false);
           setIsMobileMoreOpen(false);
         }}
+        showMarketButton={showMarketEntry}
+        hasOpenAuction={hasOpenAuction}
+        onOpenMarket={() => {
+          setIsMarketOpen(true);
+          setIsMobileSidebarOpen(false);
+          setIsMobileMoreOpen(false);
+        }}
         ttsEnabled={ttsEnabled}
         onToggleTts={handleToggleTts}
         hasGameState={Boolean(gameState)}
@@ -1717,6 +1813,33 @@ function App() {
               >
                 <span className="jy-rail-icon" aria-hidden="true">🗺️</span>
                 <span className="jy-rail-label">舆图</span>
+              </button>
+            )}
+            {showMarketEntry && (
+              <button
+                type="button"
+                className={`jy-rail-tab jy-rail-tab-map jy-rail-tab-market ${isMarketOpen ? 'is-active' : ''}`}
+                style={{ marginTop: activeWorldMap ? 0 : 'auto', position: 'relative' }}
+                title={hasOpenAuction ? '前往坊市（秘境拍卖会正在开拍）' : '前往修仙坊市交易与寄拍'}
+                onClick={() => setIsMarketOpen(true)}
+              >
+                <span className="jy-rail-icon" aria-hidden="true">🏮</span>
+                <span className="jy-rail-label">坊市</span>
+                {hasOpenAuction && (
+                  <span
+                    aria-label="拍卖会开拍中"
+                    style={{
+                      position: 'absolute',
+                      top: 4,
+                      right: 4,
+                      width: 7,
+                      height: 7,
+                      borderRadius: '50%',
+                      background: '#b91c1c',
+                      boxShadow: '0 0 0 1.5px var(--jy-bg-paper, #f7f1e3)'
+                    }}
+                  />
+                )}
               </button>
             )}
           </nav>
@@ -2368,6 +2491,27 @@ function App() {
           }
         }}
       />
+
+      {/* Xianxia Market & Auction Modal */}
+      {showMarketEntry && (
+        <MarketModal
+          isOpen={isMarketOpen}
+          onClose={() => setIsMarketOpen(false)}
+          gameState={gameState}
+          story={activeStoryDetail}
+          onBuyListing={handleBuyMarketListing}
+          onSellAsset={handleSellMarketAsset}
+          onBidAuction={handleBidAuctionLot}
+          onPassAuction={handlePassAuctionLot}
+          onConsignAuction={handleConsignAuctionLot}
+          onHaggleInsert={(promptText) => {
+            setActionInput(promptText);
+            setIsMarketOpen(false);
+            setTimeout(() => actionInputRef.current?.focus?.(), 60);
+          }}
+          busy={marketBusy}
+        />
+      )}
 
       {/* Story Switcher Modal */}
       <StorySwitcherModal

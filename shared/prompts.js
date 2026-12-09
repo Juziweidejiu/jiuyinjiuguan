@@ -16,6 +16,7 @@ import {
 } from './fanrenCompendium.js';
 import { getStoryWorldMap, buildWorldMapPromptBlock } from './worldMap.js';
 import { formatActiveNpcPouchPromptBlock } from './npcPouch.js';
+import { formatMarketPromptBlock } from './marketEngine.js';
 
 const formatPriceTag = (item, lookup) => {
   if (!item) return '';
@@ -178,6 +179,11 @@ export const buildDirectorPromptPayload = ({
   const dossierBudgetNotice = dossierEnabled ? `\n${buildDossierRuleBudgetBlock(gameState, story)}\n` : '';
   const npcPouchBlock = formatActiveNpcPouchPromptBlock(gameState, story);
   const npcPouchNotice = npcPouchBlock ? `\n${npcPouchBlock}\n` : '';
+  const marketStateInput = (gameState && !gameState.storyId && !gameState.genre && story)
+    ? { ...gameState, storyId: story.id, genre: story.genre }
+    : gameState;
+  const marketBlock = formatMarketPromptBlock(marketStateInput);
+  const marketNotice = marketBlock ? `\n${marketBlock}\n` : '';
   const pendingEvents = Array.isArray(gameState?.pendingItemEvents)
     ? gameState.pendingItemEvents.map((e) => (typeof e === 'string' ? e.trim() : (e?.summary || e?.text || '').trim())).filter(Boolean)
     : [];
@@ -220,7 +226,7 @@ export const buildDirectorPromptPayload = ({
 【当前玩家属性数值】：${JSON.stringify(gameState?.playerAttributes || {})}
 【当前玩家属性上限】：${JSON.stringify(gameState?.playerAttributeMax || {})}
 【当前NPC列表及各角色状态/好感度】：${JSON.stringify(gameState?.npcs || {})}
-${triggersNotice}${chaosNotice}${mapNotice}${compendiumNotice}${dossierBudgetNotice}${npcPouchNotice}${pendingItemNotice}
+${triggersNotice}${chaosNotice}${mapNotice}${compendiumNotice}${dossierBudgetNotice}${npcPouchNotice}${marketNotice}${pendingItemNotice}
 请扮演游戏 GM，根据当前故事背景、环境时空地点、玩家属性、NPC状态、历史记录以及玩家最新的自由输入行动或对话，生动而富有沉浸感地推动故事剧情发展。
 要求：
 1. 生成接下来的故事叙述 (storyText)。叙述需严格符合当前的时间、地点、在场角色以及主角的状态。

@@ -7,7 +7,12 @@ import {
   plantStandaloneAbodeHerb,
   harvestStandaloneAbodeHerb,
   promoteOfflineCodexEntry,
-  getOfflineCodexOverlay
+  getOfflineCodexOverlay,
+  buyOfflineMarketListing,
+  sellOfflineDossierAsset,
+  bidOfflineAuctionLot,
+  passOfflineAuctionLot,
+  consignOfflineAuctionLot
 } from './standaloneEngine';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
@@ -312,3 +317,171 @@ export const harvestAbodeHerbClient = async ({ gameState, slotIndex, standaloneM
     return runOffline(true);
   }
 };
+
+const runMarketClientAction = async ({
+  url,
+  payload,
+  storyId,
+  gameState,
+  isOffline = false,
+  standaloneMode = false,
+  saveContext = null,
+  offlineRunner,
+  fallbackError
+}) => {
+  if (!gameState) {
+    return { ok: false, gameState: null, eventSummary: '', error: fallbackError, fallbackToStandalone: false };
+  }
+  const effectiveStoryId = storyId || saveContext?.storyId || gameState.storyId || '';
+  const offline = Boolean(isOffline || standaloneMode);
+  const runOffline = (fallbackToStandalone) => {
+    const res = offlineRunner(gameState);
+    if (!res?.ok) {
+      return {
+        ok: false,
+        gameState: res?.gameState || null,
+        eventSummary: '',
+        error: res?.error || res?.reason || fallbackError,
+        fallbackToStandalone
+      };
+    }
+    return {
+      ...res,
+      ok: true,
+      gameState: res.gameState,
+      eventSummary: res.eventSummary || res.message || '',
+      error: '',
+      fallbackToStandalone
+    };
+  };
+  if (offline) return runOffline(false);
+  try {
+    const res = await postWithSaveRetry(
+      url,
+      { storyId: effectiveStoryId, ...payload },
+      { ...(saveContext || {}), storyId: effectiveStoryId, gameState }
+    );
+    const data = await res.json();
+    if (!res.ok || !data?.ok || !data?.gameState) {
+      return {
+        ok: false,
+        gameState: null,
+        eventSummary: '',
+        error: data?.error || data?.reason || fallbackError,
+        fallbackToStandalone: false
+      };
+    }
+    return {
+      ...data,
+      ok: true,
+      gameState: data.gameState,
+      eventSummary: data.eventSummary || data.message || '',
+      error: '',
+      fallbackToStandalone: false
+    };
+  } catch {
+    return runOffline(true);
+  }
+};
+
+export const buyMarketListingClient = async ({
+  storyId,
+  gameState,
+  shopId,
+  listingId,
+  qty = 1,
+  isOffline = false,
+  standaloneMode = false,
+  saveContext = null
+} = {}) => runMarketClientAction({
+  url: '/api/game/market/buy',
+  payload: { shopId, listingId, qty },
+  storyId,
+  gameState,
+  isOffline,
+  standaloneMode,
+  saveContext,
+  offlineRunner: (state) => buyOfflineMarketListing(state, { shopId, listingId, qty }),
+  fallbackError: '购买坊市商品失败'
+});
+
+export const sellMarketAssetClient = async ({
+  storyId,
+  gameState,
+  shopId,
+  assetType,
+  assetId,
+  qty = 1,
+  isOffline = false,
+  standaloneMode = false,
+  saveContext = null
+} = {}) => runMarketClientAction({
+  url: '/api/game/market/sell',
+  payload: { shopId, assetType, assetId, qty },
+  storyId,
+  gameState,
+  isOffline,
+  standaloneMode,
+  saveContext,
+  offlineRunner: (state) => sellOfflineDossierAsset(state, { shopId, assetType, assetId, qty }),
+  fallbackError: '出售储物袋物品失败'
+});
+
+export const bidAuctionLotClient = async ({
+  storyId,
+  gameState,
+  lotId,
+  bidAmount,
+  isOffline = false,
+  standaloneMode = false,
+  saveContext = null
+} = {}) => runMarketClientAction({
+  url: '/api/game/market/auction/bid',
+  payload: { lotId, bidAmount },
+  storyId,
+  gameState,
+  isOffline,
+  standaloneMode,
+  saveContext,
+  offlineRunner: (state) => bidOfflineAuctionLot(state, { lotId, bidAmount }),
+  fallbackError: '拍卖竞价失败'
+});
+
+export const passAuctionLotClient = async ({
+  storyId,
+  gameState,
+  lotId,
+  isOffline = false,
+  standaloneMode = false,
+  saveContext = null
+} = {}) => runMarketClientAction({
+  url: '/api/game/market/auction/pass',
+  payload: { lotId },
+  storyId,
+  gameState,
+  isOffline,
+  standaloneMode,
+  saveContext,
+  offlineRunner: (state) => passOfflineAuctionLot(state, { lotId }),
+  fallbackError: '放弃拍品失败'
+});
+
+export const consignAuctionLotClient = async ({
+  storyId,
+  gameState,
+  assetType,
+  assetId,
+  isOffline = false,
+  standaloneMode = false,
+  saveContext = null
+} = {}) => runMarketClientAction({
+  url: '/api/game/market/auction/consign',
+  payload: { assetType, assetId },
+  storyId,
+  gameState,
+  isOffline,
+  standaloneMode,
+  saveContext,
+  offlineRunner: (state) => consignOfflineAuctionLot(state, { assetType, assetId }),
+  fallbackError: '寄拍登记失败'
+});

@@ -20,6 +20,7 @@
 | `shared/prompts.js` | 双端同构 Prompt 模板拼装（实时账本/百艺/图谱/待炼化药力预算块、Director 导演上下文与 Tracker 追踪器载荷） | `buildDossierRuleBudgetBlock`、`buildDirectorPromptPayload`、`buildTrackerDossierSummary`、`buildTrackerPromptPayload` |
 | `shared/worldMap.js` | 双端同构世界/区域舆图单源引擎（《五方山河图》5 大域、松川 9 节点、14 条拓扑边、4 类动态秘境、老存档懒迁移、自由文本归口与防幻觉地理 Prompt 预算） | `FANREN_WORLD_MAP`、`getStoryWorldMap`、`createInitialMapState`、`sanitizeMapState`、`resolveLocationNode`、`computeSecretSiteStates`、`getNodeAlerts`、`computeTravelEstimate`、`buildWorldMapPromptBlock`、`formatTravelActionText` |
 | `shared/npcPouch.js` | 双端同构修仙修士佩器与储物袋单源引擎（五档境界攻防基准、确定性明面佩器与储物袋生成、老存档幂等补全、神识探查门槛、缴获/交易扣减与在场实账 Prompt 注入） | `NPC_TIER_BASE_COMBAT`、`generateNpcLoadout`、`ensureNpcLoadout`、`getNpcCombatProfile`、`canInspectNpcPouch`、`deductNpcPouchItems`、`formatActiveNpcPouchPromptBlock` |
+| `shared/marketEngine.js` | 双端同构修仙坊市/百宝阁/流动地摊/地下鬼市/拍卖会核心引擎（7 商铺回合制补货上新、好感/宗门收购折算、带印战利品鬼市销赃、拍卖会预展/竞价/寄拍状态机与 Prompt 硬约束） | `MARKET_SHOP_DEFS`、`isMarketEnabledStory`、`createInitialMarketState`、`sanitizeMarketState`、`advanceMarketTurn`、`getNodeMarkets`、`computeSellPrice`、`buyMarketListing`、`sellDossierAsset`、`placeAuctionBid`、`passAuctionLot`、`consignAuctionLot`、`claimAuctionPayout`、`formatMarketPromptBlock`、`consumePendingMarketEvents` |
 
 ---
 
@@ -55,6 +56,7 @@
 | `client/src/utils/dossierEngine.js` | `shared/dossierEngine.js` 的 1 行薄转发壳（`export * from '../../../shared/dossierEngine.js'`，严禁在此写业务） | 转发 `shared/dossierEngine.js` 全量导出 |
 | `client/src/utils/worldMap.js` | `shared/worldMap.js` 的 1 行薄转发壳（`export * from '../../../shared/worldMap.js'`，严禁在此写业务） | 转发 `shared/worldMap.js` 全量导出 |
 | `client/src/utils/npcPouch.js` | `shared/npcPouch.js` 的 1 行薄转发壳（`export * from '../../../shared/npcPouch.js'`，严禁在此写业务） | 转发 `shared/npcPouch.js` 全量导出 |
+| `client/src/utils/marketEngine.js` | `shared/marketEngine.js` 的 1 行薄转发壳（`export * from '../../../shared/marketEngine.js'`，严禁在此写业务） | 转发 `shared/marketEngine.js` 全量导出 |
 | `client/src/utils/storage.js` | 浏览器本地配置（API/Tracker/ComfyUI/TTS/主题/字体字号）读写与自动纠偏 | `getStoredLLMConfig`、`saveLLMConfig`、`fetchAndSyncConfig`、`TTS_PROVIDER_DEFAULTS`、`DEFAULT_TTS_CONFIG`、`normalizeTtsConfig` |
 | `client/src/utils/ttsSegmenter.js` | 叙事文本 Markdown 剥离与旁白（`narrator`）/对白（`dialogue`）双声线语音切片器 | `cleanNarrativeForTts`、`segmentNarrativeToVoiceChunks` |
 | `client/src/utils/ttsPlayer.js` | 双声线并发预加载音频队列播放器（代理优先自动回落直连、手势解锁、`AbortController` 停播与对象 URL 释放） | `resolveChunkVoice`、`buildDirectTtsRequest`、`createTtsPlayer`、`ttsPlayer` |
@@ -69,6 +71,8 @@
 | `client/src/App.jsx` | 主舞台精简接线层（UI 2.0 沉浸书案布局：左侧竖排卷签导航轨与可折叠面板、剧情消息流、右侧世局与迷你舆图、手机 5 键导航、ComfyUI 生图与 TTS 播控） | `App`、`READING_FONT_MODES` |
 | `client/src/components/DeskTopBar.jsx` | UI 2.0 极简 48px 顶部栏组件（卷名印章、可点定位胶囊直达舆图、高频按钮与「书案」收纳下拉菜单） | `DeskTopBar` |
 | `client/src/components/WorldMapModal.jsx` | 《五方山河图》居中可交互舆图大浮层（五方总览↔松川详图切换、宋画水墨底图与 SVG 优雅降级、节点/路径/动态秘境/洞府标与地标签卡启程回填） | `WorldMapModal` |
+| `client/src/components/MarketModal.jsx` | 修仙坊市百宝弹窗（本地置顶与异地只阅商铺切换、常驻底货/定时特货倒计时、一键购入与议价回填、出售变现与鬼市销赃、内嵌拍卖会页签） | `MarketModal` |
+| `client/src/components/AuctionPanel.jsx` | 修仙拍卖会预展与确定性竞价面板（青松小拍/沧溟大拍倒计时、行囊珍品寄拍、NPC 叫价动态记录与 `+5/+10/+20` 加价/放弃落槌） | `AuctionPanel` |
 | `client/src/components/MiniMapCard.jsx` | 右侧栏顶部迷你松川缩略舆图卡（展示当前节点、直连邻近点与秘境预警，点击展开《五方山河图》） | `MiniMapCard` |
 | `client/src/components/LoadGameModal.jsx` | 游戏存档管理器弹窗组件（展示本地/云端存档列表，支持一键读档与删除存档） | `LoadGameModal` |
 | `client/src/components/StorySwitcherModal.jsx` | 剧本切换与 Markdown 剧本导入弹窗组件（剧本列表、当前存档衔接、新开冒险、导入校验与跳转工坊） | `StorySwitcherModal` |

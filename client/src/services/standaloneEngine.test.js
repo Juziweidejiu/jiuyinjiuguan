@@ -22,7 +22,12 @@ import {
   deleteOfflineCodexEntry,
   deployStandaloneAbodeFormation,
   plantStandaloneAbodeHerb,
-  harvestStandaloneAbodeHerb
+  harvestStandaloneAbodeHerb,
+  buyOfflineMarketListing,
+  sellOfflineDossierAsset,
+  bidOfflineAuctionLot,
+  passOfflineAuctionLot,
+  consignOfflineAuctionLot
 } from './standaloneEngine';
 import { createEmptyPlayerDossier } from '../utils/dossierEngine';
 import * as clientChaosEngine from '../utils/chaosEngine';
@@ -1548,5 +1553,174 @@ describe('standaloneEngine', () => {
 
     expect(res.gameState.playerAttributes.lingli).toBe(4);
     expect(capturedBody).toContain('灵力不足（需 6 点），未能临阵祭出储物袋法器【金蚨子母刃】');
+  });
+});
+
+describe('FEAT-015 离线坊市与拍卖结算', () => {
+  it('supports offline market buy and sell with silver, stock, dossier and eventSummary updates', () => {
+    const xianxiaStory = getStoryDetail('fanren_xiuxian');
+    const { gameState } = initGameState(xianxiaStory);
+    expect(gameState.marketState).toBeDefined();
+    expect(gameState.marketState.shops?.qingsong_baibaoge).toBeDefined();
+
+    gameState.currentLocation = '青松坊市';
+    gameState.playerAttributes.silver = 200;
+
+    const shop = gameState.marketState.shops.qingsong_baibaoge;
+    const listing = shop.staples.find((l) => l.stock > 0 && l.entryType === 'item') || shop.staples[0];
+    expect(listing).toBeDefined();
+
+    const buyRes = buyOfflineMarketListing(gameState, {
+      shopId: 'qingsong_baibaoge',
+      listingId: listing.listingId,
+      qty: 1
+    });
+
+    expect(buyRes.ok).toBe(true);
+    expect(buyRes.error).toBe('');
+    expect(buyRes.eventSummary).toContain(listing.name);
+    expect(buyRes.gameState.playerAttributes.silver).toBe(200 - listing.price);
+    const updatedListing = buyRes.gameState.marketState.shops.qingsong_baibaoge.staples.find(
+      (l) => l.listingId === listing.listingId
+    );
+    expect(updatedListing.stock).toBe(listing.stock - 1);
+    expect(buyRes.gameState.marketState.pendingMarketEvents.length).toBeGreaterThan(0);
+
+    const purchasedItem = buyRes.gameState.playerDossier.bag.items.find((it) => it.name === listing.name);
+    const purchasedGear = buyRes.gameState.playerDossier.bag.gears.find((g) => g.name === listing.name);
+    const assetType = purchasedItem ? 'item' : 'gear';
+    const assetId = purchasedItem ? purchasedItem.id : purchasedGear?.id;
+    expect(assetId).toBeTruthy();
+
+    const silverBeforeSell = buyRes.gameState.playerAttributes.silver;
+    const sellRes = sellOfflineDossierAsset(buyRes.gameState, {
+      shopId: 'qingsong_baibaoge',
+      assetType,
+      assetId,
+      qty: 1
+    });
+
+    expect(sellRes.ok).toBe(true);
+    expect(sellRes.error).toBe('');
+    expect(sellRes.eventSummary).toContain('售出');
+    expect(sellRes.gameState.playerAttributes.silver).toBeGreaterThan(silverBeforeSell);
+  });
+
+  it('supports offline auction bidding and passing during open phase', () => {
+    const xianxiaStory = getStoryDetail('fanren_xiuxian');
+    const { gameState } = initGameState(xianxiaStory);
+    const auction = gameState.marketState.auction;
+    auction.phase = 'open';
+    gameState.turnCount = auction.openTurn;
+    gameState.currentLocation = auction.venueName;
+    gameState.playerAttributes.silver = 5000;
+
+    const firstLot = auction.lots[0];
+    const secondLot = auction.lots[1];
+    expect(firstLot).toBeDefined();
+    expect(secondLot).toBeDefined();
+
+    const maxNpcBid = Math.max(
+      firstLot.startingPrice,
+      ...(firstLot.bidders || []).map((b) => Number(b.maxBid) || 0)
+    );
+    const winningBid = maxNpcBid + firstLot.minStep;
+
+    const bidRes = bidOfflineAuctionLot(gameState, {
+      lotId: firstLot.lotId,
+      bidAmount: winningBid
+    });
+
+    expect(bidRes.ok).toBe(true);
+    expect(bidRes.won).toBe(true);
+    expect(bidRes.eventSummary).toContain(firstLot.name);
+    expect(bidRes.gameState.playerAttributes.silver).toBe(5000 - winningBid);
+    expect(bidRes.gameState.marketState.auction.lots[0].status).toBe('sold');
+    expect(bidRes.gameState.marketState.auction.lots[0].winner).toBe('主角');
+
+    const passRes = passOfflineAuctionLot(bidRes.gameState, {
+      lotId: secondLot.lotId
+    });
+
+    expect(passRes.ok).toBe(true);
+    expect(passRes.error).toBe('');
+    expect(passRes.eventSummary.length).toBeGreaterThan(0);
+    expect(['sold', 'passed']).toContain(passRes.gameState.marketState.auction.lots[1].status);
+  });
+
+  it('advances market turn in executeAction, auto-claims consignment payout, and consumes old market events', async () => {
+    const xianxiaStory = getStoryDetail('fanren_xiuxian');
+    const { gameState } = initGameState(xianxiaStory);
+    gameState.currentLocation = '青松坊市';
+    gameState.playerAttributes.silver = 50;
+    gameState.playerDossier.bag.gears.push({
+      id: 'eq_test_consign_blade',
+      name: '青云飞剑',
+      slot: 'weapon',
+      tier: '上品法器',
+      atk: 14,
+      def: 2,
+      basePrice: 120,
+      traits: ['锋锐']
+    });
+
+    const consignRes = consignOfflineAuctionLot(gameState, {
+      assetType: 'gear',
+      assetId: 'eq_test_consign_blade'
+    });
+    expect(consignRes.ok).toBe(true);
+    expect(consignRes.gameState.marketState.pendingMarketEvents.length).toBeGreaterThan(0);
+
+    // 将回合推进到当前拍卖会 closeTurn，下一次 executeAction（turnCount = closeTurn + 1）将触发结拍并自动领款
+    const nextState = consignRes.gameState;
+    nextState.turnCount = nextState.marketState.auction.closeTurn;
+
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              storyText: '坊市钟声回荡，本期拍卖会顺利落幕。',
+              nextSuggestedChoices: ['清点灵石', '前往坊市']
+            })
+          }
+        }]
+      })
+    })));
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+
+    const actionRes = await executeAction({
+      playerInput: '在茶楼静候拍卖会散场消息',
+      gameState: nextState,
+      story: xianxiaStory,
+      config: { apiKey: 'test-key', baseUrl: 'https://mock.local/v1', modelName: 'mock-model' }
+    });
+
+    expect(actionRes.isFallback).toBe(false);
+    expect(actionRes.gameState.marketState.pendingPayoutSilver).toBe(0);
+    expect(actionRes.gameState.playerAttributes.silver).toBeGreaterThan(50);
+    // 上回合寄拍事件已被消费，本回合只保留新产生的寄拍成交结算事件
+    expect(actionRes.gameState.marketState.pendingMarketEvents.every((ev) => !ev.includes('寄拍于'))).toBe(true);
+    expect(actionRes.gameState.marketState.pendingMarketEvents.some((ev) => ev.includes('青云飞剑'))).toBe(true);
+  });
+
+  it('keeps wuxia stories completely untouched with zero market intrusion', () => {
+    const wuxiaStory = getStoryDetail('wuxia');
+    const { gameState } = initGameState(wuxiaStory);
+    expect(gameState.marketState).toBeUndefined();
+
+    const buyRes = buyOfflineMarketListing(gameState, { shopId: 'qingsong_baibaoge', listingId: 'any', qty: 1 });
+    const sellRes = sellOfflineDossierAsset(gameState, { shopId: 'qingsong_baibaoge', assetType: 'item', assetId: 'any', qty: 1 });
+    const bidRes = bidOfflineAuctionLot(gameState, { lotId: 'any', bidAmount: 100 });
+    const passRes = passOfflineAuctionLot(gameState, { lotId: 'any' });
+    const consignRes = consignOfflineAuctionLot(gameState, { assetType: 'item', assetId: 'any' });
+
+    for (const res of [buyRes, sellRes, bidRes, passRes, consignRes]) {
+      expect(res.ok).toBe(false);
+      expect(res.error).toBeTruthy();
+      expect(res.gameState.marketState).toBeUndefined();
+    }
   });
 });

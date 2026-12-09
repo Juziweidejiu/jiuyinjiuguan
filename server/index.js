@@ -81,6 +81,18 @@ import {
   resolveLocationNode,
   sanitizeMapState
 } from '../shared/worldMap.js';
+import {
+  isMarketEnabledStory,
+  sanitizeMarketState,
+  advanceMarketTurn,
+  buyMarketListing,
+  sellDossierAsset,
+  placeAuctionBid,
+  passAuctionLot,
+  consignAuctionLot,
+  claimAuctionPayout,
+  consumePendingMarketEvents
+} from '../shared/marketEngine.js';
 export { getEffectiveAttrMax, applyAttributeMaxChanges };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -339,6 +351,9 @@ app.post('/api/game/init', (req, res) => {
         }
       });
     }
+    if (isMarketEnabledStory(story, finalInitGameState)) {
+      finalInitGameState.marketState = sanitizeMarketState(finalInitGameState.marketState, finalInitGameState);
+    }
 
     res.json({
       gameState: finalInitGameState,
@@ -422,8 +437,14 @@ app.get('/api/game/save/:storyId', (req, res) => {
     if (save && typeof save === 'object') {
       if (save.gameState && typeof save.gameState === 'object' && isXianxiaStory(null, save.gameState)) {
         save.gameState = ensureXianxiaAbode(syncXianxiaNeigongLayers(save.gameState, fanrenLookup));
+        if (isMarketEnabledStory(null, save.gameState)) {
+          save.gameState.marketState = sanitizeMarketState(save.gameState.marketState, save.gameState);
+        }
       } else if (isXianxiaStory(null, save)) {
         const synced = ensureXianxiaAbode(syncXianxiaNeigongLayers(save, fanrenLookup));
+        if (isMarketEnabledStory(null, synced)) {
+          synced.marketState = sanitizeMarketState(synced.marketState, synced);
+        }
         return res.json({ save: synced });
       }
     }
@@ -893,6 +914,118 @@ app.post('/api/abode/harvest', (req, res) => {
     return res.status(500).json({ ok: false, error: error.message });
   }
 });
+
+// --- Deterministic Market & Auction API Endpoints (Xianxia) ---
+const handleMarketAction = (req, res, executeFn) => {
+  try {
+    const body = req.body || {};
+    const rawStoryId = body.storyId || body.gameState?.storyId;
+    if (!rawStoryId || typeof rawStoryId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(rawStoryId)) {
+      return res.status(400).json({ ok: false, gameState: null, eventSummary: '', error: 'Invalid storyId' });
+    }
+
+    const savePath = path.join(SAVES_DIR, `${rawStoryId}.json`);
+    const hasSaveFile = fs.existsSync(savePath);
+    let rawSave = null;
+    let hasWrapper = false;
+    let currentGameState = null;
+
+    if (hasSaveFile) {
+      rawSave = JSON.parse(fs.readFileSync(savePath, 'utf-8'));
+      hasWrapper = Boolean(rawSave && typeof rawSave === 'object' && rawSave.gameState && typeof rawSave.gameState === 'object');
+      currentGameState = hasWrapper ? rawSave.gameState : rawSave;
+    } else if (body.gameState && typeof body.gameState === 'object' && !Array.isArray(body.gameState)) {
+      currentGameState = JSON.parse(JSON.stringify(body.gameState));
+    } else {
+      return res.status(404).json({ ok: false, gameState: null, eventSummary: '', error: 'Save not found' });
+    }
+
+    if (!currentGameState || typeof currentGameState !== 'object') {
+      return res.status(404).json({ ok: false, gameState: null, eventSummary: '', error: 'Save not found' });
+    }
+
+    const story = loadStoryFile(currentGameState.storyId || rawStoryId);
+    if (!isMarketEnabledStory(story, currentGameState)) {
+      return res.status(400).json({
+        ok: false,
+        gameState: currentGameState,
+        eventSummary: '',
+        error: '当前剧本未启用坊市与拍卖会系统'
+      });
+    }
+
+    let workingState = {
+      ...currentGameState,
+      storyId: currentGameState.storyId || story?.id || rawStoryId,
+      ...(story?.genre && !currentGameState.genre ? { genre: story.genre } : {})
+    };
+    workingState.marketState = sanitizeMarketState(workingState.marketState, workingState);
+    if (workingState.marketState?.pendingPayoutSilver > 0) {
+      const payoutRes = claimAuctionPayout(workingState);
+      if (payoutRes.ok && payoutRes.gameState) {
+        workingState = payoutRes.gameState;
+      }
+    }
+
+    const result = executeFn(workingState, body);
+    if (!result || !result.ok) {
+      return res.status(400).json({
+        ok: false,
+        gameState: currentGameState,
+        eventSummary: '',
+        error: result?.reason || result?.error || '交易操作失败'
+      });
+    }
+
+    const nextGameState = result.gameState || workingState;
+    if (hasSaveFile) {
+      const nextPayload = hasWrapper
+        ? { ...rawSave, gameState: nextGameState, playerAttributes: nextGameState.playerAttributes, savedAt: new Date().toISOString() }
+        : nextGameState;
+      fs.writeFileSync(savePath, JSON.stringify(nextPayload, null, 2), 'utf-8');
+    }
+
+    return res.json({
+      ...result,
+      ok: true,
+      gameState: nextGameState,
+      eventSummary: result.message || '',
+      error: null
+    });
+  } catch (error) {
+    return res.status(500).json({ ok: false, gameState: null, eventSummary: '', error: error.message });
+  }
+};
+
+app.post('/api/game/market/buy', (req, res) => handleMarketAction(
+  req,
+  res,
+  (state, { shopId, listingId, qty }) => buyMarketListing(state, { shopId, listingId, qty })
+));
+
+app.post('/api/game/market/sell', (req, res) => handleMarketAction(
+  req,
+  res,
+  (state, { shopId, assetType, assetId, qty }) => sellDossierAsset(state, { shopId, assetType, assetId, qty })
+));
+
+app.post('/api/game/market/auction/bid', (req, res) => handleMarketAction(
+  req,
+  res,
+  (state, { lotId, bidAmount }) => placeAuctionBid(state, { lotId, bidAmount })
+));
+
+app.post('/api/game/market/auction/pass', (req, res) => handleMarketAction(
+  req,
+  res,
+  (state, { lotId }) => passAuctionLot(state, { lotId })
+));
+
+app.post('/api/game/market/auction/consign', (req, res) => handleMarketAction(
+  req,
+  res,
+  (state, { assetType, assetId }) => consignAuctionLot(state, { assetType, assetId })
+));
 
 // API: Codex Overlay CRUD endpoints
 app.get('/api/codex/:storyId', (req, res) => {
@@ -2247,6 +2380,18 @@ app.post('/api/game/action', async (req, res) => {
       }
     };
 
+    const settleMarketAfterTurn = () => {
+      if (!isMarketEnabledStory(story, currentGameState)) return;
+      const consumedMarket = consumePendingMarketEvents(currentGameState.marketState);
+      currentGameState.marketState = advanceMarketTurn(consumedMarket, currentGameState);
+      if (currentGameState.marketState?.pendingPayoutSilver > 0) {
+        const payoutRes = claimAuctionPayout(currentGameState);
+        if (payoutRes.ok && payoutRes.gameState) {
+          currentGameState = payoutRes.gameState;
+        }
+      }
+    };
+
     const appendDirectorHistory = ({ content, imagePrompt = '', clockResult }) => {
       const hasChaosMeta = Boolean(
         fateResult?.requiresRoll ||
@@ -2488,6 +2633,7 @@ app.post('/api/game/action', async (req, res) => {
         turnCount: nextTurnCount
       });
       syncTurbulenceState(finalClockResult);
+      settleMarketAfterTurn();
 
       if (guardedDirector.newNpc && typeof guardedDirector.newNpc === 'object' && guardedDirector.newNpc.id && guardedDirector.newNpc.name) {
         const { id, name, description, status, disposition, stanceIntent } = guardedDirector.newNpc;
@@ -2608,6 +2754,7 @@ app.post('/api/game/action', async (req, res) => {
       turnCount: nextTurnCount
     });
     syncTurbulenceState(finalClockResult);
+    settleMarketAfterTurn();
 
     const isTest = process.env.NODE_ENV === 'test';
     const reasonSuffix = (fallbackReason && !isTest) ? ` [调试详情: ${fallbackReason}]` : '';
