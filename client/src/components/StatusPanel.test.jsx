@@ -2092,6 +2092,34 @@ describe('StatusPanel & NPC Inner OS', () => {
             category: 'curio',
             qty: 4,
             summary: '炼制低阶火系法器的常见灵材。'
+          },
+          {
+            id: 'it_curio_furnace',
+            name: '古修玄铁丹炉',
+            category: 'curio',
+            qty: 1,
+            summary: '古修遗留丹炉，不易炸炉。'
+          },
+          {
+            id: 'it_curio_letter',
+            name: '百药堂引荐信',
+            category: 'curio',
+            qty: 1,
+            summary: '许晚晴亲笔引荐信。'
+          },
+          {
+            id: 'it_curio_array',
+            name: '九宫微火阵盘',
+            category: 'curio',
+            qty: 1,
+            summary: '一阶极品防杀阵盘残具。'
+          },
+          {
+            id: 'it_curio_compass',
+            name: '定风罗盘',
+            category: 'curio',
+            qty: 1,
+            summary: '辨位寻路的实用奇物。'
           }
         ]
       },
@@ -2119,14 +2147,15 @@ describe('StatusPanel & NPC Inner OS', () => {
     expect(container.querySelectorAll('.jy-equipped-cell.is-empty-slot').length).toBe(2);
     expect(screen.getAllByText('+ 空位').length).toBe(2);
 
-    // 2) 6 个修仙分类页签均存在且件数正确
+    // 2) 7 个修仙分类页签均存在且件数正确（丹炉/引荐信/阵盘/罗盘归入「奇物」，不误判为丹药或灵材）
     const catTabs = Array.from(container.querySelectorAll('.jy-bag-cat-pill'));
     expect(catTabs.map((el) => el.textContent)).toEqual([
-      '全部5',
+      '全部9',
       '法器1',
       '丹药1',
       '符箓1',
       '玉简1',
+      '奇物4',
       '灵材1'
     ]);
 
@@ -2155,7 +2184,7 @@ describe('StatusPanel & NPC Inner OS', () => {
 
     // 切回「全部」，点选不同百宝格物品切换详情卡
     fireEvent.click(screen.getByRole('tab', { name: /全部/ }));
-    expect(container.querySelectorAll('.jy-bag-grid .jy-bag-cell').length).toBe(5);
+    expect(container.querySelectorAll('.jy-bag-grid .jy-bag-cell').length).toBe(9);
     fireEvent.click(screen.getByRole('button', { name: '查看「烈火符」' }));
     expect(container.querySelector('.jy-bag-detail-name')?.textContent).toBe('烈火符');
 

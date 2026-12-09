@@ -96,6 +96,7 @@ const XIANXIA_BAG_TABS = [
   { key: 'pill', label: '丹药' },
   { key: 'talisman', label: '符箓' },
   { key: 'manual', label: '玉简' },
+  { key: 'curio', label: '奇物' },
   { key: 'material', label: '灵材' }
 ];
 
@@ -107,7 +108,9 @@ const WUXIA_BAG_TABS = [
   { key: 'misc', label: '杂物' }
 ];
 
-const PILL_NAME_RE = /[丹散膏丸药露液乳茶]/;
+const CURIO_OBJECT_RE = /阵盘|阵旗|罗盘|丹炉|药炉|炉鼎|引荐信|推荐信|信函|信笺|密信|信物|信符|令牌|玉佩|储物袋|储物戒|香囊|残具|傀儡|法盘|禁制|透骨锥|暗器|飞针|灵具|印信|请帖|路引|手令/;
+const FORMATION_NAME_RE = /阵盘|阵旗|法盘|禁制/;
+const PILL_NAME_RE = /(?:丹|散|膏|丸|露|液|乳|茶|丹药|灵丹|药膏|药散|汤药|灵酒)$/;
 
 const resolveIsXianxia = ({ isXianxia, story, gameState, storyKey } = {}) => {
   if (typeof isXianxia === 'boolean') return isXianxia;
@@ -173,19 +176,26 @@ const classifyBagItem = (item, isXianxia) => {
   const name = typeof item?.name === 'string' ? item.name.trim() : '';
   if (isXianxia) {
     if (['manual', 'jade_slip', '玉简', '功法', '秘籍'].includes(cat)) return 'manual';
-    if (['talisman', '符箓'].includes(cat) || (cat === 'consumable' && name.includes('符'))) return 'talisman';
+    if (['formation', '阵盘'].includes(cat) || CURIO_OBJECT_RE.test(name)) return 'curio';
+    if (['talisman', '符箓'].includes(cat) || (name.includes('符') && !name.includes('信符'))) return 'talisman';
     if (['pill', 'elixir', '丹药', 'consumable'].includes(cat) || PILL_NAME_RE.test(name)) return 'pill';
     return 'material';
   }
   if (cat === 'manual') return 'manual';
+  if (CURIO_OBJECT_RE.test(name)) return 'misc';
   if (cat === 'consumable' || PILL_NAME_RE.test(name)) return 'pill';
   return 'misc';
 };
 
-const resolveItemStamp = (subCat, isXianxia) => {
+const resolveItemStamp = (subCat, isXianxia, itemName = '') => {
   if (subCat === 'pill') return { stamp: '丹', tone: 'jade' };
   if (subCat === 'talisman') return { stamp: '符', tone: 'crimson' };
   if (subCat === 'manual') return { stamp: isXianxia ? '简' : '籍', tone: 'indigo' };
+  if (subCat === 'curio') {
+    return FORMATION_NAME_RE.test(itemName)
+      ? { stamp: '阵', tone: 'gold' }
+      : { stamp: '奇', tone: 'gold' };
+  }
   return { stamp: isXianxia ? '材' : '物', tone: 'ochre' };
 };
 
@@ -420,7 +430,7 @@ export function DossierGearTab({
       const item = enrichEntryForDisplay('items', rawItem, isXianxia);
       const id = String(item.id || item.name || `item-${idx}`);
       const subCat = classifyBagItem(item, isXianxia);
-      const { stamp, tone } = resolveItemStamp(subCat, isXianxia);
+      const { stamp, tone } = resolveItemStamp(subCat, isXianxia, item.name);
       const qty = Number.isFinite(Number(item.qty)) ? Number(item.qty) : 1;
       entries.push({
         kind: 'bagItem',
@@ -612,7 +622,7 @@ export function DossierGearTab({
           <div className="jy-bag-detail-actions">
             {renderPromoteBtn('items', resolvedEntry.raw)}
             {renderDiscardBtn(resolvedEntry)}
-            {catMeta.actionText && (
+            {catMeta.actionText ? (
               <button
                 type="button"
                 className="jy-dossier-mini-btn jy-dossier-mini-btn-accent"
@@ -628,7 +638,17 @@ export function DossierGearTab({
               >
                 {catMeta.actionText}
               </button>
-            )}
+            ) : (isXianxia && resolvedEntry.subCat === 'curio' && typeof onQuickInsert === 'function' && (
+              <button
+                type="button"
+                className="jy-dossier-mini-btn jy-invoke-gear-btn"
+                title={`将「${item.name}」填入行动输入框以催动/使用`}
+                aria-label={`祭用「${item.name}」`}
+                onClick={() => onQuickInsert({ kind: 'item', item })}
+              >
+                祭用
+              </button>
+            ))}
           </div>
         </div>
       );
