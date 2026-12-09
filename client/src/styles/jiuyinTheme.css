@@ -4386,3 +4386,509 @@ html[data-theme="xuantan"] .jy-desk-dropdown {
   background: var(--jy-gold-soft);
   color: var(--jy-gold);
 }
+
+/* ==========================================================================
+   设置弹窗 UI 2.0 古卷书案风格（兼容苍黄古卷 & 玄檀泥金双主题）
+   ========================================================================== */
+.modal-content.settings-modal-content,
+.settings-modal-content {
+  width: min(94vw, 680px);
+  max-width: 680px;
+  max-height: 90vh;
+  max-height: 90dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--jy-bg-window);
+  border: 1px solid var(--jy-border-outer);
+  border-top: 8px solid #3a2616;
+  border-bottom: 6px solid #2b1b0f;
+  border-radius: 4px;
+  box-shadow: var(--jy-shadow-modal);
+  color: var(--jy-text-primary);
+}
+
+.settings-modal-content .modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1.25rem;
+  background: var(--jy-bg-paper-soft);
+  border-bottom: 1px solid var(--jy-border-inner);
+}
+
+.settings-modal-content .settings-tab-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex: 1;
+  min-width: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.settings-modal-content .settings-tab-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.settings-modal-content .settings-tab-btn {
+  background: transparent;
+  border: 1px solid var(--jy-border-outer);
+  color: var(--jy-text-secondary);
+  padding: 0.4rem 0.9rem;
+  border-radius: 999px;
+  font-family: var(--font-serif-cn);
+  font-size: 0.88rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.25;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: none;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.settings-modal-content .settings-tab-btn:hover {
+  background: var(--jy-bg-slot);
+  border-color: var(--jy-gold);
+  color: var(--jy-text-primary);
+}
+
+.settings-modal-content .settings-tab-btn.active,
+.settings-modal-content .settings-tab-btn.active:hover {
+  background: var(--jy-crimson);
+  border-color: var(--jy-crimson);
+  color: #faf6ee;
+  font-weight: 700;
+  box-shadow: 0 2px 8px var(--jy-crimson-soft);
+}
+
+.settings-modal-content .modal-close {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  line-height: 1;
+  color: var(--jy-text-secondary);
+  background: var(--jy-bg-paper);
+  border: 1px solid var(--jy-border-outer);
+  border-radius: 4px;
+}
+
+.settings-modal-content .modal-close:hover {
+  color: var(--jy-crimson);
+  border-color: var(--jy-crimson);
+  background: var(--jy-crimson-soft);
+}
+
+.settings-modal-content .settings-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1.05rem 1.25rem 1.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  background: var(--jy-bg-window);
+}
+
+/* 宣纸分组卡片 */
+.settings-card {
+  background: var(--jy-bg-paper);
+  border: 1px solid var(--jy-border-outer);
+  border-radius: 6px;
+  padding: 1rem 1.1rem;
+  box-shadow: var(--jy-shadow-card);
+}
+
+.settings-card .form-group {
+  margin-bottom: 0.8rem;
+}
+
+.settings-card .form-group:last-child {
+  margin-bottom: 0;
+}
+
+.settings-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.settings-card-header-spaced {
+  padding-bottom: 0.55rem;
+  margin-bottom: 0.75rem;
+  border-bottom: 1px solid var(--jy-border-inner);
+}
+
+.settings-card-body {
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px dashed var(--jy-border-inner);
+}
+
+/* 统一小节标题（左侧朱砂/松绿/泥金竖条 + 宋体深墨字） */
+.settings-section-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0 0 0.75rem 0;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--jy-border-inner);
+}
+
+.settings-card-header .settings-section-heading {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.settings-heading-bar {
+  width: 3px;
+  height: 15px;
+  border-radius: 2px;
+  background: var(--jy-crimson);
+  flex-shrink: 0;
+}
+
+.settings-heading-bar-jade {
+  background: var(--jy-jade);
+}
+
+.settings-heading-bar-gold {
+  background: var(--jy-gold);
+}
+
+.settings-heading-text {
+  margin: 0;
+  font-family: var(--font-serif-cn);
+  font-size: 0.96rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--jy-text-primary);
+}
+
+/* 兼容 TtsSettingsTab 内的旧小节标题，消除旧蓝紫色 */
+.settings-modal-content .settings-section-header {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 0.75rem 0;
+  padding-left: 0.5rem;
+  border-left: 3px solid var(--jy-crimson);
+  font-family: var(--font-serif-cn);
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--jy-text-primary);
+}
+
+.settings-modal-content .settings-hint-text {
+  color: var(--jy-text-muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  margin: 0 0 0.75rem 0;
+}
+
+/* 折叠卡片状态徽标与切换按钮 */
+.settings-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.settings-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.58rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  line-height: 1.3;
+  background: var(--jy-bg-slot);
+  border: 1px solid var(--jy-border-outer);
+  color: var(--jy-text-secondary);
+  white-space: nowrap;
+}
+
+.settings-status-badge.is-configured {
+  background: var(--jy-jade-soft);
+  border-color: var(--jy-jade);
+  color: var(--jy-jade);
+  font-weight: 600;
+}
+
+.settings-collapse-btn {
+  padding: 0.25rem 0.68rem;
+  border-radius: 4px;
+  font-size: 0.78rem;
+  font-family: var(--font-body-cn);
+  color: var(--jy-text-primary);
+  background: var(--jy-bg-paper-soft);
+  border: 1px solid var(--jy-border-outer);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.settings-collapse-btn:hover {
+  background: var(--jy-bg-slot);
+  border-color: var(--jy-gold);
+  color: var(--jy-text-primary);
+}
+
+/* 表单行与控件统一 */
+.settings-modal-content .hud-label {
+  color: var(--jy-text-secondary);
+  font-weight: 600;
+  font-size: 0.82rem;
+  margin-bottom: 0.35rem;
+}
+
+.settings-modal-content .hud-input,
+.settings-modal-content .hud-textarea {
+  background: var(--jy-bg-paper-soft);
+  border: 1px solid var(--jy-border-outer);
+  border-radius: 4px;
+  color: var(--jy-text-primary);
+}
+
+.settings-modal-content .hud-input:focus,
+.settings-modal-content .hud-textarea:focus {
+  border-color: var(--jy-gold);
+  box-shadow: 0 0 0 2px var(--jy-gold-soft);
+  outline: none;
+}
+
+.settings-input-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+
+.settings-toggle-secret-btn {
+  padding: 0.4rem 0.75rem;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.settings-preset-row {
+  display: flex;
+  gap: 0.55rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.settings-compact-number {
+  width: 92px;
+  flex-shrink: 0;
+}
+
+.settings-pill-group {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.settings-pill-btn {
+  background: var(--jy-bg-paper-soft);
+  border: 1px solid var(--jy-border-outer);
+  color: var(--jy-text-secondary);
+  border-radius: 4px;
+  padding: 0.3rem 0.62rem;
+  font-size: 0.78rem;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.settings-pill-btn:hover {
+  background: var(--jy-bg-slot);
+  border-color: var(--jy-gold);
+  color: var(--jy-text-primary);
+}
+
+.settings-pill-btn.is-active-jade {
+  background: var(--jy-jade-soft);
+  border-color: var(--jy-jade);
+  color: var(--jy-jade);
+  font-weight: 600;
+}
+
+.settings-pill-btn.is-active-gold {
+  background: var(--jy-gold-soft);
+  border-color: var(--jy-gold);
+  color: var(--jy-text-primary);
+  font-weight: 600;
+}
+
+.settings-pill-flex {
+  flex: 1 1 0;
+  text-align: center;
+}
+
+.settings-pill-xs {
+  font-size: 0.72rem;
+  padding: 0.18rem 0.42rem;
+}
+
+/* 阅读排版专用布局 */
+.settings-font-grid {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.3rem;
+  flex-wrap: wrap;
+}
+
+.settings-font-card {
+  flex: 1 1 160px;
+  text-align: left;
+  padding: 0.55rem 0.7rem;
+  border-radius: 5px;
+  background: var(--jy-bg-paper-soft);
+  border: 1px solid var(--jy-border-outer);
+  color: var(--jy-text-secondary);
+}
+
+.settings-font-card.is-active-gold {
+  background: var(--jy-gold-soft);
+  border-color: var(--jy-gold);
+  color: var(--jy-text-primary);
+}
+
+.settings-font-card-title {
+  font-weight: 700;
+  font-size: 0.85rem;
+  color: var(--jy-text-primary);
+}
+
+.settings-font-card.is-active-gold .settings-font-card-title {
+  color: var(--jy-crimson);
+}
+
+.settings-font-card-desc {
+  font-size: 0.74rem;
+  color: var(--jy-text-muted);
+  margin-top: 2px;
+}
+
+.settings-slider-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.4rem;
+}
+
+.settings-value-badge {
+  background: var(--jy-jade-soft);
+  border: 1px solid var(--jy-jade);
+  color: var(--jy-jade);
+  padding: 0.15rem 0.55rem;
+  border-radius: 4px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.settings-range-slider {
+  width: 100%;
+  accent-color: var(--jy-jade);
+}
+
+.settings-line-height-row {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.3rem;
+  flex-wrap: wrap;
+}
+
+.settings-preview-box {
+  background: var(--jy-bg-scene);
+  border: 1px solid var(--jy-border-outer);
+  border-radius: 5px;
+  padding: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* ComfyUI 模式与工具栏 */
+.settings-mode-tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.55rem;
+}
+
+.settings-toolbar-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.4rem;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.settings-modal-content .settings-guide-card {
+  background: var(--jy-bg-slot);
+  border: 1px solid var(--jy-border-outer);
+  border-radius: 4px;
+  padding: 0.55rem 0.75rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--jy-text-secondary);
+}
+
+/* 柔和底栏 */
+.settings-modal-content .modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  padding: 0.85rem 1.25rem;
+  background: var(--jy-bg-paper-soft);
+  border-top: 1px solid var(--jy-border-inner);
+}
+
+.settings-save-toast {
+  margin-right: auto;
+  color: var(--jy-jade);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .settings-modal-content .modal-header {
+    padding: 0.7rem 0.9rem;
+    gap: 0.5rem;
+  }
+
+  .settings-modal-content .settings-tab-nav {
+    gap: 0.35rem;
+  }
+
+  .settings-modal-content .settings-tab-btn {
+    padding: 0.34rem 0.72rem;
+    font-size: 0.8rem;
+  }
+
+  .settings-modal-content .settings-modal-body {
+    padding: 0.85rem 0.9rem 1.35rem;
+  }
+
+  .settings-card {
+    padding: 0.85rem 0.9rem;
+  }
+
+  .settings-modal-content .modal-footer {
+    padding: 0.75rem 0.9rem;
+  }
+}
