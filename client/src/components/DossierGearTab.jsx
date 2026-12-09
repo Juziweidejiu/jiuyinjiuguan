@@ -13,29 +13,9 @@ const WUXIA_EQUIP_SLOTS = [
   { key: 'accessory', label: '饰品' }
 ];
 
-const XIANXIA_EQUIP_SLOTS = [
-  { key: 'weapon', label: '攻伐法器' },
-  { key: 'armor', label: '护体法宝' },
-  { key: 'accessory', label: '灵饰法宝' }
-];
-
-const WUXIA_SLOT_LABELS = {
-  weapon: '兵刃',
-  armor: '护甲',
-  accessory: '饰品'
-};
-
-const XIANXIA_SLOT_LABELS = {
-  weapon: '攻伐法器',
-  armor: '护体法宝',
-  accessory: '灵饰法宝'
-};
-
-const GEAR_TIER_LABELS = {
-  寻常: '凡品',
-  精良: '良品',
-  传世: '奇珍'
-};
+const WUXIA_SLOT_LABELS = { weapon: '兵刃', armor: '护甲', accessory: '饰品' };
+const XIANXIA_SLOT_LABELS = { weapon: '攻伐法器', armor: '护体法宝', accessory: '灵饰法宝' };
+const GEAR_TIER_LABELS = { 寻常: '凡品', 精良: '良品', 传世: '奇珍' };
 
 const XIANXIA_TIER_ALIAS = {
   '1档·下品': '下品法器',
@@ -66,28 +46,21 @@ const XIANXIA_TIER_STYLES = {
   法宝: { color: 'var(--jy-crimson)', background: 'var(--jy-crimson-soft)', borderColor: 'var(--jy-crimson)', fontWeight: 700 }
 };
 
+const XIANXIA_TIER_TONE = {
+  下品法器: 'jade',
+  上品法器: 'indigo',
+  符宝: 'gold',
+  法宝: 'crimson'
+};
+
 const EFFECT_ATTR_LABELS = {
-  hp: '气血',
-  injury: '内伤',
-  neili: '内力',
-  comprehension: '悟性',
-  silver: '银两',
-  reputation: '声望',
-  karma: '善恶',
-  notoriety: '恶名'
+  hp: '气血', injury: '内伤', neili: '内力', comprehension: '悟性',
+  silver: '银两', reputation: '声望', karma: '善恶', notoriety: '恶名'
 };
 
 const XIANXIA_EFFECT_ATTR_LABELS = {
-  hp: '气血',
-  lingli: '灵力',
-  injury: '丹毒',
-  neili: '修为',
-  comprehension: '神识',
-  silver: '灵石',
-  lifespan: '寿元',
-  reputation: '道号声望',
-  karma: '煞气',
-  notoriety: '追杀风声'
+  hp: '气血', lingli: '灵力', injury: '丹毒', neili: '修为', comprehension: '神识',
+  silver: '灵石', lifespan: '寿元', reputation: '道号声望', karma: '煞气', notoriety: '追杀风声'
 };
 
 const ITEM_CATEGORY_META = {
@@ -117,6 +90,25 @@ const XIANXIA_ITEM_CATEGORY_META = {
   奇物: { label: '灵材奇物', actionText: null, actionTitle: '' }
 };
 
+const XIANXIA_BAG_TABS = [
+  { key: 'all', label: '全部' },
+  { key: 'gear', label: '法器' },
+  { key: 'pill', label: '丹药' },
+  { key: 'talisman', label: '符箓' },
+  { key: 'manual', label: '玉简' },
+  { key: 'material', label: '灵材' }
+];
+
+const WUXIA_BAG_TABS = [
+  { key: 'all', label: '全部' },
+  { key: 'gear', label: '器具' },
+  { key: 'pill', label: '丹药' },
+  { key: 'manual', label: '秘籍' },
+  { key: 'misc', label: '杂物' }
+];
+
+const PILL_NAME_RE = /[丹散膏丸药露液乳茶]/;
+
 const resolveIsXianxia = ({ isXianxia, story, gameState, storyKey } = {}) => {
   if (typeof isXianxia === 'boolean') return isXianxia;
   return Boolean(
@@ -140,7 +132,7 @@ const formatGearBonus = (bonus) => {
 };
 
 const resolveTierMeta = (tier, isXianxia) => {
-  if (!tier) return { label: '', dataTier: null, style: undefined };
+  if (!tier) return { label: '', dataTier: null, style: undefined, tone: 'gold' };
   const mappedXianxia = XIANXIA_TIER_STYLES[tier]
     ? tier
     : (isXianxia || XIANXIA_TIER_ALIAS[tier] ? XIANXIA_TIER_ALIAS[tier] : null);
@@ -152,13 +144,15 @@ const resolveTierMeta = (tier, isXianxia) => {
     return {
       label: mappedXianxia,
       dataTier: mappedXianxia,
-      style: XIANXIA_TIER_STYLES[mappedXianxia]
+      style: XIANXIA_TIER_STYLES[mappedXianxia],
+      tone: XIANXIA_TIER_TONE[mappedXianxia] || 'gold'
     };
   }
   return {
     label: GEAR_TIER_LABELS[tier] || tier,
     dataTier: null,
-    style: undefined
+    style: undefined,
+    tone: 'gold'
   };
 };
 
@@ -174,6 +168,44 @@ const isIdPromoted = (id, promotedCodexIds) => {
   return false;
 };
 
+const classifyBagItem = (item, isXianxia) => {
+  const cat = typeof item?.category === 'string' ? item.category.trim() : '';
+  const name = typeof item?.name === 'string' ? item.name.trim() : '';
+  if (isXianxia) {
+    if (['manual', 'jade_slip', '玉简', '功法', '秘籍'].includes(cat)) return 'manual';
+    if (['talisman', '符箓'].includes(cat) || (cat === 'consumable' && name.includes('符'))) return 'talisman';
+    if (['pill', 'elixir', '丹药', 'consumable'].includes(cat) || PILL_NAME_RE.test(name)) return 'pill';
+    return 'material';
+  }
+  if (cat === 'manual') return 'manual';
+  if (cat === 'consumable' || PILL_NAME_RE.test(name)) return 'pill';
+  return 'misc';
+};
+
+const resolveItemStamp = (subCat, isXianxia) => {
+  if (subCat === 'pill') return { stamp: '丹', tone: 'jade' };
+  if (subCat === 'talisman') return { stamp: '符', tone: 'crimson' };
+  if (subCat === 'manual') return { stamp: isXianxia ? '简' : '籍', tone: 'indigo' };
+  return { stamp: isXianxia ? '材' : '物', tone: 'ochre' };
+};
+
+const buildGearCompactBadge = (gear, isXianxia) => {
+  const s = gear?.stats && typeof gear.stats === 'object' ? gear.stats : null;
+  if (s) {
+    if (Number.isFinite(Number(s.atk)) && Number(s.atk) !== 0) return `${isXianxia ? '攻' : '劲'}${Number(s.atk)}`;
+    if (Number.isFinite(Number(s.def)) && Number(s.def) !== 0) return `防${Number(s.def)}`;
+    if (Number.isFinite(Number(s.rollMod)) && Number(s.rollMod) !== 0) return `斗${formatSigned(s.rollMod)}`;
+    if (Number.isFinite(Number(s.compBonus)) && Number(s.compBonus) !== 0) return `${isXianxia ? '识' : '悟'}${formatSigned(s.compBonus)}`;
+    if (Number.isFinite(Number(s.neiliBonus)) && Number(s.neiliBonus) !== 0) return `${isXianxia ? '法' : '内'}${formatSigned(s.neiliBonus)}`;
+    if (Number.isFinite(Number(s.maxHpBonus)) && Number(s.maxHpBonus) !== 0) return `血${formatSigned(s.maxHpBonus)}`;
+  }
+  if (!isXianxia && Number.isFinite(Number(gear?.gearBonus)) && Number(gear.gearBonus) !== 0) {
+    return `重+${Number(gear.gearBonus)}`;
+  }
+  const tierMeta = resolveTierMeta(gear?.tier, isXianxia);
+  return tierMeta.label ? tierMeta.label.slice(0, 2) : '';
+};
+
 const buildGearStatTags = (gear, isXianxia = false) => {
   const s = gear?.stats && typeof gear.stats === 'object' ? gear.stats : null;
   if (!s) return [];
@@ -181,26 +213,14 @@ const buildGearStatTags = (gear, isXianxia = false) => {
   if (s.weaponType) tags.push(s.weaponType);
   const numericMap = isXianxia
     ? [
-        ['atk', '攻'],
-        ['def', '护'],
-        ['maxHpBonus', '血'],
-        ['rollMod', '斗法'],
-        ['stealthMod', '敛息'],
-        ['neiliBonus', '法力'],
-        ['compBonus', '神识'],
-        ['karmaBonus', '煞气'],
-        ['notorietyMod', '风声']
+        ['atk', '攻'], ['def', '护'], ['maxHpBonus', '血'], ['rollMod', '斗法'],
+        ['stealthMod', '敛息'], ['neiliBonus', '法力'], ['compBonus', '神识'],
+        ['karmaBonus', '煞气'], ['notorietyMod', '风声']
       ]
     : [
-        ['atk', '劲'],
-        ['def', '护'],
-        ['maxHpBonus', '血'],
-        ['rollMod', '交手'],
-        ['stealthMod', '隐匿'],
-        ['neiliBonus', '内力'],
-        ['compBonus', '悟性'],
-        ['karmaBonus', '善恶'],
-        ['notorietyMod', '恶名']
+        ['atk', '劲'], ['def', '护'], ['maxHpBonus', '血'], ['rollMod', '交手'],
+        ['stealthMod', '隐匿'], ['neiliBonus', '内力'], ['compBonus', '悟性'],
+        ['karmaBonus', '善恶'], ['notorietyMod', '恶名']
       ];
   for (const [key, label] of numericMap) {
     const val = Number(s[key]);
@@ -278,11 +298,6 @@ const buildItemDescription = (item) => {
   return hint || summary || '';
 };
 
-const buildItemTooltip = (item) => {
-  const desc = buildItemDescription(item);
-  return desc || item.name;
-};
-
 export function DossierGearTab({
   equipment = {},
   bag = {},
@@ -302,6 +317,8 @@ export function DossierGearTab({
   isXianxia: isXianxiaProp
 }) {
   const [confirmDiscardId, setConfirmDiscardId] = useState(null);
+  const [activeCategory, setActiveCategory] = useState('all');
+  const [selectedEntry, setSelectedEntry] = useState(null);
 
   useEffect(() => {
     if (!confirmDiscardId) return undefined;
@@ -309,29 +326,154 @@ export function DossierGearTab({
     return () => clearTimeout(timer);
   }, [confirmDiscardId]);
 
+  useEffect(() => {
+    setActiveCategory('all');
+    setSelectedEntry(null);
+    setConfirmDiscardId(null);
+  }, [storyKey]);
+
   const isXianxia = resolveIsXianxia({ isXianxia: isXianxiaProp, story, gameState, storyKey });
   const fanrenLookup = useMemo(() => (isXianxia ? createFanrenCompendiumLookup() : null), [isXianxia]);
-  const equipSlots = isXianxia ? XIANXIA_EQUIP_SLOTS : WUXIA_EQUIP_SLOTS;
   const slotLabels = isXianxia ? XIANXIA_SLOT_LABELS : WUXIA_SLOT_LABELS;
   const categoryMetaMap = isXianxia ? XIANXIA_ITEM_CATEGORY_META : ITEM_CATEGORY_META;
+  const bagTabs = isXianxia ? XIANXIA_BAG_TABS : WUXIA_BAG_TABS;
   const safeEquipment = equipment && typeof equipment === 'object' ? equipment : {};
-  const safeBag = bag && typeof bag === 'object' ? bag : {};
-  const bagGears = Array.isArray(safeBag.gears) ? safeBag.gears : [];
-  const bagItems = Array.isArray(safeBag.items) ? safeBag.items : [];
   const derivedStats = computeDerivedStats(playerDossier || { equipment: safeEquipment }, {
     isXianxia,
     storyId: story?.id || gameState?.storyId,
     genre: story?.genre || gameState?.genre
   });
   const maxActiveGears = isXianxia ? getXianxiaMaxActiveGears(playerComprehension) : 3;
-  const activeGears = !isXianxia
-    ? []
-    : (Array.isArray(playerDossier?.activeGears)
+
+  // 归一化已御/已佩装备列表
+  const activeEntries = useMemo(() => {
+    const eq = equipment && typeof equipment === 'object' ? equipment : {};
+    const dossierActive = Array.isArray(playerDossier?.activeGears)
       ? playerDossier.activeGears.filter((g) => g && typeof g === 'object' && g.name)
-      : ['weapon', 'armor', 'accessory']
-          .map((k) => safeEquipment[k])
-          .filter((g) => g && typeof g === 'object' && g.name));
-  const isActiveGearFull = isXianxia && activeGears.length >= maxActiveGears;
+      : ['weapon', 'armor', 'accessory'].map((k) => eq[k]).filter((g) => g && typeof g === 'object' && g.name);
+    if (isXianxia) {
+      return dossierActive.map((rawGear, idx) => {
+        const gear = enrichEntryForDisplay('equipment', rawGear, true);
+        const id = String(gear.id || gear.name || `active-gear-${idx}`);
+        const tierMeta = resolveTierMeta(gear.tier, true);
+        return {
+          kind: 'activeGear',
+          id,
+          slotKey: gear.slot || 'weapon',
+          slotLabel: slotLabels[gear.slot] || gear.slot || '法器',
+          raw: rawGear,
+          data: gear,
+          tierMeta,
+          tone: tierMeta.tone,
+          compactBadge: buildGearCompactBadge(gear, true)
+        };
+      });
+    }
+    return WUXIA_EQUIP_SLOTS
+      .map((slot) => {
+        const rawGear = eq[slot.key];
+        if (!rawGear || typeof rawGear !== 'object' || !rawGear.name) return null;
+        const gear = enrichEntryForDisplay('equipment', rawGear, false);
+        return {
+          kind: 'activeGear',
+          id: slot.key,
+          slotKey: slot.key,
+          slotLabel: slot.label,
+          raw: rawGear,
+          data: gear,
+          tierMeta: resolveTierMeta(gear.tier, false),
+          tone: 'gold',
+          compactBadge: buildGearCompactBadge(gear, false)
+        };
+      })
+      .filter(Boolean);
+  }, [isXianxia, equipment, playerDossier?.activeGears, slotLabels]);
+
+  const isActiveGearFull = isXianxia && activeEntries.length >= maxActiveGears;
+
+  // 归一化储物袋/行囊全部物件
+  const allBagEntries = useMemo(() => {
+    const curBag = bag && typeof bag === 'object' ? bag : {};
+    const gears = Array.isArray(curBag.gears) ? curBag.gears : [];
+    const items = Array.isArray(curBag.items) ? curBag.items : [];
+    const entries = [];
+    gears.forEach((rawGear, idx) => {
+      if (!rawGear || typeof rawGear !== 'object') return;
+      const gear = enrichEntryForDisplay('equipment', rawGear, isXianxia);
+      const id = String(gear.id || gear.name || `gear-${idx}`);
+      const tierMeta = resolveTierMeta(gear.tier, isXianxia);
+      entries.push({
+        kind: 'bagGear',
+        id,
+        subCat: 'gear',
+        stamp: '器',
+        tone: tierMeta.tone,
+        slotLabel: slotLabels[gear.slot] || gear.slot || (isXianxia ? '法器' : '器具'),
+        raw: rawGear,
+        data: gear,
+        tierMeta,
+        compactBadge: buildGearCompactBadge(gear, isXianxia)
+      });
+    });
+    items.forEach((rawItem, idx) => {
+      if (!rawItem || typeof rawItem !== 'object') return;
+      const item = enrichEntryForDisplay('items', rawItem, isXianxia);
+      const id = String(item.id || item.name || `item-${idx}`);
+      const subCat = classifyBagItem(item, isXianxia);
+      const { stamp, tone } = resolveItemStamp(subCat, isXianxia);
+      const qty = Number.isFinite(Number(item.qty)) ? Number(item.qty) : 1;
+      entries.push({
+        kind: 'bagItem',
+        id,
+        subCat,
+        stamp,
+        tone,
+        qty,
+        raw: rawItem,
+        data: item,
+        compactBadge: `×${qty}`
+      });
+    });
+    return entries;
+  }, [bag, isXianxia, slotLabels]);
+
+  const categoryCounts = useMemo(() => {
+    const counts = { all: allBagEntries.length };
+    for (const tab of bagTabs) {
+      if (tab.key !== 'all') counts[tab.key] = 0;
+    }
+    for (const entry of allBagEntries) {
+      if (counts[entry.subCat] !== undefined) counts[entry.subCat] += 1;
+    }
+    return counts;
+  }, [allBagEntries, bagTabs]);
+
+  const effectiveCategory = bagTabs.some((t) => t.key === activeCategory) ? activeCategory : 'all';
+
+  const filteredEntries = useMemo(() => {
+    if (effectiveCategory === 'all') return allBagEntries;
+    return allBagEntries.filter((entry) => entry.subCat === effectiveCategory);
+  }, [allBagEntries, effectiveCategory]);
+
+  // 派生当前有效选中项：优先保留用户选中；失效则自动回退到当前分类第 1 项
+  const resolvedEntry = useMemo(() => {
+    if (selectedEntry) {
+      if (selectedEntry.kind === 'activeGear') {
+        const found = activeEntries.find((e) => e.id === selectedEntry.id);
+        if (found) return found;
+      } else {
+        const found = filteredEntries.find(
+          (e) => e.kind === selectedEntry.kind && e.id === selectedEntry.id
+        );
+        if (found) return found;
+      }
+    }
+    if (filteredEntries.length > 0) return filteredEntries[0];
+    if (effectiveCategory === 'all' && activeEntries.length > 0) return activeEntries[0];
+    return null;
+  }, [selectedEntry, activeEntries, filteredEntries, effectiveCategory]);
+
+  const isSelected = (kind, id) => Boolean(resolvedEntry && resolvedEntry.kind === kind && resolvedEntry.id === id);
 
   const renderPriceTag = (entry) => {
     if (!isXianxia || !entry) return null;
@@ -398,8 +540,190 @@ export function DossierGearTab({
     );
   };
 
+  const renderDiscardBtn = (entry) => {
+    if (typeof onDiscardItem !== 'function') return null;
+    const item = entry.data;
+    const key = `${entry.kind}:${entry.id}`;
+    const confirming = confirmDiscardId === key;
+    return (
+      <button
+        type="button"
+        className={`jy-dossier-mini-btn jy-dossier-discard-btn${confirming ? ' is-confirming' : ''}`}
+        title={confirming ? `再次点击确认弃置「${item.name}」` : `弃置并从${isXianxia ? '储物袋' : '行囊'}清理「${item.name}」`}
+        aria-label={confirming ? `确认弃置「${item.name}」` : `弃置「${item.name}」`}
+        onClick={() => {
+          if (confirming) {
+            setConfirmDiscardId(null);
+            onDiscardItem(item.id || item.name);
+          } else {
+            setConfirmDiscardId(key);
+          }
+        }}
+      >
+        {confirming ? '确认?' : '弃置'}
+      </button>
+    );
+  };
+
+  const renderDetailCard = () => {
+    if (!resolvedEntry) {
+      return (
+        <div className="jy-bag-detail-card is-empty">
+          <p className="jy-bag-detail-empty">当前分类暂无物件</p>
+        </div>
+      );
+    }
+
+    if (resolvedEntry.kind === 'bagItem') {
+      const item = resolvedEntry.data;
+      const catMeta = categoryMetaMap[item.category] || {
+        label: isXianxia ? '灵材杂物' : '杂物',
+        actionText: null,
+        actionTitle: ''
+      };
+      const effectTags = buildItemEffectTags(item, isXianxia);
+      const itemDesc = buildItemDescription(item);
+      const tooltip = itemDesc || item.name;
+
+      return (
+        <div className="jy-bag-detail-card" data-tone={resolvedEntry.tone}>
+          <div className="jy-bag-detail-header">
+            <div className="jy-bag-detail-title-group">
+              <span className="jy-bag-detail-name">{item.name}</span>
+              <span className="jy-dossier-qty">×{resolvedEntry.qty}</span>
+            </div>
+            <span className="jy-dossier-cat-tag" data-category={item.category || 'curio'}>
+              {catMeta.label}
+            </span>
+          </div>
+          <div className="jy-dossier-tags-row">
+            {effectTags.map((tag, i) => (
+              <span key={`${tag}-${i}`} className="jy-dossier-tag">{tag}</span>
+            ))}
+            {renderPriceTag(item)}
+          </div>
+          {itemDesc ? (
+            <div className="jy-dossier-item-desc">{itemDesc}</div>
+          ) : (
+            effectTags.length === 0 && (
+              <div className="jy-dossier-item-desc is-muted">未录详述，可在剧情中探查用途</div>
+            )
+          )}
+          <div className="jy-bag-detail-actions">
+            {renderPromoteBtn('items', resolvedEntry.raw)}
+            {renderDiscardBtn(resolvedEntry)}
+            {catMeta.actionText && (
+              <button
+                type="button"
+                className="jy-dossier-mini-btn jy-dossier-mini-btn-accent"
+                title={typeof onUseItem === 'function' ? `${catMeta.actionText}「${item.name}」：${tooltip}` : `${catMeta.actionTitle}：${tooltip}`}
+                aria-label={`${catMeta.actionText}「${item.name}」`}
+                onClick={() => {
+                  if (typeof onUseItem === 'function') {
+                    onUseItem(item.id);
+                  } else {
+                    onQuickInsert?.({ kind: 'item', item });
+                  }
+                }}
+              >
+                {catMeta.actionText}
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    const gear = resolvedEntry.data;
+    const gearDesc = typeof gear.summary === 'string' ? gear.summary.trim() : '';
+    const isActive = resolvedEntry.kind === 'activeGear';
+
+    return (
+      <div className="jy-bag-detail-card" data-tone={resolvedEntry.tone}>
+        <div className="jy-bag-detail-header">
+          <div className="jy-bag-detail-title-group">
+            <span className="jy-bag-detail-name">{gear.name}</span>
+            {isActive && (
+              <span className="jy-bag-detail-equipped-pill">{isXianxia ? '御使中' : '已佩带'}</span>
+            )}
+          </div>
+          <span className="jy-bag-detail-slot-tag">{resolvedEntry.slotLabel}</span>
+        </div>
+        {renderGearMeta(gear)}
+        {gearDesc && <div className="jy-dossier-item-desc">{gearDesc}</div>}
+        <div className="jy-bag-detail-actions">
+          {renderPromoteBtn('equipment', resolvedEntry.raw)}
+          {isActive ? (
+            isXianxia ? (
+              <button
+                type="button"
+                className="jy-dossier-mini-btn"
+                title={`收回「${gear.name}」入储物袋`}
+                aria-label={`收回「${gear.name}」`}
+                onClick={() => onUnequipSlot?.(gear.id || gear.name)}
+              >
+                收回
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="jy-dossier-mini-btn"
+                title={`卸下${resolvedEntry.slotLabel}「${gear.name}」收入行囊`}
+                aria-label={`卸下${resolvedEntry.slotLabel}「${gear.name}」`}
+                onClick={() => onUnequipSlot?.(resolvedEntry.slotKey)}
+              >
+                卸下
+              </button>
+            )
+          ) : (
+            <>
+              {renderDiscardBtn(resolvedEntry)}
+              {isXianxia ? (
+                <>
+                  <button
+                    type="button"
+                    className="jy-dossier-mini-btn jy-dossier-mini-btn-accent"
+                    disabled={isActiveGearFull}
+                    title={isActiveGearFull
+                      ? '神识御器位已满，请先收回一件或直接点「祭出」临阵使用'
+                      : `以神识御使「${gear.name}」`}
+                    aria-label={`御使「${gear.name}」`}
+                    onClick={() => onEquipGear?.(gear.id)}
+                  >
+                    御使
+                  </button>
+                  <button
+                    type="button"
+                    className="jy-dossier-mini-btn jy-invoke-gear-btn"
+                    title="临阵祭出（本回合自动生效，耗灵力6）"
+                    aria-label={`祭出「${gear.name}」`}
+                    onClick={() => onInvokeGear?.(gear)}
+                  >
+                    祭出
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="jy-dossier-mini-btn jy-dossier-mini-btn-accent"
+                  title={`佩带「${gear.name}」至${resolvedEntry.slotLabel}槽`}
+                  aria-label={`佩带「${gear.name}」`}
+                  onClick={() => onEquipGear?.(gear.id)}
+                >
+                  佩带
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const emptyActiveSlotsCount = isXianxia ? Math.max(0, maxActiveGears - activeEntries.length) : 0;
+
   return (
-    <div className="jy-dossier-pane">
+    <div className="jy-dossier-pane jy-bag-pane">
       {/* 装备衍生数值汇总 */}
       <div className="jy-dossier-card jy-derived-summary">
         <div className="jy-dossier-subrow">
@@ -416,7 +740,7 @@ export function DossierGearTab({
         </div>
       </div>
 
-      {/* 佩身装备三槽 / 修仙神识御器阵位 */}
+      {/* 顶部常驻：修仙神识御器阵位 / 武侠佩身三槽 */}
       <div className="status-section jy-dossier-section">
         <div className="jy-section-heading">
           <span className="jy-heading-bar jy-heading-bar-gold" aria-hidden="true" />
@@ -426,282 +750,157 @@ export function DossierGearTab({
               className={`jy-active-gear-count${isActiveGearFull ? ' is-full' : ''}`}
               title="神识50→4件 · 100→5件 · 200→6件，主器100% + 副器35%协同，词条全生效"
             >
-              已御 {activeGears.length} / {maxActiveGears} 件
+              已御 {activeEntries.length} / {maxActiveGears} 件
             </span>
           )}
         </div>
 
         {isXianxia ? (
-          activeGears.length === 0 ? (
-            <p className="jy-dossier-empty">尚未御使法器，可从下方储物袋点选『御使』</p>
-          ) : (
-            <div className="jy-dossier-list">
-              {activeGears.map((rawGear, idx) => {
-                const gear = enrichEntryForDisplay('equipment', rawGear, true);
-                const gearKey = gear.id || gear.name || `active-gear-${idx}`;
-                const slotLabel = slotLabels[gear.slot] || gear.slot || '法器';
-                const gearDesc = typeof gear.summary === 'string' ? gear.summary.trim() : '';
-
+          <>
+            <div className="jy-equipped-grid">
+              {activeEntries.map((entry) => {
+                const selected = isSelected('activeGear', entry.id);
                 return (
-                  <div
-                    key={gearKey}
-                    className="jy-dossier-equip-slot is-filled"
-                    title={gearDesc || gear.name}
+                  <button
+                    key={entry.id}
+                    type="button"
+                    className={`jy-bag-cell jy-equipped-cell is-filled${selected ? ' is-selected' : ''}`}
+                    data-tone={entry.tone}
+                    data-tier={entry.tierMeta.dataTier || undefined}
+                    aria-pressed={selected}
+                    aria-label={`查看已御法器「${entry.data.name}」`}
+                    title={entry.data.summary || entry.data.name}
+                    onClick={() => setSelectedEntry({ kind: 'activeGear', id: entry.id })}
                   >
-                    <div className="jy-dossier-row">
-                      <div className="jy-dossier-equip-info">
-                        <span className="jy-dossier-slot-label">{slotLabel}</span>
-                        <span className="jy-dossier-name">{gear.name}</span>
-                      </div>
-                      <div className="jy-dossier-actions">
-                        {renderPromoteBtn('equipment', rawGear)}
-                        <button
-                          type="button"
-                          className="jy-dossier-mini-btn"
-                          title={`收回「${gear.name}」入储物袋`}
-                          aria-label={`收回「${gear.name}」`}
-                          onClick={() => onUnequipSlot?.(gear.id || gear.name)}
-                        >
-                          收回
-                        </button>
-                      </div>
-                    </div>
-                    {renderGearMeta(gear)}
-                    {gearDesc && (
-                      <div className="jy-dossier-item-desc">{gearDesc}</div>
+                    <span className="jy-bag-cell-stamp" data-tone={entry.tone}>器</span>
+                    <span className="jy-bag-cell-name">{entry.data.name}</span>
+                    {entry.compactBadge && (
+                      <span className="jy-bag-cell-corner">{entry.compactBadge}</span>
                     )}
-                  </div>
+                  </button>
                 );
               })}
-            </div>
-          )
-        ) : (
-          <div className="jy-dossier-list">
-            {equipSlots.map((slot) => {
-              const rawGear = safeEquipment[slot.key];
-              const hasGear = Boolean(rawGear && typeof rawGear === 'object' && rawGear.name);
-              const gear = hasGear ? enrichEntryForDisplay('equipment', rawGear, isXianxia) : null;
-              const gearDesc = gear && typeof gear.summary === 'string' ? gear.summary.trim() : '';
-
-              return (
-                <div
-                  key={slot.key}
-                  className={`jy-dossier-equip-slot${hasGear ? ' is-filled' : ' is-empty'}`}
-                  title={hasGear ? (gearDesc || gear.name) : `${slot.label}空悬未佩`}
-                >
-                  {hasGear ? (
-                    <>
-                      <div className="jy-dossier-row">
-                        <div className="jy-dossier-equip-info">
-                          <span className="jy-dossier-slot-label">{slot.label}</span>
-                          <span className="jy-dossier-name">{gear.name}</span>
-                        </div>
-                        <div className="jy-dossier-actions">
-                          {renderPromoteBtn('equipment', rawGear)}
-                          <button
-                            type="button"
-                            className="jy-dossier-mini-btn"
-                            title={`卸下${slot.label}「${gear.name}」收入行囊`}
-                            aria-label={`卸下${slot.label}「${gear.name}」`}
-                            onClick={() => onUnequipSlot?.(slot.key)}
-                          >
-                            卸下
-                          </button>
-                        </div>
-                      </div>
-                      {renderGearMeta(gear)}
-                      {gearDesc && (
-                        <div className="jy-dossier-item-desc">{gearDesc}</div>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <span className="jy-dossier-slot-label">{slot.label}</span>
-                      <span className="jy-dossier-empty-slot">空悬未佩</span>
-                    </>
-                  )}
+              {Array.from({ length: emptyActiveSlotsCount }).map((_, idx) => (
+                <div key={`empty-slot-${idx}`} className="jy-bag-cell jy-equipped-cell is-empty-slot">
+                  <span className="jy-equipped-empty-plus">+ 空位</span>
                 </div>
+              ))}
+            </div>
+            {activeEntries.length === 0 && (
+              <p className="jy-dossier-empty jy-equipped-hint">尚未御使法器，可从下方储物袋点选『御使』</p>
+            )}
+          </>
+        ) : (
+          <div className="jy-equipped-grid">
+            {WUXIA_EQUIP_SLOTS.map((slot) => {
+              const entry = activeEntries.find((e) => e.slotKey === slot.key);
+              if (!entry) {
+                return (
+                  <div
+                    key={slot.key}
+                    className="jy-bag-cell jy-equipped-cell is-empty-slot"
+                    title={`${slot.label}空悬未佩`}
+                  >
+                    <span className="jy-dossier-slot-label jy-equipped-slot-tag">{slot.label}</span>
+                    <span className="jy-dossier-empty-slot">空悬未佩</span>
+                  </div>
+                );
+              }
+              const selected = isSelected('activeGear', entry.id);
+              return (
+                <button
+                  key={slot.key}
+                  type="button"
+                  className={`jy-bag-cell jy-equipped-cell is-filled${selected ? ' is-selected' : ''}`}
+                  data-tone="gold"
+                  aria-pressed={selected}
+                  aria-label={`查看${slot.label}「${entry.data.name}」`}
+                  title={entry.data.summary || entry.data.name}
+                  onClick={() => setSelectedEntry({ kind: 'activeGear', id: entry.id })}
+                >
+                  <span className="jy-dossier-slot-label jy-equipped-slot-tag">{slot.label}</span>
+                  <span className="jy-bag-cell-name">{entry.data.name}</span>
+                  {entry.compactBadge && (
+                    <span className="jy-bag-cell-corner">{entry.compactBadge}</span>
+                  )}
+                </button>
               );
             })}
           </div>
         )}
       </div>
 
-      {/* 行囊备用器具 */}
-      <div className="status-section jy-dossier-section">
+      {/* 中部：自动分类页签 + 3 列古风百宝格 */}
+      <div className="status-section jy-dossier-section jy-bag-section">
         <div className="jy-section-heading">
           <span className="jy-heading-bar jy-heading-bar-jade" aria-hidden="true" />
-          <h3 className="jy-heading-text">{isXianxia ? '储物法器' : '行囊器具'}</h3>
+          <h3 className="jy-heading-text">{isXianxia ? '储物百宝格' : '行囊百宝格'}</h3>
         </div>
 
-        {bagGears.length === 0 ? (
-          <p className="jy-dossier-empty">{isXianxia ? '储物袋内无备用灵器法宝' : '行囊内无备用兵刃护具'}</p>
-        ) : (
-          <div className="jy-dossier-list">
-            {bagGears.map((rawGear, idx) => {
-              if (!rawGear || typeof rawGear !== 'object') return null;
-              const gear = enrichEntryForDisplay('equipment', rawGear, isXianxia);
-              const gearKey = gear.id || gear.name || `gear-${idx}`;
-              const slotLabel = slotLabels[gear.slot] || gear.slot || (isXianxia ? '法器' : '器具');
-              const gearDesc = typeof gear.summary === 'string' ? gear.summary.trim() : '';
+        <div className="jy-bag-cat-tabs" role="tablist" aria-label={isXianxia ? '储物袋分类' : '行囊分类'}>
+          {bagTabs.map((tab) => {
+            const count = categoryCounts[tab.key] || 0;
+            const active = effectiveCategory === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`jy-bag-cat-pill${active ? ' is-active' : ''}${count === 0 ? ' is-empty' : ''}`}
+                onClick={() => {
+                  setActiveCategory(tab.key);
+                  setSelectedEntry(null);
+                  setConfirmDiscardId(null);
+                }}
+              >
+                <span>{tab.label}</span>
+                <span className="jy-bag-cat-count">{count}</span>
+              </button>
+            );
+          })}
+        </div>
 
+        {filteredEntries.length === 0 ? (
+          <div className="jy-bag-grid-empty">
+            {allBagEntries.length === 0
+              ? (isXianxia ? '储物袋空空，未携灵器丹符' : '行囊空空，未携器具杂物')
+              : '当前分类暂无物件'}
+          </div>
+        ) : (
+          <div className="jy-bag-grid">
+            {filteredEntries.map((entry) => {
+              const selected = isSelected(entry.kind, entry.id);
               return (
-                <div
-                  key={gearKey}
-                  className="jy-dossier-card jy-dossier-gear-card"
-                  title={gearDesc || gear.name}
+                <button
+                  key={`${entry.kind}:${entry.id}`}
+                  type="button"
+                  className={`jy-bag-cell${selected ? ' is-selected' : ''}`}
+                  data-tone={entry.tone}
+                  data-kind={entry.kind}
+                  data-tier={entry.tierMeta?.dataTier || undefined}
+                  aria-pressed={selected}
+                  aria-label={`查看「${entry.data.name}」`}
+                  title={entry.data.summary || entry.data.effectHint || entry.data.name}
+                  onClick={() => {
+                    setSelectedEntry({ kind: entry.kind, id: entry.id });
+                    setConfirmDiscardId(null);
+                  }}
                 >
-                  <div className="jy-dossier-row">
-                    <div className="jy-dossier-equip-info">
-                      <span className="jy-dossier-name">{gear.name}</span>
-                    </div>
-                    <div className="jy-dossier-actions">
-                      {renderPromoteBtn('equipment', rawGear)}
-                      {isXianxia ? (
-                        <>
-                          <button
-                            type="button"
-                            className="jy-dossier-mini-btn jy-dossier-mini-btn-accent"
-                            disabled={isActiveGearFull}
-                            title={isActiveGearFull
-                              ? '神识御器位已满，请先收回一件或直接点「祭出」临阵使用'
-                              : `以神识御使「${gear.name}」`}
-                            aria-label={`御使「${gear.name}」`}
-                            onClick={() => onEquipGear?.(gear.id)}
-                          >
-                            御使
-                          </button>
-                          <button
-                            type="button"
-                            className="jy-dossier-mini-btn jy-invoke-gear-btn"
-                            title="临阵祭出（本回合自动生效，耗灵力6）"
-                            aria-label={`祭出「${gear.name}」`}
-                            onClick={() => onInvokeGear?.(gear)}
-                          >
-                            祭出
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          className="jy-dossier-mini-btn jy-dossier-mini-btn-accent"
-                          title={`佩带「${gear.name}」至${slotLabel}槽`}
-                          aria-label={`佩带「${gear.name}」`}
-                          onClick={() => onEquipGear?.(gear.id)}
-                        >
-                          佩带
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  {renderGearMeta(gear, slotLabel)}
-                  {gearDesc && (
-                    <div className="jy-dossier-item-desc">{gearDesc}</div>
+                  <span className="jy-bag-cell-stamp" data-tone={entry.tone}>{entry.stamp}</span>
+                  <span className="jy-bag-cell-name">{entry.data.name}</span>
+                  {entry.compactBadge && (
+                    <span className="jy-bag-cell-corner">{entry.compactBadge}</span>
                   )}
-                </div>
+                </button>
               );
             })}
           </div>
         )}
       </div>
 
-      {/* 丹药书册与杂物 */}
-      <div className="status-section">
-        <div className="jy-section-heading">
-          <span className="jy-heading-bar" aria-hidden="true" />
-          <h3 className="jy-heading-text">{isXianxia ? '丹符玉简' : '丹药书册'}</h3>
-        </div>
-
-        {bagItems.length === 0 ? (
-          <p className="jy-dossier-empty">{isXianxia ? '储物袋空空，未携丹符灵材' : '随身空空，未携丹药秘札'}</p>
-        ) : (
-          <div className="jy-dossier-list">
-            {bagItems.map((rawItem, idx) => {
-              if (!rawItem || typeof rawItem !== 'object') return null;
-              const item = enrichEntryForDisplay('items', rawItem, isXianxia);
-              const itemKey = item.id || item.name || `item-${idx}`;
-              const catMeta = categoryMetaMap[item.category] || {
-                label: isXianxia ? '灵材杂物' : '杂物',
-                actionText: null,
-                actionTitle: ''
-              };
-              const qty = Number.isFinite(Number(item.qty)) ? Number(item.qty) : 1;
-              const tooltip = buildItemTooltip(item);
-              const effectTags = buildItemEffectTags(item, isXianxia);
-              const itemDesc = buildItemDescription(item);
-
-              return (
-                <div
-                  key={itemKey}
-                  className="jy-dossier-card jy-dossier-item-card"
-                  title={tooltip}
-                >
-                  <div className="jy-dossier-row">
-                    <div className="jy-dossier-equip-info">
-                      <span className="jy-dossier-name">{item.name}</span>
-                      <span className="jy-dossier-qty">×{qty}</span>
-                    </div>
-                    <div className="jy-dossier-actions">
-                      {renderPromoteBtn('items', rawItem)}
-                      {typeof onDiscardItem === 'function' && (
-                        <button
-                          type="button"
-                          className={`jy-dossier-mini-btn jy-dossier-discard-btn${confirmDiscardId === itemKey ? ' is-confirming' : ''}`}
-                          title={confirmDiscardId === itemKey ? `再次点击确认弃置「${item.name}」` : `弃置并从${isXianxia ? '储物袋' : '行囊'}清理「${item.name}」`}
-                          aria-label={confirmDiscardId === itemKey ? `确认弃置「${item.name}」` : `弃置「${item.name}」`}
-                          onClick={() => {
-                            if (confirmDiscardId === itemKey) {
-                              setConfirmDiscardId(null);
-                              onDiscardItem(item.id || item.name);
-                            } else {
-                              setConfirmDiscardId(itemKey);
-                            }
-                          }}
-                        >
-                          {confirmDiscardId === itemKey ? '确认?' : '弃置'}
-                        </button>
-                      )}
-                      {catMeta.actionText && (
-                        <button
-                          type="button"
-                          className="jy-dossier-mini-btn jy-dossier-mini-btn-accent"
-                          title={typeof onUseItem === 'function' ? `${catMeta.actionText}「${item.name}」：${tooltip}` : `${catMeta.actionTitle}：${tooltip}`}
-                          aria-label={`${catMeta.actionText}「${item.name}」`}
-                          onClick={() => {
-                            if (typeof onUseItem === 'function') {
-                              onUseItem(item.id);
-                            } else {
-                              onQuickInsert?.({ kind: 'item', item });
-                            }
-                          }}
-                        >
-                          {catMeta.actionText}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <div className="jy-dossier-tags-row">
-                    <span className="jy-dossier-cat-tag" data-category={item.category || 'curio'}>
-                      {catMeta.label}
-                    </span>
-                    {effectTags.map((tag, i) => (
-                      <span key={`${tag}-${i}`} className="jy-dossier-tag">{tag}</span>
-                    ))}
-                    {renderPriceTag(item)}
-                  </div>
-                  {itemDesc ? (
-                    <div className="jy-dossier-item-desc">{itemDesc}</div>
-                  ) : (
-                    effectTags.length === 0 && (
-                      <div className="jy-dossier-item-desc is-muted">未录详述，可在剧情中探查用途</div>
-                    )
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      {/* 底部：选中物品/法器详情卡 */}
+      {renderDetailCard()}
     </div>
   );
 }

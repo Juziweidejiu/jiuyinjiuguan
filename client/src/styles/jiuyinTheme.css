@@ -4979,3 +4979,333 @@ html[data-theme="xuantan"] .jy-desk-dropdown {
     padding: 0.75rem 0.9rem;
   }
 }
+
+/* ==========================================================================
+   古风百宝格 / 储物袋（DossierGearTab 游戏化网格 + 详情卡）
+   ========================================================================== */
+.jy-bag-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.jy-equipped-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.jy-equipped-hint {
+  margin-top: 0.35rem;
+}
+
+.jy-bag-cat-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-bottom: 0.42rem;
+}
+
+.jy-bag-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  padding: 0.16rem 0.46rem;
+  border-radius: 999px;
+  border: 1px solid var(--jy-border-outer);
+  background: var(--jy-bg-paper-soft);
+  color: var(--jy-text-secondary);
+  font-family: var(--font-serif-cn);
+  font-size: 0.72rem;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.jy-bag-cat-pill:hover {
+  border-color: var(--jy-gold);
+  background: var(--jy-bg-slot);
+  color: var(--jy-text-primary);
+}
+
+.jy-bag-cat-pill.is-empty {
+  opacity: 0.52;
+}
+
+.jy-bag-cat-pill.is-active {
+  opacity: 1;
+  border-color: var(--jy-crimson);
+  background: var(--jy-crimson-soft);
+  color: var(--jy-crimson);
+  font-weight: 700;
+}
+
+.jy-bag-cat-count {
+  font-family: var(--font-mono-cn);
+  font-size: 0.66rem;
+  opacity: 0.85;
+}
+
+.jy-bag-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
+  max-height: 290px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.jy-bag-grid-empty {
+  padding: 0.85rem 0.6rem;
+  text-align: center;
+  border: 1px dashed var(--jy-border-outer);
+  border-radius: 3px;
+  background: var(--jy-bg-slot);
+  color: var(--jy-text-muted);
+  font-size: 0.76rem;
+}
+
+.jy-bag-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: stretch;
+  min-height: 68px;
+  padding: 0.34rem 0.38rem 0.3rem;
+  border-radius: 3px;
+  border: 1px solid var(--jy-border-outer);
+  border-top-width: 2.5px;
+  border-top-color: var(--jy-border-inner);
+  background: var(--jy-bg-paper);
+  color: var(--jy-text-primary);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+}
+
+.jy-bag-cell:hover {
+  background: var(--jy-bg-paper-soft);
+  border-color: var(--jy-gold);
+}
+
+.jy-bag-cell[data-tone="jade"] {
+  border-top-color: var(--jy-jade);
+}
+
+.jy-bag-cell[data-tone="indigo"] {
+  border-top-color: var(--jy-indigo);
+}
+
+.jy-bag-cell[data-tone="gold"],
+.jy-bag-cell[data-tone="ochre"] {
+  border-top-color: var(--jy-gold);
+}
+
+.jy-bag-cell[data-tone="crimson"] {
+  border-top-color: var(--jy-crimson);
+}
+
+.jy-bag-cell.is-selected {
+  border-color: var(--jy-crimson);
+  border-top-color: var(--jy-crimson);
+  background: var(--jy-bg-paper-soft);
+  box-shadow: 0 0 0 1px var(--jy-crimson-soft), 0 2px 8px var(--jy-crimson-soft);
+}
+
+.jy-equipped-cell.is-empty-slot {
+  border-style: dashed;
+  border-top-width: 1px;
+  border-color: var(--jy-border-outer);
+  background: var(--jy-bg-slot);
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  cursor: default;
+  opacity: 0.78;
+}
+
+.jy-equipped-empty-plus {
+  font-size: 0.72rem;
+  color: var(--jy-text-muted);
+  font-family: var(--font-serif-cn);
+}
+
+.jy-equipped-slot-tag {
+  align-self: flex-start;
+  padding: 0.02rem 0.26rem;
+  font-size: 0.64rem;
+  line-height: 1.25;
+}
+
+.jy-bag-cell-stamp {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.08rem;
+  height: 1.08rem;
+  border-radius: 2px;
+  font-family: var(--font-serif-cn);
+  font-size: 0.64rem;
+  font-weight: 700;
+  line-height: 1;
+  border: 1px solid var(--jy-border-outer);
+  background: var(--jy-bg-slot);
+  color: var(--jy-text-secondary);
+}
+
+.jy-bag-cell-stamp[data-tone="jade"] {
+  color: var(--jy-jade);
+  background: var(--jy-jade-soft);
+  border-color: var(--jy-jade);
+}
+
+.jy-bag-cell-stamp[data-tone="indigo"] {
+  color: var(--jy-indigo);
+  background: var(--jy-indigo-soft);
+  border-color: var(--jy-indigo);
+}
+
+.jy-bag-cell-stamp[data-tone="gold"],
+.jy-bag-cell-stamp[data-tone="ochre"] {
+  color: var(--jy-gold);
+  background: var(--jy-gold-soft);
+  border-color: var(--jy-gold);
+}
+
+.jy-bag-cell-stamp[data-tone="crimson"] {
+  color: var(--jy-crimson);
+  background: var(--jy-crimson-soft);
+  border-color: var(--jy-crimson);
+}
+
+.jy-bag-cell-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.26;
+  color: var(--jy-text-primary);
+  margin: 0.14rem 0 0.12rem;
+  word-break: break-word;
+}
+
+.jy-bag-cell-corner {
+  align-self: flex-end;
+  font-family: var(--font-mono-cn);
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--jy-text-muted);
+  white-space: nowrap;
+}
+
+.jy-bag-detail-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.34rem;
+  padding: 0.56rem 0.66rem;
+  border-radius: 3px;
+  border: 1px solid var(--jy-border-inner);
+  border-left: 3px solid var(--jy-gold);
+  background: var(--jy-bg-paper);
+  box-shadow: var(--jy-shadow-card);
+}
+
+.jy-bag-detail-card[data-tone="jade"] {
+  border-left-color: var(--jy-jade);
+}
+
+.jy-bag-detail-card[data-tone="indigo"] {
+  border-left-color: var(--jy-indigo);
+}
+
+.jy-bag-detail-card[data-tone="crimson"] {
+  border-left-color: var(--jy-crimson);
+}
+
+.jy-bag-detail-card.is-empty {
+  border-left-color: var(--jy-border-outer);
+  border-style: dashed;
+  background: var(--jy-bg-slot);
+  box-shadow: none;
+  align-items: center;
+  justify-content: center;
+  min-height: 54px;
+}
+
+.jy-bag-detail-empty {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--jy-text-muted);
+}
+
+.jy-bag-detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.jy-bag-detail-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.jy-bag-detail-name {
+  font-family: var(--font-serif-cn);
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--jy-text-primary);
+}
+
+.jy-bag-detail-equipped-pill {
+  padding: 0.04rem 0.3rem;
+  border-radius: 2px;
+  background: var(--jy-jade-soft);
+  border: 1px solid var(--jy-jade);
+  color: var(--jy-jade);
+  font-size: 0.66rem;
+  font-weight: 700;
+}
+
+.jy-bag-detail-slot-tag {
+  flex-shrink: 0;
+  padding: 0.08rem 0.34rem;
+  border-radius: 2px;
+  background: var(--jy-gold-soft);
+  border: 1px solid var(--jy-border-inner);
+  color: var(--jy-gold);
+  font-family: var(--font-serif-cn);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.jy-bag-detail-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.32rem;
+  padding-top: 0.24rem;
+  border-top: 1px dashed var(--jy-border-outer);
+}
+
+/* 玄檀泥金暗色主题微调 */
+html[data-theme="xuantan"] .jy-bag-cell.is-selected {
+  background: var(--jy-bg-hover);
+  box-shadow: 0 0 0 1px var(--jy-crimson-soft), 0 3px 10px rgba(0, 0, 0, 0.45);
+}
+
+html[data-theme="xuantan"] .jy-bag-cat-pill.is-active {
+  background: var(--jy-crimson-soft);
+  border-color: var(--jy-crimson);
+  color: var(--jy-crimson);
+}
