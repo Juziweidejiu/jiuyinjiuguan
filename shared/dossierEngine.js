@@ -66,6 +66,8 @@ export function formatLayerLabel(layer) {
 export function stripLayerSuffix(name) {
   if (typeof name !== 'string') return '';
   return name
+    .replace(/【\s*(?:上签|中签|下签)(?:[·\-\s][^】]{0,12})?\s*】(?:的)?/g, '')
+    .replace(/[（(]\s*(?:上签|中签|下签)(?:[·\-\s][^）)]{0,12})?\s*[）)]/g, '')
     .replace(new RegExp(BRACKET_LAYER_RE.source, 'g'), '')
     .replace(/[（(]\s*[)）]/g, '')
     .replace(/\s*·\s*$/g, '').replace(/^\s*·\s*/g, '').replace(/\s*·\s*·\s*/g, '·')
@@ -939,6 +941,8 @@ export function sanitizeNarrativeText(storyText, _options = {}) {
     .replace(/(的|之)(?:(?:阳刚|阴柔|太极)[·\-\s]*)?(?:实招|虚招|架招|怒招)\s*(?=[「『“"《])/g, '$1')
     .replace(/(实招|虚招|架招|怒招)/g, (m) => MOVE_TYPE_ALIAS[m])
     .replace(/(阳刚|阴柔|太极)(?:属性|相性)(?:克制|加成|相生|相克)?/g, (_, attr) => ATTR_FORCE_ALIAS[attr])
+    .replace(/【\s*(?:上签|中签|下签)(?:[·\-\s][^】]{0,12})?\s*】(?:的)?/g, '')
+    .replace(/[（(]\s*(?:上签|中签|下签)(?:[·\-\s][^）)]{0,12})?\s*[）)]/g, '')
     .replace(new RegExp(BRACKET_LAYER_RE.source, 'g'), '')
     .replace(/【\s*】|\(\s*\)|（\s*）/g, '')
     .replace(/[ \t]+([，。！？、；：」』”])/g, '$1')

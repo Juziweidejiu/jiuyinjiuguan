@@ -679,7 +679,7 @@ export function buildDirectorChaosPromptBlock({ fateResult, oracleResult, clockR
         ? '- 铁律：本轮虽可勉力成事，但必须在叙事与 attributeChanges 中体现真实代价（损气血、耗财物、磨兵刃或招惹是非）。'
         : (isXianxia ? '- 铁律：顺水行舟，可自然给予合理推进或微幅正反馈，仍须守住古典凡人修仙克制白描。' : '- 铁律：顺水行舟，可自然给予合理推进或微幅正反馈，仍须守住武侠克制白描。');
     const extraBlock = extraRules.length > 0 ? `\n${extraRules.join('\n')}` : '';
-    parts.push(`【天命裁决铁律（引擎已定生死，严禁擅改结局）】：\n- 行动类别：${fateResult.actionClass} | 难度档位：${dcMeta.label}(${dcMeta.key}, 成事>=${dcMeta.partialSuccessMin}/上签>=${dcMeta.greatSuccessMin}) | 行事分寸：${STANCE_CONFIG[fateResult.stance]?.label || '寻常'}\n- 算筹裁决：2d6(${fateResult.d1}+${fateResult.d2}) + 修正(${modStr}) = ${fateResult.total} → 【${fateResult.title}】\n- 裁决要旨：${fateResult.summary}${fateResult.penaltyHint ? `\n- 硬性代价要求：${fateResult.penaltyHint}` : ''}${extraBlock}\n${tierRule}`);
+    parts.push(`【天命裁决铁律（引擎已定生死，严禁擅改结局）】：\n- 行动类别：${fateResult.actionClass} | 难度档位：${dcMeta.label}(${dcMeta.key}, 成事>=${dcMeta.partialSuccessMin}/上签>=${dcMeta.greatSuccessMin}) | 行事分寸：${STANCE_CONFIG[fateResult.stance]?.label || '寻常'}\n- 算筹裁决：2d6(${fateResult.d1}+${fateResult.d2}) + 修正(${modStr}) = ${fateResult.total} → 【${fateResult.title}】\n- 裁决要旨：${fateResult.summary}${fateResult.penaltyHint ? `\n- 硬性代价要求：${fateResult.penaltyHint}` : ''}${extraBlock}\n${tierRule}\n- 去出戏铁律：以上算筹、2d6、修正值与“【上签·顺水行舟】/【中签·险渡暗礁】/【下签·折戟惊涛】”仅为后台裁决指令，严禁在 storyText 正文中直接出现上述签文标签或算筹术语，须全部化为自然剧情白描。`);
   }
   if (oracleResult?.oraclePromptText) parts.push(oracleResult.oraclePromptText);
   if (clockResult?.clockPromptText) parts.push(clockResult.clockPromptText);
