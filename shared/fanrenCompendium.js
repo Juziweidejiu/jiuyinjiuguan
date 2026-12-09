@@ -2057,13 +2057,20 @@ function inferFallbackTierNum(item, text) {
   return 1;
 }
 
+const ITEM_QUALITY_PRICE_MULT = { 中品: 1.35, 上品: 1.8, 极品: 2.6 };
+
 /**
  * 估价函数：优先按 id / name 匹配百宝词典，未命中时按品类/品阶/关键词自动映射区间。
  */
 export function estimateItemPrice(item, lookup = null) {
+  const qualityMult = (item && typeof item === 'object' && ITEM_QUALITY_PRICE_MULT[item.quality]) || 1;
   const hit = resolveLookupEntry(item, lookup);
   if (hit && Array.isArray(hit.priceRange) && hit.priceRange.length >= 2) {
-    return buildPriceEstimate(hit.priceRange[0], hit.priceRange[1], 'compendium');
+    return buildPriceEstimate(
+      Math.round(hit.priceRange[0] * qualityMult),
+      Math.round(hit.priceRange[1] * qualityMult),
+      'compendium'
+    );
   }
 
   const obj = item && typeof item === 'object' ? item : { name: String(item || '') };
@@ -2086,9 +2093,11 @@ export function estimateItemPrice(item, lookup = null) {
   } else if (/法宝|古宝/.test(text)) {
     range = [1600, 3500];
   } else if (slot && ['weapon', 'armor', 'accessory'].includes(slot) || /法器|飞剑|重刀|重盾|法衣|斗篷|玉佩|宝甲|印/.test(name)) {
+    const isMidGear = /中品/.test(tierStr) || (/中品/.test(text) && !/上品|顶阶|极品|符宝|法宝/.test(text));
     if (tierNum >= 4) range = [1600, 3500];
     else if (tierNum === 3) range = [550, 950];
     else if (tierNum === 2) range = /顶阶|极品/.test(text) ? [240, 420] : [100, 200];
+    else if (isMidGear) range = [55, 110];
     else range = [20, 45];
   } else if (/阵盘|阵旗/.test(name)) {
     range = tierNum >= 3 ? [1500, 2500] : tierNum === 2 ? [180, 320] : [35, 60];
@@ -2111,7 +2120,11 @@ export function estimateItemPrice(item, lookup = null) {
     range = tierNum >= 3 ? [300, 800] : tierNum === 2 ? [60, 150] : [10, 30];
   }
 
-  return buildPriceEstimate(range[0], range[1], 'fallback');
+  return buildPriceEstimate(
+    Math.round(range[0] * qualityMult),
+    Math.round(range[1] * qualityMult),
+    'fallback'
+  );
 }
 
 /**

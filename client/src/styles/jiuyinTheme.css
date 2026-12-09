@@ -5139,6 +5139,15 @@ html[data-theme="xuantan"] .jy-desk-dropdown {
   line-height: 1.25;
 }
 
+.jy-bag-cell-top {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.24rem;
+  width: 100%;
+  min-width: 0;
+}
+
 .jy-bag-cell-stamp {
   align-self: flex-start;
   display: inline-flex;
@@ -5179,6 +5188,75 @@ html[data-theme="xuantan"] .jy-desk-dropdown {
   color: var(--jy-crimson);
   background: var(--jy-crimson-soft);
   border-color: var(--jy-crimson);
+}
+
+.jy-bag-quality-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0.24rem;
+  height: 1.04rem;
+  border-radius: 2px;
+  font-family: var(--font-serif-cn);
+  font-size: 0.58rem;
+  font-weight: 700;
+  line-height: 1;
+  border: 1px solid var(--jy-border-outer);
+  background: var(--jy-bg-slot);
+  color: var(--jy-text-secondary);
+  white-space: nowrap;
+}
+
+.jy-bag-quality-pill[data-quality="中品"] {
+  color: var(--jy-jade);
+  background: var(--jy-jade-soft);
+  border-color: var(--jy-jade);
+}
+
+.jy-bag-quality-pill[data-quality="上品"] {
+  color: var(--jy-indigo);
+  background: var(--jy-indigo-soft);
+  border-color: var(--jy-indigo);
+}
+
+.jy-bag-quality-pill[data-quality="极品"] {
+  color: var(--jy-crimson);
+  background: var(--jy-crimson-soft);
+  border-color: var(--jy-gold);
+}
+
+.jy-quality-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.04rem 0.34rem;
+  border-radius: 2px;
+  font-family: var(--font-serif-cn);
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1.25;
+  border: 1px solid var(--jy-border-outer);
+  background: var(--jy-bg-slot);
+  color: var(--jy-text-secondary);
+  white-space: nowrap;
+}
+
+.jy-quality-badge[data-quality="中品"] {
+  color: var(--jy-jade);
+  background: var(--jy-jade-soft);
+  border-color: var(--jy-jade);
+}
+
+.jy-quality-badge[data-quality="上品"] {
+  color: var(--jy-indigo);
+  background: var(--jy-indigo-soft);
+  border-color: var(--jy-indigo);
+}
+
+.jy-quality-badge[data-quality="极品"] {
+  color: var(--jy-crimson);
+  background: var(--jy-crimson-soft);
+  border-color: var(--jy-gold);
+  box-shadow: inset 0 0 0 0.5px var(--jy-gold-soft);
 }
 
 .jy-bag-cell-name {

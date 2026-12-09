@@ -2315,4 +2315,200 @@ describe('StatusPanel & NPC Inner OS', () => {
     expect(equippedSection.querySelector('.jy-bag-detail-card')).toBeNull();
     expect(container.querySelector('.jy-bag-detail-card.is-sticky')).not.toBeNull();
   });
+
+  it('FEAT-014 Wave 2: renders 中品法器 tier, item quality pills/badges, scaled stats, and disambiguates same-name/id qualities', () => {
+    const xianxiaStory = { id: 'fanren_xiuxian', genre: 'xianxia', globalAttributes: [], npcTemplates: [] };
+    const reconciled = reconcileGameStateWithStory({
+      storyId: 'fanren_xiuxian',
+      playerDossier: {
+        activeGears: [
+          {
+            id: 'eq_mid_sword',
+            name: '青元灵剑',
+            slot: 'weapon',
+            tier: '中品法器',
+            stats: { atk: 11, rollMod: 1 },
+            summary: '中品攻伐法器。'
+          }
+        ],
+        bag: {
+          gears: [
+            {
+              id: 'eq_mid_bell',
+              name: '玄音钟',
+              slot: 'accessory',
+              tier: '中品法器',
+              stats: { def: 5, compBonus: 2 },
+              summary: '中品护魂灵饰。'
+            }
+          ],
+          items: [
+            {
+              id: 'it_juqi_raw',
+              name: '聚气丹',
+              category: 'consumable',
+              qty: 1,
+              quality: '中品',
+              effects: { attrDelta: { lingli: 15, injury: 2 } },
+              summary: '中品炼气丹药。'
+            },
+            {
+              id: 'it_fire_tal_raw',
+              name: '烈火符',
+              category: 'consumable',
+              qty: 1,
+              quality: '上品',
+              effects: { nextRollBuff: { rollMod: 1 } },
+              summary: '上品火符。'
+            },
+            {
+              id: 'it_plain_pill',
+              name: '回春散',
+              category: 'consumable',
+              qty: 2,
+              quality: '下品',
+              effects: { attrDelta: { hp: 20 } },
+              summary: '寻常疗伤散剂。'
+            }
+          ]
+        }
+      }
+    }, xianxiaStory);
+
+    const { container, rerender } = render(
+      <StatusPanel
+        enableDossier={true}
+        story={xianxiaStory}
+        storyKey="fanren_xiuxian"
+        playerAttributes={{ comprehension: 30 }}
+        playerDossier={reconciled.playerDossier}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: '储物袋' }));
+
+    // 1) 中品法器独立渲染为 中品法器（data-tier="中品法器", data-tone="jade"），不被映射为下品或上品
+    const activeMidCell = screen.getByRole('button', { name: '查看已御法器「青元灵剑」' });
+    expect(activeMidCell.getAttribute('data-tier')).toBe('中品法器');
+    expect(activeMidCell.getAttribute('data-tone')).toBe('jade');
+    fireEvent.click(activeMidCell);
+    const activeTierBadge = container.querySelector('.jy-gear-tier-badge');
+    expect(activeTierBadge).not.toBeNull();
+    expect(activeTierBadge.textContent).toBe('中品法器');
+    expect(activeTierBadge.getAttribute('data-tier')).toBe('中品法器');
+
+    const bagMidCell = screen.getByRole('button', { name: '查看「玄音钟」' });
+    expect(bagMidCell.getAttribute('data-tier')).toBe('中品法器');
+    expect(bagMidCell.getAttribute('data-tone')).toBe('jade');
+    fireEvent.click(bagMidCell);
+    expect(container.querySelector('.jy-gear-tier-badge')?.textContent).toBe('中品法器');
+
+    // 2) 成色角标与徽标：中品→中、上品→上；下品不显示；详情卡与悬停浮窗显示完整徽标与加成后数值
+    const pillCell = screen.getByRole('button', { name: '查看「聚气丹」' });
+    const pillQualityTag = pillCell.querySelector('.jy-bag-quality-pill');
+    expect(pillQualityTag).not.toBeNull();
+    expect(pillQualityTag.textContent).toBe('中');
+    expect(pillQualityTag.getAttribute('data-quality')).toBe('中品');
+    // 聚气丹 15 -> round(15 * 1.25) = 19, injury 2 -> 1
+    expect(pillCell.querySelector('.jy-bag-cell-eff')?.textContent).toBe('灵+19');
+
+    const talCell = screen.getByRole('button', { name: '查看「烈火符」' });
+    const talQualityTag = talCell.querySelector('.jy-bag-quality-pill');
+    expect(talQualityTag).not.toBeNull();
+    expect(talQualityTag.textContent).toBe('上');
+    expect(talQualityTag.getAttribute('data-quality')).toBe('上品');
+    // 烈火符 上品 nextRollBuff.rollMod -> 2
+    expect(talCell.querySelector('.jy-bag-cell-eff')?.textContent).toBe('斗+2');
+
+    const plainCell = screen.getByRole('button', { name: '查看「回春散」' });
+    expect(plainCell.querySelector('.jy-bag-quality-pill')).toBeNull();
+
+    // 点选聚气丹：详情卡展示「中品」徽标与加成后数值
+    fireEvent.click(pillCell);
+    const detailCard = container.querySelector('.jy-bag-detail-card');
+    const detailBadge = detailCard.querySelector('.jy-quality-badge');
+    expect(detailBadge).not.toBeNull();
+    expect(detailBadge.textContent).toBe('中品');
+    expect(detailBadge.getAttribute('data-quality')).toBe('中品');
+    expect(detailCard.textContent).toContain('灵力+19');
+    expect(detailCard.textContent).toContain('丹毒+1');
+
+    // 悬停烈火符：浮窗展示「上品」徽标与加成后数值
+    fireEvent.mouseEnter(talCell);
+    const tip = document.body.querySelector('.jy-bag-hover-tooltip');
+    expect(tip).not.toBeNull();
+    const tipBadge = tip.querySelector('.jy-quality-badge');
+    expect(tipBadge).not.toBeNull();
+    expect(tipBadge.textContent).toBe('上品');
+    expect(tipBadge.getAttribute('data-quality')).toBe('上品');
+    expect(tip.textContent).toContain('下次斗法+2');
+    fireEvent.mouseLeave(talCell);
+
+    // 3) 同名且相同 id、不同成色物品不冲突，可分别点选查看
+    const sameIdDossier = {
+      activeGears: [],
+      equipment: { weapon: null, armor: null, accessory: null },
+      bag: {
+        gears: [],
+        items: [
+          {
+            id: 'it_same_juqi',
+            name: '聚气丹',
+            category: 'consumable',
+            qty: 2,
+            effects: { attrDelta: { lingli: 15 } },
+            summary: '寻常下品聚气丹。'
+          },
+          {
+            id: 'it_same_juqi',
+            name: '聚气丹',
+            category: 'consumable',
+            qty: 1,
+            quality: '中品',
+            effects: { attrDelta: { lingli: 19 } },
+            summary: '成色上佳的中品聚气丹。'
+          },
+          {
+            id: 'it_same_juqi',
+            name: '聚气丹',
+            category: 'consumable',
+            qty: 1,
+            quality: '极品',
+            effects: { attrDelta: { lingli: 27 } },
+            summary: '丹晕流转的极品聚气丹。'
+          }
+        ]
+      }
+    };
+
+    rerender(
+      <StatusPanel
+        enableDossier={true}
+        story={xianxiaStory}
+        storyKey="fanren_xiuxian"
+        playerAttributes={{ comprehension: 30 }}
+        playerDossier={sameIdDossier}
+      />
+    );
+
+    const sameNameCells = screen.getAllByRole('button', { name: '查看「聚气丹」' });
+    expect(sameNameCells.length).toBe(3);
+    expect(sameNameCells[0].querySelector('.jy-bag-quality-pill')).toBeNull();
+    expect(sameNameCells[1].querySelector('.jy-bag-quality-pill')?.textContent).toBe('中');
+    expect(sameNameCells[2].querySelector('.jy-bag-quality-pill')?.textContent).toBe('极');
+
+    // 分别点选第2个（中品）和第3个（极品），仅当前点击格高亮且详情卡展示对应数值
+    fireEvent.click(sameNameCells[1]);
+    expect(sameNameCells[0].classList.contains('is-selected')).toBe(false);
+    expect(sameNameCells[1].classList.contains('is-selected')).toBe(true);
+    expect(sameNameCells[2].classList.contains('is-selected')).toBe(false);
+    expect(container.querySelector('.jy-bag-detail-card .jy-quality-badge')?.textContent).toBe('中品');
+    expect(container.querySelector('.jy-bag-detail-card')?.textContent).toContain('灵力+19');
+
+    fireEvent.click(sameNameCells[2]);
+    expect(sameNameCells[1].classList.contains('is-selected')).toBe(false);
+    expect(sameNameCells[2].classList.contains('is-selected')).toBe(true);
+    expect(container.querySelector('.jy-bag-detail-card .jy-quality-badge')?.textContent).toBe('极品');
+    expect(container.querySelector('.jy-bag-detail-card')?.textContent).toContain('灵力+27');
+  });
 });

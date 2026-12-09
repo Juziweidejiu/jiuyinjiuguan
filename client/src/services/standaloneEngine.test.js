@@ -1182,7 +1182,7 @@ describe('standaloneEngine', () => {
     const directorPrompt = JSON.parse(fetchMock.mock.calls[0][1].body).messages[0].content;
     expect(directorPrompt).toContain('问道凡尘·百宝图录与境界约束');
     expect(directorPrompt).toContain('单宗门锁');
-    expect(directorPrompt).toContain('下品法器/上品法器/符宝/法宝');
+    expect(directorPrompt).toContain('下品法器/中品法器/上品法器/符宝/法宝');
     expect(directorPrompt).not.toContain('当前机缘关联参考典籍');
 
     expect(actionRes.storyText).toContain('灵石');

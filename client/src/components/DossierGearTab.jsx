@@ -20,7 +20,6 @@ const GEAR_TIER_LABELS = { 寻常: '凡品', 精良: '良品', 传世: '奇珍' 
 
 const XIANXIA_TIER_ALIAS = {
   '1档·下品': '下品法器',
-  中品法器: '下品法器',
   '2档·顶阶法器': '上品法器',
   '2档·上品': '上品法器',
   顶阶法器: '上品法器',
@@ -42,6 +41,7 @@ const XIANXIA_TIER_ALIAS = {
 
 const XIANXIA_TIER_STYLES = {
   下品法器: { color: 'var(--jy-jade)', background: 'var(--jy-jade-soft)', borderColor: 'rgba(33, 110, 94, 0.35)' },
+  中品法器: { color: 'var(--jy-jade)', background: 'var(--jy-jade-soft)', borderColor: 'var(--jy-jade)', fontWeight: 600 },
   上品法器: { color: 'var(--jy-indigo)', background: 'var(--jy-indigo-soft)', borderColor: 'rgba(48, 79, 128, 0.38)' },
   符宝: { color: 'var(--jy-gold)', background: 'var(--jy-gold-soft)', borderColor: 'var(--jy-gold)', fontWeight: 700 },
   法宝: { color: 'var(--jy-crimson)', background: 'var(--jy-crimson-soft)', borderColor: 'var(--jy-crimson)', fontWeight: 700 }
@@ -49,9 +49,22 @@ const XIANXIA_TIER_STYLES = {
 
 const XIANXIA_TIER_TONE = {
   下品法器: 'jade',
+  中品法器: 'jade',
   上品法器: 'indigo',
   符宝: 'gold',
   法宝: 'crimson'
+};
+
+const XIANXIA_QUALITY_PILL = {
+  中品: '中',
+  上品: '上',
+  极品: '极'
+};
+
+const resolveItemQuality = (item, isXianxia) => {
+  if (!isXianxia || !item || typeof item !== 'object') return null;
+  const q = typeof item.quality === 'string' ? item.quality.trim() : '';
+  return XIANXIA_QUALITY_PILL[q] ? q : null;
 };
 
 const EFFECT_ATTR_LABELS = {
@@ -489,10 +502,24 @@ export function DossierGearTab({
         compactBadge: buildGearCompactBadge(gear, isXianxia)
       });
     });
+    const preparedItems = [];
+    const baseIdCounts = new Map();
     items.forEach((rawItem, idx) => {
       if (!rawItem || typeof rawItem !== 'object') return;
       const item = enrichEntryForDisplay('items', rawItem, isXianxia);
-      const id = String(item.id || item.name || `item-${idx}`);
+      const baseId = String(item.id || item.name || `item-${idx}`);
+      baseIdCounts.set(baseId, (baseIdCounts.get(baseId) || 0) + 1);
+      preparedItems.push({ rawItem, item, baseId, idx });
+    });
+    const seenItemIds = new Set();
+    preparedItems.forEach(({ rawItem, item, baseId, idx }) => {
+      const quality = resolveItemQuality(item, isXianxia);
+      const rawQuality = typeof item.quality === 'string' ? item.quality.trim() : '';
+      let id = (baseIdCounts.get(baseId) || 0) > 1 ? `${baseId}::${rawQuality}` : baseId;
+      if (seenItemIds.has(id)) {
+        id = `${id}::${idx}`;
+      }
+      seenItemIds.add(id);
       const subCat = classifyBagItem(item, isXianxia);
       const { stamp, tone } = resolveItemStamp(subCat, isXianxia, item.name);
       const qty = Number.isFinite(Number(item.qty)) ? Number(item.qty) : 1;
@@ -502,6 +529,8 @@ export function DossierGearTab({
         subCat,
         stamp,
         tone,
+        quality,
+        qualityPill: quality ? XIANXIA_QUALITY_PILL[quality] : null,
         qty,
         raw: rawItem,
         data: item,
@@ -679,6 +708,11 @@ export function DossierGearTab({
           <div className="jy-bag-detail-header">
             <div className="jy-bag-detail-title-group">
               <span className="jy-bag-detail-name">{item.name}</span>
+              {resolvedEntry.quality && (
+                <span className="jy-quality-badge" data-quality={resolvedEntry.quality}>
+                  {resolvedEntry.quality}
+                </span>
+              )}
               <span className="jy-dossier-qty">×{resolvedEntry.qty}</span>
             </div>
             <span className="jy-dossier-cat-tag" data-category={item.category || 'curio'}>
@@ -853,6 +887,11 @@ export function DossierGearTab({
         <div className="jy-bag-hover-header">
           <div className="jy-bag-hover-title-group">
             <span className="jy-bag-hover-name">{data.name}</span>
+            {isItem && entry.quality && (
+              <span className="jy-quality-badge" data-quality={entry.quality}>
+                {entry.quality}
+              </span>
+            )}
             {isItem && <span className="jy-dossier-qty">×{entry.qty}</span>}
             {isActive && (
               <span className="jy-bag-detail-equipped-pill">{isXianxia ? '御使中' : '已佩带'}</span>
@@ -1068,7 +1107,14 @@ export function DossierGearTab({
                     setConfirmDiscardId(null);
                   }}
                 >
-                  <span className="jy-bag-cell-stamp" data-tone={entry.tone}>{entry.stamp}</span>
+                  <span className="jy-bag-cell-top">
+                    <span className="jy-bag-cell-stamp" data-tone={entry.tone}>{entry.stamp}</span>
+                    {entry.qualityPill && (
+                      <span className="jy-bag-quality-pill" data-quality={entry.quality}>
+                        {entry.qualityPill}
+                      </span>
+                    )}
+                  </span>
                   <span className="jy-bag-cell-name">{entry.data.name}</span>
                   <span className="jy-bag-cell-footer">
                     {entry.compactEffect && (

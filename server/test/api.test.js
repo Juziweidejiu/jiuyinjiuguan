@@ -1132,7 +1132,7 @@ test('fanren_xiuxian E2E: /api/game/init, /api/game/action, /api/game/use-item, 
 
     assert.ok(capturedDirectorPrompt.includes('问道凡尘·百宝图录与境界约束'));
     assert.ok(capturedDirectorPrompt.includes('单宗门锁'));
-    assert.ok(capturedDirectorPrompt.includes('下品法器/上品法器/符宝/法宝'));
+    assert.ok(capturedDirectorPrompt.includes('下品法器/中品法器/上品法器/符宝/法宝'));
     assert.strictEqual(capturedDirectorPrompt.includes('当前机缘关联参考典籍'), false);
 
     assert.ok(actionData.storyText.includes('灵石'));

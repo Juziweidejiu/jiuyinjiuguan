@@ -36,7 +36,9 @@ import {
   discardDossierItem,
   absorbSpiritStone,
   getXianxiaMaxActiveGears,
-  resolveInvokedBagGears
+  resolveInvokedBagGears,
+  VALID_ITEM_QUALITIES,
+  extractItemQuality
 } from '../utils/dossierEngine.js';
 import { buildDossierRuleBudgetBlock } from '../../shared/prompts.js';
 import {
@@ -44,7 +46,7 @@ import {
   settleXianxiaMeditationPreTurn
 } from '../../shared/turnRules.js';
 import { resolveFateRoll } from '../utils/chaosEngine.js';
-import { lookupFanrenEntry } from '../utils/fanrenCompendium.js';
+import { lookupFanrenEntry, estimateItemPrice } from '../utils/fanrenCompendium.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_ENGINE_PATH = path.join(__dirname, '../utils/dossierEngine.js');
@@ -1980,6 +1982,157 @@ test('修仙神识多器位(3→6件)、主100%+副35%协同、临阵祭出储�
   const promptBlock = buildDossierRuleBudgetBlock(gsInvoke, xianxiaStory);
   assert.ok(promptBlock.includes('已御使法器(1/3件)=[青竹剑'));
   assert.ok(promptBlock.includes('【多器轮番祭出铁律】'));
+});
+
+test('FEAT-014 Wave 1: 中品法器独立档位、丹药/符箓成色加成(幂等)、分开堆叠、估价联动与武侠零回归', () => {
+  const xianxiaOpts = { storyId: 'fanren_xiuxian', genre: 'xianxia' };
+  const xianxiaStory = { id: 'fanren_xiuxian', genre: 'xianxia' };
+
+  // 1. 中品法器独立档位与数值/估价区间
+  assert.ok(GEAR_TIER_BOUNDS['中品法器']);
+  assert.deepEqual(GEAR_TIER_BOUNDS['中品法器'].weapon.atk, [5, 10]);
+
+  const dynMidSword = sanitizeDynamicEntry('gear', {
+    name: '青竹剑',
+    slot: 'weapon',
+    tier: '中品法器',
+    stats: { atk: 9, rollMod: 1 }
+  }, 30, xianxiaOpts);
+  assert.equal(dynMidSword.tier, '中品法器');
+  assert.equal(dynMidSword.stats.atk, 9);
+  assert.equal(dynMidSword.stats.rollMod, 1);
+
+  // 未显式传 tier 或误传上品法器，但描述明确为中品且不含上品/顶阶 → 识别为中品法器
+  const inferredMidShield = sanitizeDynamicEntry('gear', {
+    name: '玄木灵盾',
+    slot: 'armor',
+    tier: '上品法器',
+    summary: '以百年青木炼制的中品防御法器',
+    stats: { def: 6, maxHpBonus: 14 }
+  }, 30, xianxiaOpts);
+  assert.equal(inferredMidShield.tier, '中品法器');
+  assert.equal(inferredMidShield.stats.def, 6);
+  assert.equal(inferredMidShield.stats.maxHpBonus, 14);
+
+  // 中品法器独立估价 [55, 110]
+  const midGearPrice = estimateItemPrice(dynMidSword);
+  assert.equal(midGearPrice.min, 55);
+  assert.equal(midGearPrice.max, 110);
+
+  // 2. 丹药成色（中/上/极品）真实增幅 + 减丹毒/无丹毒 + 100% 幂等不滚雪球
+  assert.equal(VALID_ITEM_QUALITIES.has('极品'), true);
+  assert.equal(extractItemQuality({ name: '黄龙丹', summary: '炉火纯青炼出的上品丹药' }, xianxiaOpts), '上品');
+
+  const pillsOnce = sanitizePlayerDossier({
+    bag: {
+      items: [
+        { id: 'pill_a', name: '黄龙丹', category: 'consumable', qty: 1, quality: '中品', effects: { attrDelta: { neili: 8, injury: 4 } } },
+        { id: 'pill_b', name: '黄龙丹', category: 'consumable', qty: 1, quality: '上品', effects: { attrDelta: { neili: 8, injury: 4 } } },
+        { id: 'pill_c', name: '黄龙丹', category: 'consumable', qty: 1, quality: '极品', effects: { attrDelta: { neili: 8, injury: 4 } } }
+      ]
+    }
+  }, xianxiaOpts);
+
+  const midPill = pillsOnce.bag.items.find((i) => i.quality === '中品');
+  const highPill = pillsOnce.bag.items.find((i) => i.quality === '上品');
+  const supPill = pillsOnce.bag.items.find((i) => i.quality === '极品');
+  // 中品: max(9, round(8*1.25)=10) = 10, injury 4-1=3
+  assert.equal(midPill.effects.attrDelta.neili, 10);
+  assert.equal(midPill.effects.attrDelta.injury, 3);
+  assert.equal(midPill.qualityApplied, true);
+  // 上品: max(10, round(8*1.5)=12) = 12, injury floor(4/2)=2
+  assert.equal(highPill.effects.attrDelta.neili, 12);
+  assert.equal(highPill.effects.attrDelta.injury, 2);
+  // 极品: max(11, round(8*1.8)=14) = 14, injury 清零
+  assert.equal(supPill.effects.attrDelta.neili, 14);
+  assert.equal(supPill.effects.attrDelta.injury, undefined);
+
+  // 二次 sanitizePlayerDossier 100% 幂等
+  const pillsTwice = sanitizePlayerDossier(pillsOnce, xianxiaOpts);
+  assert.deepEqual(pillsTwice, pillsOnce);
+
+  // 3. 符箓成色（中/上/极品）真实顺势增益与检定+2 + 同品名不同成色分开堆叠
+  const baseState = {
+    storyId: 'fanren_xiuxian',
+    genre: 'xianxia',
+    playerAttributes: { neili: 30, silver: 50 },
+    playerDossier: sanitizePlayerDossier({
+      bag: {
+        items: [
+          { id: 'tal_fireball', name: '火弹符', category: 'consumable', qty: 2, effects: { nextRollBuff: { rollMod: 1, tag: '符箓攻伐' } } }
+        ]
+      }
+    }, xianxiaOpts)
+  };
+  const addedRes = applyDossierChanges({
+    gameState: baseState,
+    dossierChanges: {
+      addItems: [
+        { name: '火弹符', category: 'consumable', qty: 1, quality: '中品', effects: { nextRollBuff: { rollMod: 1, tag: '符箓攻伐' } } },
+        { name: '火弹符', category: 'consumable', qty: 1, quality: '上品', effects: { nextRollBuff: { rollMod: 1, tag: '符箓攻伐' } } },
+        { name: '火弹符', category: 'consumable', qty: 1, quality: '极品', effects: { nextRollBuff: { rollMod: 1, tag: '符箓攻伐' } } },
+        { name: '厚土护盾符', category: 'consumable', qty: 1, quality: '中品', effects: { nextRollBuff: { rollMod: 1, tag: '护体灵盾' } } },
+        { name: '厚土护盾符', category: 'consumable', qty: 1, quality: '极品', effects: { nextRollBuff: { rollMod: 1, tag: '护体灵盾' } } }
+      ]
+    },
+    story: xianxiaStory
+  });
+
+  const fireItems = addedRes.nextDossier.bag.items.filter((i) => i.name === '火弹符');
+  assert.equal(fireItems.length, 4); // 普通、中品、上品、极品分开堆叠
+  const fireMid = fireItems.find((i) => i.quality === '中品');
+  const fireHigh = fireItems.find((i) => i.quality === '上品');
+  const fireSup = fireItems.find((i) => i.quality === '极品');
+  assert.equal(fireMid.effects.nextRollBuff.rollMod, 1);
+  assert.equal(fireMid.effects.attrDelta.lingli, 4);
+  assert.equal(fireHigh.effects.nextRollBuff.rollMod, 2);
+  assert.equal(fireSup.effects.nextRollBuff.rollMod, 2);
+  assert.equal(fireSup.effects.attrDelta.lingli, 6);
+
+  const shieldMid = addedRes.nextDossier.bag.items.find((i) => i.name === '厚土护盾符' && i.quality === '中品');
+  const shieldSup = addedRes.nextDossier.bag.items.find((i) => i.name === '厚土护盾符' && i.quality === '极品');
+  assert.equal(shieldMid.effects.attrDelta.hp, 8);
+  assert.equal(shieldSup.effects.nextRollBuff.rollMod, 2);
+  assert.equal(shieldSup.effects.attrDelta.hp, 12);
+
+  // consumeItems 按原名扣减优先扣低品相（普通火弹符 qty 2→1，高品相不受影响）
+  const consumeRes = applyDossierChanges({
+    gameState: { ...baseState, playerDossier: addedRes.nextDossier },
+    dossierChanges: { consumeItems: [{ name: '火弹符', qty: 1 }] },
+    story: xianxiaStory
+  });
+  const normalFireAfter = consumeRes.nextDossier.bag.items.find((i) => i.name === '火弹符' && !i.quality);
+  assert.equal(normalFireAfter.qty, 1);
+  assert.equal(consumeRes.nextDossier.bag.items.find((i) => i.name === '火弹符' && i.quality === '中品').qty, 1);
+
+  // 4. 估价随 quality 缩放 + Prompt 台账展示成色与五档法器说明
+  const basePillPrice = estimateItemPrice({ name: '黄龙丹' });
+  const midPillPrice = estimateItemPrice({ name: '黄龙丹', quality: '中品' });
+  const highPillPrice = estimateItemPrice({ name: '黄龙丹', quality: '上品' });
+  const supPillPrice = estimateItemPrice({ name: '黄龙丹', quality: '极品' });
+  assert.equal(midPillPrice.min, Math.round(basePillPrice.min * 1.35));
+  assert.equal(highPillPrice.max, Math.round(basePillPrice.max * 1.8));
+  assert.equal(supPillPrice.max, Math.round(basePillPrice.max * 2.6));
+
+  const promptBlock = buildDossierRuleBudgetBlock(
+    { ...baseState, playerDossier: addedRes.nextDossier },
+    xianxiaStory
+  );
+  assert.ok(promptBlock.includes('下品法器/中品法器/上品法器/符宝/法宝'));
+  assert.ok(promptBlock.includes('火弹符(中品)×1'));
+  assert.ok(promptBlock.includes('quality: "下品|中品|上品|极品"'));
+
+  // 5. 武侠剧本零回归（不提取修仙成色、不加 quality 字段）
+  const wuxiaSanitized = sanitizePlayerDossier({
+    bag: {
+      items: [
+        { id: 'w_pill', name: '金创药', category: 'consumable', qty: 2, summary: '中品止血良药', effects: { attrDelta: { hp: 20 } } }
+      ]
+    }
+  }, { storyId: 'jiuyin_sandbox' });
+  assert.equal(wuxiaSanitized.bag.items[0].quality, undefined);
+  assert.equal(wuxiaSanitized.bag.items[0].qualityApplied, undefined);
+  assert.equal(wuxiaSanitized.bag.items[0].effects.attrDelta.hp, 20);
 });
 
 
