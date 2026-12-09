@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { computeDerivedStats } from '../utils/dossierEngine';
+import { computeDerivedStats, getXianxiaMaxActiveGears } from '../utils/dossierEngine';
 import {
   lookupFanrenEntry,
   createFanrenCompendiumLookup,
@@ -287,8 +287,10 @@ export function DossierGearTab({
   equipment = {},
   bag = {},
   playerDossier = null,
+  playerComprehension = 0,
   onEquipGear,
   onUnequipSlot,
+  onInvokeGear,
   onQuickInsert,
   onUseItem,
   onDiscardItem,
@@ -316,7 +318,20 @@ export function DossierGearTab({
   const safeBag = bag && typeof bag === 'object' ? bag : {};
   const bagGears = Array.isArray(safeBag.gears) ? safeBag.gears : [];
   const bagItems = Array.isArray(safeBag.items) ? safeBag.items : [];
-  const derivedStats = computeDerivedStats(playerDossier || { equipment: safeEquipment });
+  const derivedStats = computeDerivedStats(playerDossier || { equipment: safeEquipment }, {
+    isXianxia,
+    storyId: story?.id || gameState?.storyId,
+    genre: story?.genre || gameState?.genre
+  });
+  const maxActiveGears = isXianxia ? getXianxiaMaxActiveGears(playerComprehension) : 3;
+  const activeGears = !isXianxia
+    ? []
+    : (Array.isArray(playerDossier?.activeGears)
+      ? playerDossier.activeGears.filter((g) => g && typeof g === 'object' && g.name)
+      : ['weapon', 'armor', 'accessory']
+          .map((k) => safeEquipment[k])
+          .filter((g) => g && typeof g === 'object' && g.name));
+  const isActiveGearFull = isXianxia && activeGears.length >= maxActiveGears;
 
   const renderPriceTag = (entry) => {
     if (!isXianxia || !entry) return null;
@@ -401,31 +416,41 @@ export function DossierGearTab({
         </div>
       </div>
 
-      {/* 佩身装备三槽 */}
+      {/* 佩身装备三槽 / 修仙神识御器阵位 */}
       <div className="status-section jy-dossier-section">
         <div className="jy-section-heading">
           <span className="jy-heading-bar jy-heading-bar-gold" aria-hidden="true" />
-          <h3 className="jy-heading-text">{isXianxia ? '佩身法器' : '佩身装备'}</h3>
+          <h3 className="jy-heading-text">{isXianxia ? '神识御器阵位' : '佩身装备'}</h3>
+          {isXianxia && (
+            <span
+              className={`jy-active-gear-count${isActiveGearFull ? ' is-full' : ''}`}
+              title="神识50→4件 · 100→5件 · 200→6件，主器100% + 副器35%协同，词条全生效"
+            >
+              已御 {activeGears.length} / {maxActiveGears} 件
+            </span>
+          )}
         </div>
 
-        <div className="jy-dossier-list">
-          {equipSlots.map((slot) => {
-            const rawGear = safeEquipment[slot.key];
-            const hasGear = Boolean(rawGear && typeof rawGear === 'object' && rawGear.name);
-            const gear = hasGear ? enrichEntryForDisplay('equipment', rawGear, isXianxia) : null;
-            const gearDesc = gear && typeof gear.summary === 'string' ? gear.summary.trim() : '';
+        {isXianxia ? (
+          activeGears.length === 0 ? (
+            <p className="jy-dossier-empty">尚未御使法器，可从下方储物袋点选『御使』</p>
+          ) : (
+            <div className="jy-dossier-list">
+              {activeGears.map((rawGear, idx) => {
+                const gear = enrichEntryForDisplay('equipment', rawGear, true);
+                const gearKey = gear.id || gear.name || `active-gear-${idx}`;
+                const slotLabel = slotLabels[gear.slot] || gear.slot || '法器';
+                const gearDesc = typeof gear.summary === 'string' ? gear.summary.trim() : '';
 
-            return (
-              <div
-                key={slot.key}
-                className={`jy-dossier-equip-slot${hasGear ? ' is-filled' : ' is-empty'}`}
-                title={hasGear ? (gearDesc || gear.name) : `${slot.label}空悬未佩`}
-              >
-                {hasGear ? (
-                  <>
+                return (
+                  <div
+                    key={gearKey}
+                    className="jy-dossier-equip-slot is-filled"
+                    title={gearDesc || gear.name}
+                  >
                     <div className="jy-dossier-row">
                       <div className="jy-dossier-equip-info">
-                        <span className="jy-dossier-slot-label">{slot.label}</span>
+                        <span className="jy-dossier-slot-label">{slotLabel}</span>
                         <span className="jy-dossier-name">{gear.name}</span>
                       </div>
                       <div className="jy-dossier-actions">
@@ -433,11 +458,11 @@ export function DossierGearTab({
                         <button
                           type="button"
                           className="jy-dossier-mini-btn"
-                          title={`卸下${slot.label}「${gear.name}」收入${isXianxia ? '储物袋' : '行囊'}`}
-                          aria-label={`卸下${slot.label}「${gear.name}」`}
-                          onClick={() => onUnequipSlot?.(slot.key)}
+                          title={`收回「${gear.name}」入储物袋`}
+                          aria-label={`收回「${gear.name}」`}
+                          onClick={() => onUnequipSlot?.(gear.id || gear.name)}
                         >
-                          卸下
+                          收回
                         </button>
                       </div>
                     </div>
@@ -445,17 +470,61 @@ export function DossierGearTab({
                     {gearDesc && (
                       <div className="jy-dossier-item-desc">{gearDesc}</div>
                     )}
-                  </>
-                ) : (
-                  <>
-                    <span className="jy-dossier-slot-label">{slot.label}</span>
-                    <span className="jy-dossier-empty-slot">空悬未佩</span>
-                  </>
-                )}
-              </div>
-            );
-          })}
-        </div>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        ) : (
+          <div className="jy-dossier-list">
+            {equipSlots.map((slot) => {
+              const rawGear = safeEquipment[slot.key];
+              const hasGear = Boolean(rawGear && typeof rawGear === 'object' && rawGear.name);
+              const gear = hasGear ? enrichEntryForDisplay('equipment', rawGear, isXianxia) : null;
+              const gearDesc = gear && typeof gear.summary === 'string' ? gear.summary.trim() : '';
+
+              return (
+                <div
+                  key={slot.key}
+                  className={`jy-dossier-equip-slot${hasGear ? ' is-filled' : ' is-empty'}`}
+                  title={hasGear ? (gearDesc || gear.name) : `${slot.label}空悬未佩`}
+                >
+                  {hasGear ? (
+                    <>
+                      <div className="jy-dossier-row">
+                        <div className="jy-dossier-equip-info">
+                          <span className="jy-dossier-slot-label">{slot.label}</span>
+                          <span className="jy-dossier-name">{gear.name}</span>
+                        </div>
+                        <div className="jy-dossier-actions">
+                          {renderPromoteBtn('equipment', rawGear)}
+                          <button
+                            type="button"
+                            className="jy-dossier-mini-btn"
+                            title={`卸下${slot.label}「${gear.name}」收入行囊`}
+                            aria-label={`卸下${slot.label}「${gear.name}」`}
+                            onClick={() => onUnequipSlot?.(slot.key)}
+                          >
+                            卸下
+                          </button>
+                        </div>
+                      </div>
+                      {renderGearMeta(gear)}
+                      {gearDesc && (
+                        <div className="jy-dossier-item-desc">{gearDesc}</div>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <span className="jy-dossier-slot-label">{slot.label}</span>
+                      <span className="jy-dossier-empty-slot">空悬未佩</span>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* 行囊备用器具 */}
@@ -488,15 +557,41 @@ export function DossierGearTab({
                     </div>
                     <div className="jy-dossier-actions">
                       {renderPromoteBtn('equipment', rawGear)}
-                      <button
-                        type="button"
-                        className="jy-dossier-mini-btn jy-dossier-mini-btn-accent"
-                        title={`佩带「${gear.name}」至${slotLabel}槽`}
-                        aria-label={`佩带「${gear.name}」`}
-                        onClick={() => onEquipGear?.(gear.id)}
-                      >
-                        佩带
-                      </button>
+                      {isXianxia ? (
+                        <>
+                          <button
+                            type="button"
+                            className="jy-dossier-mini-btn jy-dossier-mini-btn-accent"
+                            disabled={isActiveGearFull}
+                            title={isActiveGearFull
+                              ? '神识御器位已满，请先收回一件或直接点「祭出」临阵使用'
+                              : `以神识御使「${gear.name}」`}
+                            aria-label={`御使「${gear.name}」`}
+                            onClick={() => onEquipGear?.(gear.id)}
+                          >
+                            御使
+                          </button>
+                          <button
+                            type="button"
+                            className="jy-dossier-mini-btn jy-invoke-gear-btn"
+                            title="临阵祭出（本回合自动生效，耗灵力6）"
+                            aria-label={`祭出「${gear.name}」`}
+                            onClick={() => onInvokeGear?.(gear)}
+                          >
+                            祭出
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="jy-dossier-mini-btn jy-dossier-mini-btn-accent"
+                          title={`佩带「${gear.name}」至${slotLabel}槽`}
+                          aria-label={`佩带「${gear.name}」`}
+                          onClick={() => onEquipGear?.(gear.id)}
+                        >
+                          佩带
+                        </button>
+                      )}
                     </div>
                   </div>
                   {renderGearMeta(gear, slotLabel)}

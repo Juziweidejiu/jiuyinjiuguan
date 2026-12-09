@@ -101,6 +101,7 @@ export function StatusPanel({
   onRespecNeigong,
   onEquipGear,
   onUnequipSlot,
+  onInvokeGear,
   onQuickInsert,
   onUseItem,
   onDiscardItem,
@@ -147,6 +148,7 @@ export function StatusPanel({
         martialArts: Array.isArray(playerDossier.martialArts) ? playerDossier.martialArts : emptyDossier.martialArts,
         neigong: playerDossier.neigong && typeof playerDossier.neigong === 'object' ? playerDossier.neigong : emptyDossier.neigong,
         equipment: playerDossier.equipment && typeof playerDossier.equipment === 'object' ? playerDossier.equipment : emptyDossier.equipment,
+        ...(Array.isArray(playerDossier.activeGears) ? { activeGears: playerDossier.activeGears } : {}),
         bag: playerDossier.bag && typeof playerDossier.bag === 'object' ? playerDossier.bag : emptyDossier.bag,
         sectProfile: playerDossier.sectProfile && typeof playerDossier.sectProfile === 'object'
           ? playerDossier.sectProfile
@@ -425,7 +427,7 @@ export function StatusPanel({
                             {showAbsorbBtn && (
                               <button
                                 type="button"
-                                className="jy-dossier-mini-btn"
+                                className="jy-dossier-mini-btn jy-absorb-stone-btn"
                                 disabled={!canAbsorb}
                                 title={absorbTitle}
                                 onClick={() => onAbsorbSpiritStone(1)}
@@ -549,8 +551,11 @@ export function StatusPanel({
             <DossierGearTab
               equipment={safeDossier.equipment}
               bag={safeDossier.bag}
+              playerDossier={safeDossier}
+              playerComprehension={Number(playerAttributes?.comprehension ?? 0)}
               onEquipGear={onEquipGear}
               onUnequipSlot={onUnequipSlot}
+              onInvokeGear={onInvokeGear}
               onQuickInsert={onQuickInsert}
               onUseItem={onUseItem}
               onDiscardItem={onDiscardItem}

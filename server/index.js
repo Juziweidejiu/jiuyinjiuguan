@@ -56,7 +56,7 @@ import {
   trimHistoryForBudget,
   compressHistory
 } from '../shared/llmClient.js';
-import { absorbSpiritStone } from '../shared/dossierEngine.js';
+import { absorbSpiritStone, resolveInvokedBagGears } from '../shared/dossierEngine.js';
 import { ensureNpcLoadout, deductNpcPouchItems } from '../shared/npcPouch.js';
 import {
   XIANXIA_BREAKTHROUGH_RE,
@@ -2088,6 +2088,7 @@ app.post('/api/game/action', async (req, res) => {
       currentGameState.pendingItemEvents = autoPillResult.nextPendingItemEvents;
     }
     let xianxiaMeditationCtx = null;
+    let invokedBagCtx = { invokedGears: [], lingliSpent: 0, nextLingli: currentGameState.playerAttributes?.lingli ?? 0, events: [] };
     if (isXianxiaAction) {
       xianxiaMeditationCtx = settleXianxiaMeditationPreTurn(currentGameState, inputStr, story);
       if (xianxiaMeditationCtx.events.length > 0) {
@@ -2095,6 +2096,17 @@ app.post('/api/game/action', async (req, res) => {
         currentGameState.pendingItemEvents = [...prevEvents, ...xianxiaMeditationCtx.events].slice(-5);
       }
       currentGameState = syncXianxiaNeigongLayers(currentGameState, fanrenLookup);
+      invokedBagCtx = resolveInvokedBagGears(inputStr, currentGameState, story);
+      if (invokedBagCtx.lingliSpent > 0) {
+        currentGameState.playerAttributes = {
+          ...(currentGameState.playerAttributes || {}),
+          lingli: invokedBagCtx.nextLingli
+        };
+      }
+      if (invokedBagCtx.events.length > 0) {
+        const prevEvents = Array.isArray(currentGameState.pendingItemEvents) ? currentGameState.pendingItemEvents : [];
+        currentGameState.pendingItemEvents = [...prevEvents, ...invokedBagCtx.events].slice(-5);
+      }
     } else {
       const refineResult = refinePendingMeditationPower(
         currentGameState,
@@ -2108,7 +2120,10 @@ app.post('/api/game/action', async (req, res) => {
         currentGameState.pendingItemEvents = [...prevEvents, refineResult.eventText].slice(-5);
       }
     }
-    const derivedStats = computeDerivedStats(currentGameState.playerDossier, actionDossierOptions);
+    const derivedStats = computeDerivedStats(currentGameState.playerDossier, {
+      ...actionDossierOptions,
+      ...(invokedBagCtx.invokedGears.length > 0 ? { tempGears: invokedBagCtx.invokedGears } : {})
+    });
     const effectiveRollBuffs = buildXianxiaEffectiveRollBuffs(currentGameState, inputStr, story);
     const fateResult = resolveFateRoll({
       playerInput: inputStr,

@@ -2211,6 +2211,68 @@ html[data-theme="xuantan"] .jy-drawing-pill {
   color: #fdf8ee;
 }
 
+.jy-dossier-mini-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.jy-absorb-stone-btn {
+  background: var(--jy-jade-soft);
+  border: 1px solid var(--jy-jade);
+  color: var(--jy-jade);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  box-shadow: 0 1px 2px rgba(33, 110, 94, 0.14);
+}
+
+.jy-absorb-stone-btn:hover:not(:disabled) {
+  background: var(--jy-jade);
+  border-color: var(--jy-jade);
+  color: #fdf8ee;
+}
+
+.jy-absorb-stone-btn:disabled {
+  background: var(--jy-bg-slot);
+  border-color: var(--jy-border-outer);
+  color: var(--jy-text-muted);
+  box-shadow: none;
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.jy-active-gear-count {
+  margin-left: auto;
+  padding: 0.08rem 0.44rem;
+  border-radius: 2px;
+  background: var(--jy-jade-soft);
+  border: 1px solid rgba(33, 110, 94, 0.34);
+  color: var(--jy-jade);
+  font-family: var(--font-serif-cn);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.jy-active-gear-count.is-full {
+  background: var(--jy-gold-soft);
+  border-color: var(--jy-gold);
+  color: var(--jy-gold);
+}
+
+.jy-invoke-gear-btn {
+  background: var(--jy-indigo-soft);
+  border-color: rgba(48, 79, 128, 0.45);
+  color: var(--jy-indigo);
+}
+
+.jy-invoke-gear-btn:hover:not(:disabled) {
+  background: var(--jy-indigo);
+  border-color: var(--jy-indigo);
+  color: #fdf8ee;
+}
+
 .jy-dossier-art-toggle {
   width: 100%;
   display: flex;
@@ -2466,6 +2528,31 @@ html[data-theme="xuantan"] .jy-dossier-active-seal {
 
 html[data-theme="xuantan"] .jy-dossier-mini-btn-accent:hover {
   color: #161310;
+}
+
+html[data-theme="xuantan"] .jy-absorb-stone-btn {
+  background: rgba(85, 171, 157, 0.16);
+  border-color: var(--jy-jade);
+  color: var(--jy-jade);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.32);
+}
+
+html[data-theme="xuantan"] .jy-absorb-stone-btn:hover:not(:disabled) {
+  background: var(--jy-jade);
+  border-color: var(--jy-jade);
+  color: #0e1715;
+}
+
+html[data-theme="xuantan"] .jy-active-gear-count {
+  border-color: rgba(85, 171, 157, 0.42);
+}
+
+html[data-theme="xuantan"] .jy-invoke-gear-btn {
+  border-color: rgba(124, 147, 201, 0.48);
+}
+
+html[data-theme="xuantan"] .jy-invoke-gear-btn:hover:not(:disabled) {
+  color: #0f1420;
 }
 
 html[data-theme="xuantan"] .jy-dossier-slot-badge[data-slot="feint"],

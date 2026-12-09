@@ -740,10 +740,36 @@ function buildItemEntry(raw, comp = null, maxQty = Infinity, options = {}) {
   };
 }
 
+export function getXianxiaMaxActiveGears(source) {
+  let comp = 0;
+  if (typeof source === 'number') {
+    comp = Number.isFinite(source) ? source : 0;
+  } else if (source && typeof source === 'object') {
+    const raw = source.playerAttributes?.comprehension
+      ?? source.playerStats?.comprehension
+      ?? source.comprehension
+      ?? 0;
+    comp = Number.isFinite(Number(raw)) ? Number(raw) : 0;
+  } else if (source !== undefined && source !== null) {
+    comp = Number.isFinite(Number(source)) ? Number(source) : 0;
+  }
+  return comp >= 200 ? 6 : comp >= 100 ? 5 : comp >= 50 ? 4 : 3;
+}
+
+export function syncEquipmentMirrorFromActiveGears(activeGears) {
+  const list = Array.isArray(activeGears) ? activeGears : [];
+  return {
+    weapon: list.find((g) => g && g.slot === 'weapon') || null,
+    armor: list.find((g) => g && g.slot === 'armor') || null,
+    accessory: list.find((g) => g && g.slot === 'accessory') || null
+  };
+}
+
 export function sanitizePlayerDossier(rawDossier, options = {}) {
   const empty = createEmptyPlayerDossier();
   if (!rawDossier || typeof rawDossier !== 'object' || Array.isArray(rawDossier)) {
     if (isXianxiaContext(options)) {
+      empty.activeGears = [];
       empty.crafts = createDefaultXianxiaCrafts();
       empty.blueprints = [];
     }
@@ -774,6 +800,31 @@ export function sanitizePlayerDossier(rawDossier, options = {}) {
     ? reqActive : (empty.neigong.learned[0]?.id || null);
 
   for (const slot of VALID_EQUIP_SLOTS) empty.equipment[slot] = sanitizeGearEntry(rawDossier.equipment?.[slot], slot, options);
+
+  if (isXianxiaContext(options)) {
+    const activeGears = [];
+    const seenActive = new Set();
+    const pushActive = (rawG, forcedSlot = null) => {
+      if (activeGears.length >= 6) return;
+      const g = sanitizeGearEntry(rawG, forcedSlot, options);
+      if (!g) return;
+      const norm = normalizeName(g.name);
+      if (seenActive.has(g.id) || (norm && seenActive.has(norm))) return;
+      seenActive.add(g.id);
+      if (norm) seenActive.add(norm);
+      activeGears.push(g);
+    };
+    if (Array.isArray(rawDossier.activeGears)) {
+      for (const g of rawDossier.activeGears) pushActive(g, null);
+    }
+    if (activeGears.length === 0) {
+      for (const slot of VALID_EQUIP_SLOTS) {
+        if (empty.equipment[slot]) pushActive(empty.equipment[slot], slot);
+      }
+    }
+    empty.activeGears = activeGears;
+    empty.equipment = syncEquipmentMirrorFromActiveGears(activeGears);
+  }
 
   const seenGearIds = new Set();
   for (const g of (Array.isArray(rawDossier.bag?.gears) ? rawDossier.bag.gears : [])) {
@@ -922,17 +973,30 @@ function getGearCaps(gameState, story) {
   };
 }
 
-function equipFromBag(dossier, { id, name, slot }) {
+function equipFromBag(dossier, { id, name, slot }, options = {}) {
   const norm = normalizeName(name || '');
   const idx = dossier.bag.gears.findIndex((g) => (id && g.id === id) || (norm && normalizeName(g.name) === norm));
-  if (idx === -1) return false;
+  if (idx === -1) return { ok: false, reason: isXianxiaContext(options) ? '储物袋中未找到该法器' : '行囊中未找到该装备' };
   const target = dossier.bag.gears[idx];
   const finalSlot = VALID_EQUIP_SLOTS.has(slot) ? slot : (VALID_EQUIP_SLOTS.has(target.slot) ? target.slot : 'weapon');
+  if (isXianxiaContext(options)) {
+    if (!Array.isArray(dossier.activeGears)) {
+      dossier.activeGears = [dossier.equipment?.weapon, dossier.equipment?.armor, dossier.equipment?.accessory].filter(Boolean);
+    }
+    const maxSlots = getXianxiaMaxActiveGears(options.comprehension ?? options.gameState ?? 0);
+    if (dossier.activeGears.length >= maxSlots) {
+      return { ok: false, reason: `当前神识最多同时御使 ${maxSlots} 件法器，请先收回一件` };
+    }
+    dossier.bag.gears.splice(idx, 1);
+    dossier.activeGears.push({ ...target, slot: finalSlot });
+    dossier.equipment = syncEquipmentMirrorFromActiveGears(dossier.activeGears);
+    return { ok: true, reason: '' };
+  }
   const displaced = dossier.equipment[finalSlot];
   dossier.bag.gears.splice(idx, 1);
   if (displaced) dossier.bag.gears.push({ ...displaced, slot: finalSlot });
   dossier.equipment[finalSlot] = { ...target, slot: finalSlot };
-  return true;
+  return { ok: true, reason: '' };
 }
 
 export function switchActiveNeigong(gameState, neigongId) {
@@ -942,30 +1006,91 @@ export function switchActiveNeigong(gameState, neigongId) {
   return { ...(gameState || {}), playerDossier: dossier };
 }
 
-export function equipDossierGear(gameState, gearId, story = null) {
-  const dossier = sanitizePlayerDossier(gameState?.playerDossier, { storyId: story?.id || gameState?.storyId, genre: story?.genre || gameState?.genre });
+export function equipDossierGear(target, gearId, storyOrOptions = null) {
+  const isGameState = Boolean(target && typeof target === 'object' && ('playerDossier' in target || 'playerAttributes' in target));
+  const opts = storyOrOptions && typeof storyOrOptions === 'object' ? storyOrOptions : {};
+  const effOptions = isGameState
+    ? {
+      ...opts,
+      storyId: opts.id || opts.storyId || target?.storyId,
+      genre: opts.genre || target?.genre,
+      gameState: opts.gameState || target
+    }
+    : opts;
+  const dossier = sanitizePlayerDossier(isGameState ? target.playerDossier : target, effOptions);
   const prevEquipment = cloneJson(dossier.equipment);
-  if (!equipFromBag(dossier, { id: gearId })) return { ...(gameState || {}), playerDossier: dossier };
-  const sync = computeSyncedGearAttr({ ...getGearCaps(gameState, story), prevEquipment, nextEquipment: dossier.equipment });
+  const res = equipFromBag(dossier, { id: gearId, name: gearId }, effOptions);
+  if (!isGameState) {
+    return { ok: res.ok, reason: res.reason, nextDossier: dossier };
+  }
+  if (!res.ok) return { ...(target || {}), playerDossier: dossier };
+  const story = Array.isArray(opts.globalAttributes) ? opts : null;
+  const sync = computeSyncedGearAttr({ ...getGearCaps(target, story), prevEquipment, nextEquipment: dossier.equipment });
   return {
-    ...(gameState || {}), playerDossier: dossier,
-    playerAttributes: { ...(gameState?.playerAttributes || {}), gear: sync.nextGearAttr },
-    playerAttributeMax: { ...(gameState?.playerAttributeMax || {}), gear: sync.nextGearMax }
+    ...(target || {}), playerDossier: dossier,
+    playerAttributes: { ...(target?.playerAttributes || {}), gear: sync.nextGearAttr },
+    playerAttributeMax: { ...(target?.playerAttributeMax || {}), gear: sync.nextGearMax }
   };
 }
 
-export function unequipDossierSlot(gameState, slot, story = null) {
-  const dossier = sanitizePlayerDossier(gameState?.playerDossier, { storyId: story?.id || gameState?.storyId, genre: story?.genre || gameState?.genre });
-  if (!VALID_EQUIP_SLOTS.has(slot) || !dossier.equipment[slot]) return { ...(gameState || {}), playerDossier: dossier };
+export function unequipDossierSlot(target, slotOrGearId, storyOrOptions = null) {
+  const isGameState = Boolean(target && typeof target === 'object' && ('playerDossier' in target || 'playerAttributes' in target));
+  const opts = storyOrOptions && typeof storyOrOptions === 'object' ? storyOrOptions : {};
+  const effOptions = isGameState
+    ? {
+      ...opts,
+      storyId: opts.id || opts.storyId || target?.storyId,
+      genre: opts.genre || target?.genre,
+      gameState: opts.gameState || target
+    }
+    : opts;
+  const dossier = sanitizePlayerDossier(isGameState ? target.playerDossier : target, effOptions);
   const prevEquipment = cloneJson(dossier.equipment);
-  const current = dossier.equipment[slot];
-  dossier.equipment[slot] = null;
-  dossier.bag.gears.push({ ...current, slot });
-  const sync = computeSyncedGearAttr({ ...getGearCaps(gameState, story), prevEquipment, nextEquipment: dossier.equipment });
+
+  if (isXianxiaContext(effOptions)) {
+    if (!Array.isArray(dossier.activeGears)) {
+      dossier.activeGears = [dossier.equipment?.weapon, dossier.equipment?.armor, dossier.equipment?.accessory].filter(Boolean);
+    }
+    const key = typeof slotOrGearId === 'string' ? slotOrGearId.trim() : '';
+    const keyNorm = normalizeName(key);
+    let idx = dossier.activeGears.findIndex((g) => g && (g.id === key || g.name === key || (keyNorm && normalizeName(g.name) === keyNorm)));
+    if (idx === -1 && VALID_EQUIP_SLOTS.has(key) && dossier.equipment[key]) {
+      const mirrorGear = dossier.equipment[key];
+      idx = dossier.activeGears.findIndex((g) => g && (g.id === mirrorGear.id || g === mirrorGear));
+    }
+    if (idx === -1) {
+      return isGameState
+        ? { ...(target || {}), playerDossier: dossier }
+        : { ok: false, reason: '未找到可收回的已御使法器', nextDossier: dossier };
+    }
+    const [removed] = dossier.activeGears.splice(idx, 1);
+    dossier.bag.gears.push({ ...removed });
+    dossier.equipment = syncEquipmentMirrorFromActiveGears(dossier.activeGears);
+    if (!isGameState) return { ok: true, reason: '', nextDossier: dossier };
+    const story = Array.isArray(opts.globalAttributes) ? opts : null;
+    const sync = computeSyncedGearAttr({ ...getGearCaps(target, story), prevEquipment, nextEquipment: dossier.equipment });
+    return {
+      ...(target || {}), playerDossier: dossier,
+      playerAttributes: { ...(target?.playerAttributes || {}), gear: sync.nextGearAttr },
+      playerAttributeMax: { ...(target?.playerAttributeMax || {}), gear: sync.nextGearMax }
+    };
+  }
+
+  if (!VALID_EQUIP_SLOTS.has(slotOrGearId) || !dossier.equipment[slotOrGearId]) {
+    return isGameState
+      ? { ...(target || {}), playerDossier: dossier }
+      : { ok: false, reason: '该槽位当前无已佩装备', nextDossier: dossier };
+  }
+  const current = dossier.equipment[slotOrGearId];
+  dossier.equipment[slotOrGearId] = null;
+  dossier.bag.gears.push({ ...current, slot: slotOrGearId });
+  if (!isGameState) return { ok: true, reason: '', nextDossier: dossier };
+  const story = Array.isArray(opts.globalAttributes) ? opts : null;
+  const sync = computeSyncedGearAttr({ ...getGearCaps(target, story), prevEquipment, nextEquipment: dossier.equipment });
   return {
-    ...(gameState || {}), playerDossier: dossier,
-    playerAttributes: { ...(gameState?.playerAttributes || {}), gear: sync.nextGearAttr },
-    playerAttributeMax: { ...(gameState?.playerAttributeMax || {}), gear: sync.nextGearMax }
+    ...(target || {}), playerDossier: dossier,
+    playerAttributes: { ...(target?.playerAttributes || {}), gear: sync.nextGearAttr },
+    playerAttributeMax: { ...(target?.playerAttributeMax || {}), gear: sync.nextGearMax }
   };
 }
 
@@ -1155,8 +1280,79 @@ export function computeDerivedStats(dossier, options = {}) {
       injuryResist: 0
     }
   };
+  const xianxia = isXianxiaContext(options);
   const eq = dossier?.equipment;
-  if (eq && typeof eq === 'object') {
+  const useXianxiaMultiGear = xianxia && (Array.isArray(dossier?.activeGears) || Array.isArray(options?.tempGears));
+
+  const applyGearTraits = (gear, s) => {
+    const mergedTraits = new Set([
+      ...(Array.isArray(gear.traits) ? gear.traits : []),
+      ...(Array.isArray(s?.traits) ? s.traits : [])
+    ]);
+    for (const trait of mergedTraits) {
+      if (typeof trait !== 'string') continue;
+      if (trait.includes('破甲') || trait.includes('利刃') || trait.includes('断金')) {
+        out.traitBonuses.armorPiercing += 4;
+      }
+      if (trait.includes('聚灵') || trait.includes('温养')) {
+        out.traitBonuses.cultivateBonus += 0.1;
+      }
+      if (trait.includes('敛息') || trait.includes('隐匿') || trait.includes('御风')) {
+        out.traitBonuses.stealthBonus += 1;
+      }
+      if (trait.includes('护体') || trait.includes('固本') || trait.includes('反震')) {
+        out.traitBonuses.injuryResist += 1;
+      }
+    }
+  };
+
+  if (useXianxiaMultiGear) {
+    const seenIds = new Set();
+    const seenNames = new Set();
+    const gearsToCalc = [];
+    const addGear = (g) => {
+      if (!g || typeof g !== 'object') return;
+      const gid = typeof g.id === 'string' && g.id.trim() ? g.id.trim() : '';
+      const gnorm = typeof g.name === 'string' && g.name.trim() ? normalizeName(g.name) : '';
+      if ((gid && seenIds.has(gid)) || (gnorm && seenNames.has(gnorm))) return;
+      if (gid) seenIds.add(gid);
+      if (gnorm) seenNames.add(gnorm);
+      gearsToCalc.push(g);
+    };
+    const baseGears = Array.isArray(dossier?.activeGears)
+      ? dossier.activeGears
+      : [eq?.weapon, eq?.armor, eq?.accessory].filter(Boolean);
+    baseGears.forEach(addGear);
+    if (Array.isArray(options?.tempGears)) options.tempGears.forEach(addGear);
+
+    const atks = [];
+    const defs = [];
+    const hps = [];
+    for (const gear of gearsToCalc) {
+      const s = gear.stats;
+      if (s && typeof s === 'object') {
+        const atk = Number(s.atk) || 0;
+        const def = Number(s.def) || 0;
+        const hp = Number(s.maxHpBonus) || 0;
+        if (atk > 0) atks.push(atk);
+        if (def > 0) defs.push(def);
+        if (hp > 0) hps.push(hp);
+        out.combatRollMod += Number(s.rollMod) || 0;
+        out.stealthRollMod += Number(s.stealthMod) || 0;
+        out.neiliBonus += Number(s.neiliBonus) || 0;
+        out.compBonus += Number(s.compBonus) || 0;
+        out.karmaBonus += Number(s.karmaBonus) || 0;
+        out.notorietyMod += Number(s.notorietyMod) || 0;
+      }
+      applyGearTraits(gear, s);
+    }
+    atks.sort((a, b) => b - a);
+    defs.sort((a, b) => b - a);
+    hps.sort((a, b) => b - a);
+    out.totalAtk = atks.length > 0 ? Math.round(atks[0] + atks.slice(1).reduce((s, v) => s + v, 0) * 0.35) : 0;
+    out.totalDef = defs.length > 0 ? Math.round(defs[0] + defs.slice(1).reduce((s, v) => s + v, 0) * 0.35) : 0;
+    out.maxHpBonus = hps.length > 0 ? Math.round(hps[0] + hps.slice(1).reduce((s, v) => s + v, 0) * 0.35) : 0;
+  } else if (eq && typeof eq === 'object') {
     for (const slot of VALID_EQUIP_SLOTS) {
       const gear = eq[slot];
       if (!gear || typeof gear !== 'object') continue;
@@ -1172,28 +1368,10 @@ export function computeDerivedStats(dossier, options = {}) {
         out.karmaBonus += Number(s.karmaBonus) || 0;
         out.notorietyMod += Number(s.notorietyMod) || 0;
       }
-      const mergedTraits = new Set([
-        ...(Array.isArray(gear.traits) ? gear.traits : []),
-        ...(Array.isArray(s?.traits) ? s.traits : [])
-      ]);
-      for (const trait of mergedTraits) {
-        if (typeof trait !== 'string') continue;
-        if (trait.includes('破甲') || trait.includes('利刃') || trait.includes('断金')) {
-          out.traitBonuses.armorPiercing += 4;
-        }
-        if (trait.includes('聚灵') || trait.includes('温养')) {
-          out.traitBonuses.cultivateBonus += 0.1;
-        }
-        if (trait.includes('敛息') || trait.includes('隐匿') || trait.includes('御风')) {
-          out.traitBonuses.stealthBonus += 1;
-        }
-        if (trait.includes('护体') || trait.includes('固本') || trait.includes('反震')) {
-          out.traitBonuses.injuryResist += 1;
-        }
-      }
+      applyGearTraits(gear, s);
     }
   }
-  if (isXianxiaContext(options)) {
+  if (xianxia) {
     const activeId = dossier?.neigong?.activeId;
     const learned = Array.isArray(dossier?.neigong?.learned) ? dossier.neigong.learned : [];
     const activeNg = activeId ? learned.find((n) => n && n.id === activeId) : null;
@@ -1213,6 +1391,49 @@ export function computeDerivedStats(dossier, options = {}) {
   out.traitBonuses.stealthBonus = clamp(out.traitBonuses.stealthBonus, 0, 2);
   out.traitBonuses.injuryResist = clamp(out.traitBonuses.injuryResist, 0, 2);
   return out;
+}
+
+export function resolveInvokedBagGears(playerInput, gameState, story = null) {
+  const inputText = typeof playerInput === 'string' ? playerInput.trim() : '';
+  const curLingliInit = Math.max(0, Math.round(Number(gameState?.playerAttributes?.lingli ?? 0) || 0));
+  if (!isXianxiaContext({ story, gameState }) || !inputText) {
+    return { invokedGears: [], lingliSpent: 0, nextLingli: curLingliInit, events: [] };
+  }
+  const bagGears = Array.isArray(gameState?.playerDossier?.bag?.gears) ? gameState.playerDossier.bag.gears : [];
+  if (bagGears.length === 0) {
+    return { invokedGears: [], lingliSpent: 0, nextLingli: curLingliInit, events: [] };
+  }
+  const COST_PER_GEAR = 6;
+  const inputNorm = normalizeName(inputText);
+  const invokedGears = [];
+  const events = [];
+  const seenKeys = new Set();
+  let curLingli = curLingliInit;
+  let lingliSpent = 0;
+
+  for (const gear of bagGears) {
+    if (invokedGears.length >= 2) break;
+    if (!gear || typeof gear !== 'object') continue;
+    const gName = typeof gear.name === 'string' ? gear.name.trim() : '';
+    const gNorm = normalizeName(gName);
+    if (!gName || gNorm.length < 2) continue;
+    const matched = inputText.includes(gName) || (inputNorm && inputNorm.includes(gNorm));
+    if (!matched) continue;
+    const dedupKey = gear.id || gNorm;
+    if (seenKeys.has(dedupKey)) continue;
+    seenKeys.add(dedupKey);
+
+    if (curLingli < COST_PER_GEAR) {
+      events.push(`灵力不足（需 ${COST_PER_GEAR} 点），未能临阵祭出储物袋法器【${gName}】`);
+      continue;
+    }
+    curLingli -= COST_PER_GEAR;
+    lingliSpent += COST_PER_GEAR;
+    invokedGears.push(gear);
+    events.push(`临阵祭出储物袋法器【${gName}】，耗灵力 -${COST_PER_GEAR}，本回合攻伐护体与词条同步生效`);
+  }
+
+  return { invokedGears, lingliSpent, nextLingli: curLingli, events };
 }
 
 export function absorbSpiritStone(gameState, story = null, count = 1) {
@@ -1797,13 +2018,17 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
           if (ex.id === gear.id) return true;
           return ex.slot === gear.slot && Boolean(baseNorm) && normalizeName(stripGearBracketSuffix(ex.name)) === baseNorm;
         };
-        const existing = Object.values(nextDossier.equipment).find(isSameGear) || nextDossier.bag.gears.find(isSameGear);
+        const activeList = xianxia && Array.isArray(nextDossier.activeGears) ? nextDossier.activeGears : Object.values(nextDossier.equipment);
+        const existing = activeList.find(isSameGear) || nextDossier.bag.gears.find(isSameGear);
         if (existing) {
           if (computeGearPowerScore(gear.stats) > computeGearPowerScore(existing.stats)) {
             existing.name = stripGearBracketSuffix(existing.name) || existing.name;
             existing.stats = gear.stats;
             if (gear.tier) existing.tier = gear.tier;
             if (gear.summary) existing.summary = gear.summary;
+            if (xianxia && Array.isArray(nextDossier.activeGears)) {
+              nextDossier.equipment = syncEquipmentMirrorFromActiveGears(nextDossier.activeGears);
+            }
             guardNotes.push(`法器就地升阶：「${existing.name}」`);
           } else {
             if (!existing.summary && gear.summary) existing.summary = gear.summary;
@@ -1816,9 +2041,21 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
         }
         if (quota.newGear >= 2) { guardNotes.push(`单回合限额：超出获取器具上限，丢弃「${gear.name}」`); continue; }
         if (rawGear.autoEquip === true) {
-          const prevEquipped = nextDossier.equipment[gear.slot];
-          if (prevEquipped) nextDossier.bag.gears.push({ ...prevEquipped, slot: gear.slot });
-          nextDossier.equipment[gear.slot] = gear;
+          if (xianxia) {
+            if (!Array.isArray(nextDossier.activeGears)) nextDossier.activeGears = [];
+            const maxSlots = getXianxiaMaxActiveGears(gameState);
+            if (nextDossier.activeGears.length < maxSlots) {
+              nextDossier.activeGears.push(gear);
+              nextDossier.equipment = syncEquipmentMirrorFromActiveGears(nextDossier.activeGears);
+            } else {
+              nextDossier.bag.gears.push(gear);
+              guardNotes.push(`当前神识已满 ${maxSlots} 件法器，「${gear.name}」已收入储物袋`);
+            }
+          } else {
+            const prevEquipped = nextDossier.equipment[gear.slot];
+            if (prevEquipped) nextDossier.bag.gears.push({ ...prevEquipped, slot: gear.slot });
+            nextDossier.equipment[gear.slot] = gear;
+          }
         } else {
           nextDossier.bag.gears.push(gear);
         }
@@ -1872,8 +2109,11 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
       if (ng) nextDossier.neigong.activeId = ng.id;
       else guardNotes.push(`切换内功失败：未习得「${key || ''}」`);
     }
-    if (batch.equipSlot && typeof batch.equipSlot === 'object' && !equipFromBag(nextDossier, batch.equipSlot)) {
-      guardNotes.push(`换装失败：行囊中未找到「${batch.equipSlot.name || batch.equipSlot.id || ''}」`);
+    if (batch.equipSlot && typeof batch.equipSlot === 'object') {
+      const eqRes = equipFromBag(nextDossier, batch.equipSlot, { ...effOptions, gameState });
+      if (!eqRes.ok) {
+        guardNotes.push(`换装失败：${eqRes.reason || `行囊中未找到「${batch.equipSlot.name || batch.equipSlot.id || ''}」`}`);
+      }
     }
     for (const c of (Array.isArray(batch.consumeItems) ? batch.consumeItems : [])) {
       if (!c || typeof c !== 'object') continue;
@@ -1902,13 +2142,24 @@ export function applyDossierChanges({ gameState, dossierChanges, triggerGrants =
       const rgName = isStr ? rg.trim() : (typeof rg.name === 'string' ? rg.name.trim() : '');
       const rgBaseNorm = normalizeName(stripGearBracketSuffix(rgName));
       let removedEquipped = false;
-      for (const slot of VALID_EQUIP_SLOTS) {
-        const eqGear = nextDossier.equipment[slot];
-        if (!eqGear) continue;
-        if ((rgId && eqGear.id === rgId) || (rgBaseNorm && normalizeName(stripGearBracketSuffix(eqGear.name)) === rgBaseNorm)) {
-          nextDossier.equipment[slot] = null;
+      if (xianxia && Array.isArray(nextDossier.activeGears)) {
+        const activeIdx = nextDossier.activeGears.findIndex((eqGear) => eqGear && (
+          (rgId && eqGear.id === rgId) || (rgBaseNorm && normalizeName(stripGearBracketSuffix(eqGear.name)) === rgBaseNorm)
+        ));
+        if (activeIdx !== -1) {
+          nextDossier.activeGears.splice(activeIdx, 1);
+          nextDossier.equipment = syncEquipmentMirrorFromActiveGears(nextDossier.activeGears);
           removedEquipped = true;
-          break;
+        }
+      } else {
+        for (const slot of VALID_EQUIP_SLOTS) {
+          const eqGear = nextDossier.equipment[slot];
+          if (!eqGear) continue;
+          if ((rgId && eqGear.id === rgId) || (rgBaseNorm && normalizeName(stripGearBracketSuffix(eqGear.name)) === rgBaseNorm)) {
+            nextDossier.equipment[slot] = null;
+            removedEquipped = true;
+            break;
+          }
         }
       }
       if (!removedEquipped) {

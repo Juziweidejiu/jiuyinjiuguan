@@ -34,8 +34,11 @@ import {
   getXianxiaRealmInfo,
   inferFallbackItemCategory,
   discardDossierItem,
-  absorbSpiritStone
+  absorbSpiritStone,
+  getXianxiaMaxActiveGears,
+  resolveInvokedBagGears
 } from '../utils/dossierEngine.js';
+import { buildDossierRuleBudgetBlock } from '../../shared/prompts.js';
 import {
   getXianxiaEffectiveCultivationRate,
   settleXianxiaMeditationPreTurn
@@ -1836,6 +1839,147 @@ test('FEAT-012 Wave 1C: getXianxiaEffectiveCultivationRate 叠加聚灵/温养�
   // injury >= 60 不回血
   assert.equal(gsOutside.playerAttributes.hp, 50);
   assert.ok(resOut.events.some((e) => e.includes('灵力+12') && !e.includes('气血')));
+});
+
+test('修仙神识多器位(3→6件)、主100%+副35%协同、临阵祭出储物袋法器与武侠零污染', () => {
+  const xianxiaOpts = { storyId: 'fanren_xiuxian', genre: 'xianxia' };
+  const xianxiaStory = { id: 'fanren_xiuxian', genre: 'xianxia' };
+
+  // 1. getXianxiaMaxActiveGears 四档阈值（数字与 gameState 对象）
+  assert.equal(getXianxiaMaxActiveGears(0), 3);
+  assert.equal(getXianxiaMaxActiveGears(49), 3);
+  assert.equal(getXianxiaMaxActiveGears(50), 4);
+  assert.equal(getXianxiaMaxActiveGears(99), 4);
+  assert.equal(getXianxiaMaxActiveGears(100), 5);
+  assert.equal(getXianxiaMaxActiveGears(199), 5);
+  assert.equal(getXianxiaMaxActiveGears(200), 6);
+  assert.equal(getXianxiaMaxActiveGears({ playerAttributes: { comprehension: 120 } }), 5);
+
+  // 2. 老存档 equipment 自动懒迁移至 activeGears，武侠剧本不附加 activeGears
+  const legacyXianxia = sanitizePlayerDossier({
+    equipment: {
+      weapon: { id: 'g_sword', name: '青竹蜂云剑', slot: 'weapon', tier: '上品法器', stats: { atk: 12 } },
+      armor: { id: 'g_shield', name: '玄铁盾', slot: 'armor', tier: '下品法器', stats: { def: 6, maxHpBonus: 12 } },
+      accessory: null
+    }
+  }, xianxiaOpts);
+  assert.equal(Array.isArray(legacyXianxia.activeGears), true);
+  assert.equal(legacyXianxia.activeGears.length, 2);
+  assert.equal(legacyXianxia.equipment.weapon.id, 'g_sword');
+  assert.equal(legacyXianxia.equipment.armor.id, 'g_shield');
+  assert.equal(legacyXianxia.equipment.accessory, null);
+
+  const wuxiaDossier = sanitizePlayerDossier({
+    equipment: { weapon: { id: 'w1', name: '铁剑', slot: 'weapon', stats: { atk: 6 } } }
+  }, { storyId: 'jiuyin_sandbox' });
+  assert.equal(wuxiaDossier.activeGears, undefined);
+
+  // 3. 多件攻击/护体法器主 100% + 副 35% 协同计算与词条全生效
+  const multiDossier = sanitizePlayerDossier({
+    activeGears: [
+      { id: 'w1', name: '青竹剑', slot: 'weapon', stats: { atk: 20, traits: ['利刃'] } },
+      { id: 'w2', name: '赤焰针', slot: 'weapon', stats: { atk: 10, traits: ['破甲'] } },
+      { id: 'a1', name: '玄铁盾', slot: 'armor', stats: { def: 12, maxHpBonus: 20, traits: ['护体'] } },
+      { id: 'a2', name: '金丝道袍', slot: 'armor', stats: { def: 8, maxHpBonus: 10, traits: ['敛息'] } }
+    ]
+  }, xianxiaOpts);
+  const derived = computeDerivedStats(multiDossier, xianxiaOpts);
+  // atk: 20 + 10 * 0.35 = 23.5 -> 24
+  assert.equal(derived.totalAtk, 24);
+  // def: 12 + 8 * 0.35 = 14.8 -> 15
+  assert.equal(derived.totalDef, 15);
+  // maxHpBonus: 20 + 10 * 0.35 = 23.5 -> 24
+  assert.equal(derived.maxHpBonus, 24);
+  // 词条全部生效（利刃+破甲=8 钳位6，护体=1，敛息=1）
+  assert.equal(derived.traitBonuses.armorPiercing, 6);
+  assert.equal(derived.traitBonuses.injuryResist, 1);
+  assert.equal(derived.traitBonuses.stealthBonus, 1);
+
+  // 4. 神识上限拦截超额御使 + 按 gearId 精准收回
+  const capDossier = sanitizePlayerDossier({
+    activeGears: [
+      { id: 'g1', name: '青钢剑', slot: 'weapon', stats: { atk: 6 } },
+      { id: 'g2', name: '玄铁盾', slot: 'armor', stats: { def: 4 } },
+      { id: 'g3', name: '聚灵玉佩', slot: 'accessory', stats: { neiliBonus: 4 } }
+    ],
+    bag: {
+      gears: [{ id: 'g4', name: '金光砖', slot: 'weapon', stats: { atk: 10 } }],
+      items: []
+    }
+  }, xianxiaOpts);
+
+  const blocked = equipDossierGear(capDossier, 'g4', { ...xianxiaOpts, comprehension: 30 });
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.reason, /最多同时御使 3 件法器/);
+  assert.equal(blocked.nextDossier.activeGears.length, 3);
+
+  const allowed = equipDossierGear(capDossier, 'g4', { ...xianxiaOpts, comprehension: 60 });
+  assert.equal(allowed.ok, true);
+  assert.equal(allowed.nextDossier.activeGears.length, 4);
+  assert.equal(allowed.nextDossier.bag.gears.length, 0);
+
+  // 按 gearId 精准收回第 4 件，不影响第一件 weapon 镜像
+  const unequippedById = unequipDossierSlot(allowed.nextDossier, 'g4', xianxiaOpts);
+  assert.equal(unequippedById.ok, true);
+  assert.equal(unequippedById.nextDossier.activeGears.length, 3);
+  assert.equal(unequippedById.nextDossier.equipment.weapon.id, 'g1');
+  assert.equal(unequippedById.nextDossier.bag.gears.some((g) => g.id === 'g4'), true);
+
+  // 5. resolveInvokedBagGears 临阵祭出（最多 2 件封顶、灵力不足拦截、不 mutate 原对象）+ tempGears 协同
+  const bagGears = [
+    { id: 'bg1', name: '金光砖', slot: 'weapon', stats: { atk: 14, traits: ['破甲'] } },
+    { id: 'bg2', name: '玄龟甲', slot: 'armor', stats: { def: 10, traits: ['护体'] } },
+    { id: 'bg3', name: '风雷扇', slot: 'weapon', stats: { atk: 12 } }
+  ];
+  const gsInvoke = {
+    storyId: 'fanren_xiuxian',
+    genre: 'xianxia',
+    playerAttributes: { lingli: 20, comprehension: 30 },
+    playerDossier: sanitizePlayerDossier({
+      activeGears: [{ id: 'w0', name: '青竹剑', slot: 'weapon', stats: { atk: 20 } }],
+      bag: { gears: bagGears, items: [] }
+    }, xianxiaOpts)
+  };
+  const invRes = resolveInvokedBagGears('我临阵祭出金光砖、玄龟甲与风雷扇夹击敌修', gsInvoke, xianxiaStory);
+  assert.equal(invRes.invokedGears.length, 2); // 最多 2 件封顶
+  assert.equal(invRes.lingliSpent, 12);
+  assert.equal(invRes.nextLingli, 8);
+  assert.equal(gsInvoke.playerAttributes.lingli, 20); // 未 mutate 入参
+  assert.ok(invRes.events[0].includes('临阵祭出储物袋法器【金光砖】，耗灵力 -6'));
+
+  // 灵力不足拦截（当前 8 点，仅够祭出 1 件，第 2 件跳过）
+  const lowLingliGs = { ...gsInvoke, playerAttributes: { lingli: 8, comprehension: 30 } };
+  const lowRes = resolveInvokedBagGears('祭出金光砖与玄龟甲', lowLingliGs, xianxiaStory);
+  assert.equal(lowRes.invokedGears.length, 1);
+  assert.equal(lowRes.invokedGears[0].id, 'bg1');
+  assert.equal(lowRes.lingliSpent, 6);
+  assert.equal(lowRes.nextLingli, 2);
+  assert.ok(lowRes.events.some((e) => e.includes('灵力不足') && e.includes('玄龟甲')));
+
+  // tempGears 接入 computeDerivedStats
+  const derivedWithTemp = computeDerivedStats(gsInvoke.playerDossier, {
+    ...xianxiaOpts,
+    tempGears: invRes.invokedGears
+  });
+  // atk: 20 + 14 * 0.35 = 24.9 -> 25; def: 10; traits 破甲(4) + 护体(1)
+  assert.equal(derivedWithTemp.totalAtk, 25);
+  assert.equal(derivedWithTemp.totalDef, 10);
+  assert.equal(derivedWithTemp.traitBonuses.armorPiercing, 4);
+  assert.equal(derivedWithTemp.traitBonuses.injuryResist, 1);
+
+  // 武侠剧本不触发临阵祭出
+  const wuxiaInvoke = resolveInvokedBagGears('祭出金光砖', {
+    storyId: 'jiuyin_sandbox',
+    playerAttributes: { lingli: 20 },
+    playerDossier: { bag: { gears: bagGears, items: [] } }
+  });
+  assert.equal(wuxiaInvoke.invokedGears.length, 0);
+  assert.equal(wuxiaInvoke.lingliSpent, 0);
+
+  // 6. prompts.js 修仙多器位台账与多器斗法铁律
+  const promptBlock = buildDossierRuleBudgetBlock(gsInvoke, xianxiaStory);
+  assert.ok(promptBlock.includes('已御使法器(1/3件)=[青竹剑'));
+  assert.ok(promptBlock.includes('【多器轮番祭出铁律】'));
 });
 
 

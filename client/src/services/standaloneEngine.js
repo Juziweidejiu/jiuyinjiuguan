@@ -55,7 +55,7 @@ import {
   extractJson,
   compressHistory
 } from '../../../shared/llmClient.js';
-import { absorbSpiritStone } from '../../../shared/dossierEngine.js';
+import { absorbSpiritStone, resolveInvokedBagGears } from '../../../shared/dossierEngine.js';
 import { ensureNpcLoadout, deductNpcPouchItems } from '../../../shared/npcPouch.js';
 import {
   XIANXIA_BREAKTHROUGH_RE,
@@ -962,6 +962,7 @@ export const executeAction = async ({
 
   const nextTurnCount = (Number.isFinite(currentGameState.turnCount) ? currentGameState.turnCount : 0) + 1;
   const dossierEnabled = isDossierEnabledStory(story, currentGameState);
+  let invokedBagCtx = { invokedGears: [], lingliSpent: 0, nextLingli: currentGameState.playerAttributes?.lingli ?? 0, events: [] };
   if (dossierEnabled) {
     const actionLookup = createOfflineCompendiumLookup(story?.id || currentGameState.storyId, story);
     const actionDossierOptions = { storyId: story?.id || currentGameState.storyId, genre: story?.genre || currentGameState?.genre };
@@ -999,6 +1000,17 @@ export const executeAction = async ({
         currentGameState.pendingItemEvents = [...prevEvents, ...xianxiaMeditationCtx.events].slice(-5);
       }
       currentGameState = syncXianxiaNeigongLayers(currentGameState, fanrenLookup);
+      invokedBagCtx = resolveInvokedBagGears(inputStr, currentGameState, story);
+      if (invokedBagCtx.lingliSpent > 0) {
+        currentGameState.playerAttributes = {
+          ...(currentGameState.playerAttributes || {}),
+          lingli: invokedBagCtx.nextLingli
+        };
+      }
+      if (invokedBagCtx.events.length > 0) {
+        const prevEvents = Array.isArray(currentGameState.pendingItemEvents) ? currentGameState.pendingItemEvents : [];
+        currentGameState.pendingItemEvents = [...prevEvents, ...invokedBagCtx.events].slice(-5);
+      }
     } else {
       const refineResult = refinePendingMeditationPower(
         currentGameState,
@@ -1014,7 +1026,11 @@ export const executeAction = async ({
     }
     currentGameState.__xianxiaMeditationCtx = xianxiaMeditationCtx;
   }
-  const actionRollOptions = { storyId: story?.id || currentGameState.storyId, genre: story?.genre || currentGameState?.genre };
+  const actionRollOptions = {
+    storyId: story?.id || currentGameState.storyId,
+    genre: story?.genre || currentGameState?.genre,
+    ...(invokedBagCtx.invokedGears.length > 0 ? { tempGears: invokedBagCtx.invokedGears } : {})
+  };
   const derivedStats = dossierEnabled ? computeDerivedStats(currentGameState.playerDossier, actionRollOptions) : undefined;
   const effectiveRollBuffs = buildXianxiaEffectiveRollBuffs(currentGameState, inputStr, story);
   const xianxiaMeditationCtx = currentGameState.__xianxiaMeditationCtx || null;

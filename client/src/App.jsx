@@ -1066,12 +1066,30 @@ function App() {
     persistGameState(nextState.storyId, nextState);
   }, [isSubmitting, gameState, activeStoryDetail, persistGameState]);
 
-  const handleUnequipSlot = useCallback((slotKey) => {
+  const handleUnequipSlot = useCallback((slotOrGearId) => {
     if (isSubmitting || !gameState) return;
-    const nextState = unequipDossierSlot(gameState, slotKey, activeStoryDetail);
+    const nextState = unequipDossierSlot(gameState, slotOrGearId, activeStoryDetail);
     setGameState(nextState);
     persistGameState(nextState.storyId, nextState);
   }, [isSubmitting, gameState, activeStoryDetail, persistGameState]);
+
+  const handleInvokeGear = useCallback((gear) => {
+    const gearName = typeof gear?.name === 'string' ? gear.name.trim() : '';
+    if (!gearName) return;
+    setActionInput((prev) => {
+      const current = typeof prev === 'string' ? prev : '';
+      if (!current.trim()) return `祭出【${gearName}】`;
+      if (current.includes(gearName)) return current;
+      const separator = /[，。！？、；：,.!?;:\s]$/.test(current) ? '同时' : '，同时';
+      return `${current}${separator}祭出【${gearName}】`;
+    });
+    setIsMobileSidebarOpen(false);
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => actionInputRef.current?.focus());
+    } else {
+      actionInputRef.current?.focus();
+    }
+  }, []);
 
   const handleDiscardItem = useCallback((itemId) => {
     if (isSubmitting || !gameState || !itemId) return;
@@ -1786,6 +1804,7 @@ function App() {
             onRespecNeigong={handleRespecNeigong}
             onEquipGear={handleEquipGear}
             onUnequipSlot={handleUnequipSlot}
+            onInvokeGear={handleInvokeGear}
             onQuickInsert={handleQuickInsert}
             onUseItem={handleUseItem}
             onAbsorbSpiritStone={handleAbsorbSpiritStone}

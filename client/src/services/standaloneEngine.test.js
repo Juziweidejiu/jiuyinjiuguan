@@ -1436,4 +1436,117 @@ describe('standaloneEngine', () => {
     expect(harvestOk.gameState.abode.plots[0].seedId).toBeNull();
     expect(harvestOk.gameState.abode.plots[0].soilFertility).toBe(60);
   });
+
+  it('invokes backup gear from storage bag in xianxia turn: deducts 6 lingli and applies stats/traits to fate roll', async () => {
+    const xianxiaStory = getStoryDetail('fanren_xiuxian');
+    const makeState = () => {
+      const { gameState } = initGameState(xianxiaStory);
+      gameState.playerAttributes.lingli = 20;
+      gameState.playerDossier.activeGears = [];
+      gameState.playerDossier.equipment = { weapon: null, armor: null, accessory: null };
+      gameState.playerDossier.bag.gears = [
+        {
+          id: 'eq_jinfu_blade',
+          name: '金蚨子母刃',
+          slot: 'weapon',
+          tier: '上品法器',
+          atk: 12,
+          def: 4,
+          traits: ['锋锐']
+        }
+      ];
+      return gameState;
+    };
+
+    const capturedBodies = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url, opts) => {
+      capturedBodies.push(String(opts?.body || ''));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                storyText: '剑光纵横，灵气激荡。',
+                nextSuggestedChoices: ['乘胜追击', '收招蓄势']
+              })
+            }
+          }]
+        })
+      };
+    }));
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+
+    const baselineRes = await executeAction({
+      playerInput: '正面强攻面前的邪修',
+      gameState: makeState(),
+      story: xianxiaStory,
+      config: { apiKey: 'test-key', baseUrl: 'https://mock.local/v1', modelName: 'mock-model' }
+    });
+
+    const invokedRes = await executeAction({
+      playerInput: '催动储物袋中的金蚨子母刃强攻面前的邪修',
+      gameState: makeState(),
+      story: xianxiaStory,
+      config: { apiKey: 'test-key', baseUrl: 'https://mock.local/v1', modelName: 'mock-model' }
+    });
+
+    expect(baselineRes.gameState.playerAttributes.lingli).toBe(20);
+    expect(invokedRes.gameState.playerAttributes.lingli).toBe(14);
+    expect(baselineRes.fateResult.requiresRoll).toBe(true);
+    expect(invokedRes.fateResult.requiresRoll).toBe(true);
+    expect(invokedRes.fateResult.total).toBeGreaterThan(baselineRes.fateResult.total);
+    expect(invokedRes.fateResult.modifier).toBeGreaterThan(baselineRes.fateResult.modifier);
+    expect(capturedBodies[1]).toContain('临阵祭出储物袋法器【金蚨子母刃】，耗灵力 -6');
+  });
+
+  it('does not deduct lingli or buff fate roll when lingli is below 6 for backup bag gear invocation', async () => {
+    const xianxiaStory = getStoryDetail('fanren_xiuxian');
+    const { gameState } = initGameState(xianxiaStory);
+    gameState.playerAttributes.lingli = 4;
+    gameState.playerDossier.activeGears = [];
+    gameState.playerDossier.equipment = { weapon: null, armor: null, accessory: null };
+    gameState.playerDossier.bag.gears = [
+      {
+        id: 'eq_jinfu_blade',
+        name: '金蚨子母刃',
+        slot: 'weapon',
+        tier: '上品法器',
+        atk: 12,
+        def: 4,
+        traits: ['锋锐']
+      }
+    ];
+
+    let capturedBody = '';
+    vi.stubGlobal('fetch', vi.fn(async (_url, opts) => {
+      capturedBody = String(opts?.body || '');
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                storyText: '灵力滞涩，法器未能出袋。',
+                nextSuggestedChoices: ['后撤调息']
+              })
+            }
+          }]
+        })
+      };
+    }));
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+
+    const res = await executeAction({
+      playerInput: '催动储物袋中的金蚨子母刃攻向散修',
+      gameState,
+      story: xianxiaStory,
+      config: { apiKey: 'test-key', baseUrl: 'https://mock.local/v1', modelName: 'mock-model' }
+    });
+
+    expect(res.gameState.playerAttributes.lingli).toBe(4);
+    expect(capturedBody).toContain('灵力不足（需 6 点），未能临阵祭出储物袋法器【金蚨子母刃】');
+  });
 });

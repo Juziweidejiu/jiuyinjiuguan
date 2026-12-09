@@ -806,7 +806,7 @@ describe('StatusPanel & NPC Inner OS', () => {
     expect(screen.getAllByText('攻伐法器').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('护体法宝')).toBeDefined();
     expect(screen.getByText('灵饰法宝')).toBeDefined();
-    expect(screen.getByText('佩身法器')).toBeDefined();
+    expect(screen.getByText('神识御器阵位')).toBeDefined();
     expect(screen.getByText('储物法器')).toBeDefined();
     expect(screen.getByText('丹符玉简')).toBeDefined();
 
@@ -1852,5 +1852,157 @@ describe('StatusPanel & NPC Inner OS', () => {
       />
     );
     expect(screen.queryByRole('button', { name: '吸灵石' })).toBeNull();
+  });
+
+  it('FEAT-013 Wave 3: renders xianxia multi-gear active array, invoke button, absorb button class, and keeps wuxia 3-slot layout', () => {
+    const onUnequipSlot = vi.fn();
+    const onEquipGear = vi.fn();
+    const onInvokeGear = vi.fn();
+    const onAbsorbSpiritStone = vi.fn();
+
+    const activeSword1 = {
+      id: 'eq_qingzhu_1',
+      name: '青竹蜂云剑',
+      slot: 'weapon',
+      tier: '上品法器',
+      stats: { atk: 12, rollMod: 1, traits: ['利刃'] }
+    };
+    const activeSword2 = {
+      id: 'eq_jinmu_2',
+      name: '金光砖',
+      slot: 'weapon',
+      tier: '上品法器',
+      stats: { atk: 10, traits: ['破甲'] }
+    };
+    const spareGear = {
+      id: 'eq_xuanwu_shield',
+      name: '玄武灵盾',
+      slot: 'armor',
+      tier: '下品法器',
+      stats: { def: 6, maxHpBonus: 15 }
+    };
+
+    const { container, rerender } = render(
+      <StatusPanel
+        enableDossier={true}
+        story={{ id: 'fanren_xiuxian', genre: 'xianxia' }}
+        storyKey="fanren_xiuxian"
+        globalAttributes={[
+          { key: 'lingli', name: '灵力', default: 40, min: 0, max: 100 },
+          { key: 'comprehension', name: '神识', default: 105, min: 0, max: 500 },
+          { key: 'silver', name: '灵石', default: 10, min: 0, max: 9999 }
+        ]}
+        playerAttributes={{ lingli: 40, comprehension: 105, silver: 10 }}
+        playerAttributeMax={{ lingli: 100 }}
+        playerDossier={{
+          martialArts: [],
+          neigong: { activeId: null, learned: [] },
+          equipment: { weapon: activeSword1, armor: null, accessory: null },
+          activeGears: [activeSword1, activeSword2],
+          bag: { gears: [spareGear], items: [] },
+          sectProfile: { sectId: 'none', sectName: '散修', rank: 'none', contribution: 0, status: 'free' }
+        }}
+        onUnequipSlot={onUnequipSlot}
+        onEquipGear={onEquipGear}
+        onInvokeGear={onInvokeGear}
+        onAbsorbSpiritStone={onAbsorbSpiritStone}
+      />
+    );
+
+    // 1) 行迹页「吸灵石」按钮带专属松绿样式类 jy-absorb-stone-btn
+    const absorbBtn = screen.getByRole('button', { name: '吸灵石' });
+    expect(absorbBtn.classList.contains('jy-absorb-stone-btn')).toBe(true);
+
+    // 2) 切到储物袋 Tab：展示神识御器阵位与 已御 2 / 5 件（神识 105 → 上限 5 件）
+    fireEvent.click(screen.getByRole('tab', { name: '储物袋' }));
+    expect(screen.getByText('神识御器阵位')).toBeDefined();
+    const countBadge = container.querySelector('.jy-active-gear-count');
+    expect(countBadge).not.toBeNull();
+    expect(countBadge.textContent).toBe('已御 2 / 5 件');
+    expect(countBadge.getAttribute('title')).toContain('神识50→4件 · 100→5件 · 200→6件');
+
+    // 3) 渲染两件同名槽位法器，点击「收回」传入 gear.id
+    expect(screen.getByText('青竹蜂云剑')).toBeDefined();
+    expect(screen.getByText('金光砖')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: '收回「金光砖」' }));
+    expect(onUnequipSlot).toHaveBeenCalledWith('eq_jinmu_2');
+
+    // 4) 备用法器点击「祭出」触发 onInvokeGear(gear)
+    const invokeBtn = screen.getByRole('button', { name: '祭出「玄武灵盾」' });
+    expect(invokeBtn.getAttribute('title')).toBe('临阵祭出（本回合自动生效，耗灵力6）');
+    fireEvent.click(invokeBtn);
+    expect(onInvokeGear).toHaveBeenCalledWith(expect.objectContaining({ id: 'eq_xuanwu_shield', name: '玄武灵盾' }));
+
+    // 5) 达神识御器上限（神识 20 → 上限 3 件，已御 3 件）时禁用「御使」但「祭出」仍可用
+    const activeRing3 = { id: 'eq_ring_3', name: '定神玉环', slot: 'accessory', tier: '下品法器', stats: { compBonus: 3 } };
+    rerender(
+      <StatusPanel
+        enableDossier={true}
+        story={{ id: 'fanren_xiuxian', genre: 'xianxia' }}
+        storyKey="fanren_xiuxian"
+        playerAttributes={{ comprehension: 20 }}
+        playerDossier={{
+          martialArts: [],
+          neigong: { activeId: null, learned: [] },
+          equipment: { weapon: activeSword1, armor: null, accessory: activeRing3 },
+          activeGears: [activeSword1, activeSword2, activeRing3],
+          bag: { gears: [spareGear], items: [] }
+        }}
+        onEquipGear={onEquipGear}
+        onInvokeGear={onInvokeGear}
+      />
+    );
+    expect(screen.getByText('已御 3 / 3 件')).toBeDefined();
+    const equipBtnFull = screen.getByRole('button', { name: '御使「玄武灵盾」' });
+    expect(equipBtnFull.disabled).toBe(true);
+    expect(equipBtnFull.getAttribute('title')).toBe('神识御器位已满，请先收回一件或直接点「祭出」临阵使用');
+    expect(screen.getByRole('button', { name: '祭出「玄武灵盾」' }).disabled).toBe(false);
+
+    // 6) 空态提示
+    rerender(
+      <StatusPanel
+        enableDossier={true}
+        story={{ id: 'fanren_xiuxian', genre: 'xianxia' }}
+        storyKey="fanren_xiuxian"
+        playerAttributes={{ comprehension: 20 }}
+        playerDossier={{
+          martialArts: [],
+          neigong: { activeId: null, learned: [] },
+          equipment: { weapon: null, armor: null, accessory: null },
+          activeGears: [],
+          bag: { gears: [spareGear], items: [] }
+        }}
+      />
+    );
+    expect(screen.getByText('尚未御使法器，可从下方储物袋点选『御使』')).toBeDefined();
+
+    // 7) 武侠剧本仍显示经典三槽（兵刃/护甲/饰品），不显示「神识御器阵位」与「祭出」
+    rerender(
+      <StatusPanel
+        enableDossier={true}
+        story={{ id: 'jiuyin_sandbox', genre: 'wuxia' }}
+        storyKey="jiuyin_sandbox"
+        playerAttributes={{ comprehension: 105 }}
+        playerDossier={{
+          martialArts: [],
+          neigong: { activeId: null, learned: [] },
+          equipment: {
+            weapon: { id: 'eq_wuxia_sword', name: '青钢长剑', slot: 'weapon', tier: '良品', stats: { atk: 8 } },
+            armor: null,
+            accessory: null
+          },
+          bag: {
+            gears: [{ id: 'eq_wuxia_armor', name: '软猬甲', slot: 'armor', tier: '百炼', stats: { def: 6 } }],
+            items: []
+          }
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole('tab', { name: '行囊' }));
+    expect(screen.getByText('佩身装备')).toBeDefined();
+    const wuxiaSlotLabels = Array.from(container.querySelectorAll('.jy-dossier-slot-label')).map((el) => el.textContent);
+    expect(wuxiaSlotLabels).toEqual(['兵刃', '护甲', '饰品']);
+    expect(screen.queryByText('神识御器阵位')).toBeNull();
+    expect(screen.queryByRole('button', { name: /祭出/ })).toBeNull();
   });
 });

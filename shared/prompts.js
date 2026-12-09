@@ -4,7 +4,8 @@ import { isDossierEnabledStory } from './gameState.js';
 import {
   formatLayerLabel, computeDerivedStats, XIANXIA_CRAFT_KEYS, XIANXIA_CRAFT_META,
   XIANXIA_BLUEPRINT_KIND_LABELS, getCraftTierInfo, getXianxiaRealmInfo,
-  formatNeigongEffectTags, getSpellProficiencyInfo, formatAbodeLockPrompt
+  formatNeigongEffectTags, getSpellProficiencyInfo, formatAbodeLockPrompt,
+  getXianxiaMaxActiveGears
 } from './dossierEngine.js';
 import { buildCompendiumContextBlock } from './jiuyinCompendium.js';
 import {
@@ -105,16 +106,27 @@ export const buildDossierRuleBudgetBlock = (gameState, story = null) => {
     const abodePromptLine = gameState?.abode
       ? formatAbodeLockPrompt(gameState.abode, isPlayerAtAbode(gameState))
       : null;
+    const activeGears = Array.isArray(dossier?.activeGears)
+      ? dossier.activeGears
+      : equippedSlots.map((slot) => eq[slot]).filter(Boolean);
+    const maxActiveGears = getXianxiaMaxActiveGears(gameState);
+    const activeGearsText = activeGears.length > 0
+      ? activeGears.map((gear) => {
+        const pTag = formatPriceTag(gear, priceLookup);
+        return `${gear.name}${gear.tier ? `(${gear.tier})` : ''}${pTag}`;
+      }).join('；')
+      : '无';
     return [
       `【宗门与修为态势】：境界=${realm.label}（${realmHint}） | 宗门=${sectLabel} | 功法与法器加成：${derivedSummary}`,
       ...(activeNgLine ? [activeNgLine] : []),
       ...(spellsLine ? [spellsLine] : []),
       ...(abodePromptLine ? [abodePromptLine] : []),
-      `【当前储物袋实时台账（严禁超库存消耗）】：已佩身法器=[${equippedText}] | 物品=[${inventoryItemsText}] | 备用法器=[${inventoryGearsText}]`,
+      `【当前储物袋实时台账（严禁超库存消耗）】：已御使法器(${activeGears.length}/${maxActiveGears}件)=[${activeGearsText}] | 物品=[${inventoryItemsText}] | 备用法器=[${inventoryGearsText}]`,
       `【修仙百艺熟练度】：${craftSummary}`,
       ...(blueprintsLine ? [blueprintsLine] : []),
       ...(pendingRefinementLine ? [pendingRefinementLine] : []),
       '【四档法器与凡人修仙铁律】：',
+      '- 【多器轮番祭出铁律】：主角可依神识同时御使多件法器，亦可临阵祭出储物袋中的备用法器；斗法叙事须写出多器交替攻防、先盾后剑或符宝压阵的凡人流斗法层次感。',
       CONSUME_RULE_LINE,
       `- ${formatPriceAnchorPrompt()} 交易定价严格对齐坊市零售 1.0x、百宝阁收购 ~0.6x、鬼市销赃 ~0.45x，严禁胡乱报价。`,
       '- 【洞府与阵法落账】：若主角购置/升阶洞府、更名或布设护院阵法，可通过 dossierChanges.abodeChanges（可选：{ deployFormation: { name, tier, role }, upgradeTier: 2|3, rename }）落账。',
