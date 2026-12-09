@@ -56,7 +56,14 @@ import {
   compressHistory
 } from '../../../shared/llmClient.js';
 import { absorbSpiritStone, resolveInvokedBagGears } from '../../../shared/dossierEngine.js';
-import { ensureNpcLoadout, deductNpcPouchItems } from '../../../shared/npcPouch.js';
+import {
+  ensureNpcLoadout,
+  deductNpcPouchItems,
+  giftAssetToNpc,
+  applyNarrativeNpcTransfers,
+  diffRemovedBagAssets,
+  consumePendingNpcGiftEvents
+} from '../utils/npcPouch';
 import {
   XIANXIA_BREAKTHROUGH_RE,
   isXianxiaStory,
@@ -870,6 +877,38 @@ export const consignOfflineAuctionLot = (gameState, { assetType, assetId } = {})
   );
 };
 
+export const giftOfflineAssetToNpc = (gameState, { npcId, assetType, assetId, qty = 1, silver = 0 } = {}) => {
+  if (!gameState || typeof gameState !== 'object') {
+    return {
+      ok: false,
+      gameState: gameState || null,
+      eventSummary: '',
+      relationDelta: 0,
+      equippedUpgrade: null,
+      error: '当前存档状态无效'
+    };
+  }
+  const res = giftAssetToNpc(gameState, { npcId, assetType, assetId, qty, silver });
+  if (!res?.ok) {
+    return {
+      ok: false,
+      gameState: res?.gameState ?? gameState,
+      eventSummary: '',
+      relationDelta: 0,
+      equippedUpgrade: null,
+      error: res?.error || '赠礼失败'
+    };
+  }
+  return {
+    ok: true,
+    gameState: res.gameState,
+    eventSummary: res.eventSummary || '',
+    relationDelta: Number(res.relationDelta) || 0,
+    equippedUpgrade: res.equippedUpgrade || null,
+    error: ''
+  };
+};
+
 export const initGameState = (story) => {
   const overlay = getOfflineCodexOverlay(story?.id);
   const finalGameState = buildInitialGameState(story, {
@@ -1318,6 +1357,7 @@ export const executeAction = async ({
         }
       }
     }
+    const silverBeforeAttrs = Number(currentGameState.playerAttributes?.silver ?? 0) || 0;
     applyAttributeChanges(currentGameState, story, guardedDirector.attributeChanges);
     applyGuaranteedAndReckless({ hpBefore, injuryBefore, nearDeathTriggered });
 
@@ -1327,7 +1367,15 @@ export const executeAction = async ({
       storyId: story?.id || currentGameState.storyId,
       genre: story?.genre || currentGameState.genre
     };
+    const removedItems = [];
+    const removedGears = [];
     if (dossierEnabled) {
+      const prevBagItems = Array.isArray(currentGameState.playerDossier?.bag?.items)
+        ? currentGameState.playerDossier.bag.items.map((it) => ({ ...it }))
+        : [];
+      const prevBagGears = Array.isArray(currentGameState.playerDossier?.bag?.gears)
+        ? currentGameState.playerDossier.bag.gears.map((g) => ({ ...g }))
+        : [];
       const dossierResult = applyDossierChanges({
         gameState: currentGameState,
         playerNeili: Number(currentGameState.playerAttributes?.neili ?? 0) || 0,
@@ -1340,6 +1388,12 @@ export const executeAction = async ({
         playerInput
       });
       currentGameState.playerDossier = dossierResult.nextDossier;
+      const bagDiff = diffRemovedBagAssets(
+        { bag: { items: prevBagItems, gears: prevBagGears } },
+        dossierResult.nextDossier
+      );
+      removedItems.push(...bagDiff.removedItems);
+      removedGears.push(...bagDiff.removedGears);
       const hasGearAttr = Array.isArray(story?.globalAttributes) && story.globalAttributes.some(a => a?.key === 'gear');
       if (hasGearAttr || currentGameState.playerAttributes?.gear !== undefined || dossierResult.nextGearAttr > 0) {
         currentGameState.playerAttributes.gear = dossierResult.nextGearAttr;
@@ -1415,6 +1469,16 @@ export const executeAction = async ({
             });
           }
         }
+      }
+      const narrativeTransferRes = applyNarrativeNpcTransfers(currentGameState, {
+        npcTransfers: Array.isArray(guardedDirector?.npcTransfers) ? guardedDirector.npcTransfers : [],
+        removedItems,
+        removedGears,
+        removedSilver: Math.max(0, silverBeforeAttrs - (Number(currentGameState.playerAttributes?.silver ?? 0) || 0)),
+        storyText: guardedDirector.storyText || ''
+      });
+      if (narrativeTransferRes?.nextGameState) {
+        currentGameState = narrativeTransferRes.nextGameState;
       }
     }
 
@@ -1502,6 +1566,7 @@ export const executeAction = async ({
         }
       }
     }
+    currentGameState = consumePendingNpcGiftEvents(currentGameState);
     currentGameState.chaosLevel = oracleResult.nextChaosLevel;
     currentGameState.chaosCooldown = oracleResult.nextCooldown;
     currentGameState.pendingHooks = oracleResult.nextPendingHooks;
@@ -1605,6 +1670,7 @@ export const executeAction = async ({
       }
     }
   }
+  currentGameState = consumePendingNpcGiftEvents(currentGameState);
   currentGameState.chaosLevel = oracleResult.nextChaosLevel;
   currentGameState.chaosCooldown = oracleResult.nextCooldown;
   currentGameState.pendingHooks = oracleResult.nextPendingHooks;

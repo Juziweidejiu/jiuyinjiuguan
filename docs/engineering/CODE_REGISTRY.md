@@ -72,6 +72,7 @@
 | `client/src/components/DeskTopBar.jsx` | UI 2.0 极简 48px 顶部栏组件（卷名印章、可点定位胶囊直达舆图、高频按钮与「书案」收纳下拉菜单） | `DeskTopBar` |
 | `client/src/components/WorldMapModal.jsx` | 《五方山河图》居中可交互舆图大浮层（五方总览↔松川详图切换、宋画水墨底图与 SVG 优雅降级、节点/路径/动态秘境/洞府标与地标签卡启程回填） | `WorldMapModal` |
 | `client/src/components/MarketModal.jsx` | 修仙坊市百宝弹窗（本地置顶与异地只阅商铺切换、常驻底货/定时特货倒计时、一键购入与议价回填、出售变现与鬼市销赃、内嵌拍卖会页签） | `MarketModal` |
+| `client/src/components/NpcGiftModal.jsx` | 道友赠礼古风浮层（行囊物品/未御法器/灵石三页签、预估好感增幅、赠出后好感与换装提示；由道友名录「赠礼」按钮唤起，仅修仙剧本挂载） | `NpcGiftModal` |
 | `client/src/components/AuctionPanel.jsx` | 修仙拍卖会预展与确定性竞价面板（青松小拍/沧溟大拍倒计时、行囊珍品寄拍、NPC 叫价动态记录与 `+5/+10/+20` 加价/放弃落槌） | `AuctionPanel` |
 | `client/src/components/MiniMapCard.jsx` | 右侧栏顶部迷你松川缩略舆图卡（展示当前节点、直连邻近点与秘境预警，点击展开《五方山河图》） | `MiniMapCard` |
 | `client/src/components/LoadGameModal.jsx` | 游戏存档管理器弹窗组件（展示本地/云端存档列表，支持一键读档与删除存档） | `LoadGameModal` |

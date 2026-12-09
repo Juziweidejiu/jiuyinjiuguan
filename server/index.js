@@ -57,7 +57,14 @@ import {
   compressHistory
 } from '../shared/llmClient.js';
 import { absorbSpiritStone, resolveInvokedBagGears } from '../shared/dossierEngine.js';
-import { ensureNpcLoadout, deductNpcPouchItems } from '../shared/npcPouch.js';
+import {
+  ensureNpcLoadout,
+  deductNpcPouchItems,
+  giftAssetToNpc,
+  applyNarrativeNpcTransfers,
+  diffRemovedBagAssets,
+  consumePendingNpcGiftEvents
+} from '../shared/npcPouch.js';
 import {
   XIANXIA_BREAKTHROUGH_RE,
   isXianxiaStory,
@@ -1026,6 +1033,82 @@ app.post('/api/game/market/auction/consign', (req, res) => handleMarketAction(
   res,
   (state, { assetType, assetId }) => consignAuctionLot(state, { assetType, assetId })
 ));
+
+// --- Deterministic NPC Gift API Endpoint (Xianxia) ---
+app.post('/api/game/npc/gift', (req, res) => {
+  try {
+    const body = req.body || {};
+    const rawStoryId = body.storyId || body.gameState?.storyId;
+    if (!rawStoryId || typeof rawStoryId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(rawStoryId)) {
+      return res.status(400).json({ ok: false, gameState: null, eventSummary: '', relationDelta: 0, equippedUpgrade: null, error: 'Invalid storyId' });
+    }
+
+    const savePath = path.join(SAVES_DIR, `${rawStoryId}.json`);
+    const hasSaveFile = fs.existsSync(savePath);
+    let rawSave = null;
+    let hasWrapper = false;
+    let currentGameState = null;
+
+    if (hasSaveFile) {
+      rawSave = JSON.parse(fs.readFileSync(savePath, 'utf-8'));
+      hasWrapper = Boolean(rawSave && typeof rawSave === 'object' && rawSave.gameState && typeof rawSave.gameState === 'object');
+      currentGameState = hasWrapper ? rawSave.gameState : rawSave;
+    } else if (body.gameState && typeof body.gameState === 'object' && !Array.isArray(body.gameState)) {
+      currentGameState = JSON.parse(JSON.stringify(body.gameState));
+    } else {
+      return res.status(404).json({ ok: false, gameState: null, eventSummary: '', relationDelta: 0, equippedUpgrade: null, error: 'Save not found' });
+    }
+
+    if (!currentGameState || typeof currentGameState !== 'object') {
+      return res.status(404).json({ ok: false, gameState: null, eventSummary: '', relationDelta: 0, equippedUpgrade: null, error: 'Save not found' });
+    }
+
+    const story = loadStoryFile(currentGameState.storyId || rawStoryId);
+    const workingState = {
+      ...currentGameState,
+      storyId: currentGameState.storyId || story?.id || rawStoryId,
+      ...(story?.genre && !currentGameState.genre ? { genre: story.genre } : {})
+    };
+
+    const result = giftAssetToNpc(workingState, {
+      npcId: body.npcId,
+      assetType: body.assetType,
+      assetId: body.assetId,
+      qty: body.qty,
+      silver: body.silver
+    });
+
+    if (!result || !result.ok) {
+      return res.status(400).json({
+        ok: false,
+        gameState: currentGameState,
+        eventSummary: '',
+        relationDelta: 0,
+        equippedUpgrade: null,
+        error: result?.error || '赠礼失败'
+      });
+    }
+
+    const nextGameState = result.gameState || workingState;
+    if (hasSaveFile) {
+      const nextPayload = hasWrapper
+        ? { ...rawSave, gameState: nextGameState, playerAttributes: nextGameState.playerAttributes, savedAt: new Date().toISOString() }
+        : nextGameState;
+      fs.writeFileSync(savePath, JSON.stringify(nextPayload, null, 2), 'utf-8');
+    }
+
+    return res.json({
+      ok: true,
+      gameState: nextGameState,
+      eventSummary: result.eventSummary || '',
+      relationDelta: result.relationDelta || 0,
+      equippedUpgrade: result.equippedUpgrade || null,
+      error: null
+    });
+  } catch (error) {
+    return res.status(500).json({ ok: false, gameState: null, eventSummary: '', relationDelta: 0, equippedUpgrade: null, error: error.message });
+  }
+});
 
 // API: Codex Overlay CRUD endpoints
 app.get('/api/codex/:storyId', (req, res) => {
@@ -2464,6 +2547,7 @@ app.post('/api/game/action', async (req, res) => {
           }
         }
       }
+      const silverBeforeAttrs = Number(currentGameState.playerAttributes?.silver ?? 0) || 0;
       applyAttributeChanges(currentGameState, story, guardedDirector.attributeChanges);
 
       if (typeof fateResult?.guaranteedGain?.comprehension === 'number' && fateResult.guaranteedGain.comprehension !== 0) {
@@ -2500,7 +2584,15 @@ app.post('/api/game/action', async (req, res) => {
         storyId: story.id || currentGameState.storyId,
         genre: story.genre || currentGameState.genre
       };
+      let removedItems = [];
+      let removedGears = [];
       if (dossierEnabled) {
+        const prevBagItems = Array.isArray(currentGameState.playerDossier?.bag?.items)
+          ? currentGameState.playerDossier.bag.items.map((it) => ({ ...it }))
+          : [];
+        const prevBagGears = Array.isArray(currentGameState.playerDossier?.bag?.gears)
+          ? currentGameState.playerDossier.bag.gears.map((g) => ({ ...g }))
+          : [];
         const dossierOutcome = applyDossierChanges({
           gameState: currentGameState,
           dossierChanges: guardedDirector.dossierChanges,
@@ -2513,6 +2605,12 @@ app.post('/api/game/action', async (req, res) => {
           playerInput
         });
         currentGameState.playerDossier = dossierOutcome.nextDossier;
+        const bagDiff = diffRemovedBagAssets(
+          { bag: { items: prevBagItems, gears: prevBagGears } },
+          dossierOutcome.nextDossier
+        );
+        removedItems.push(...bagDiff.removedItems);
+        removedGears.push(...bagDiff.removedGears);
         const hasGearAttr = Array.isArray(story?.globalAttributes) && story.globalAttributes.some((a) => a?.key === 'gear');
         if (hasGearAttr || currentGameState.playerAttributes?.gear !== undefined || dossierOutcome.nextGearAttr > 0) {
           currentGameState.playerAttributes = {
@@ -2600,6 +2698,17 @@ app.post('/api/game/action', async (req, res) => {
       }
 
       if (isXianxiaAction) {
+        const transferRes = applyNarrativeNpcTransfers(currentGameState, {
+          npcTransfers: Array.isArray(guardedDirector?.npcTransfers) ? guardedDirector.npcTransfers : [],
+          removedItems,
+          removedGears,
+          removedSilver: Math.max(0, silverBeforeAttrs - (Number(currentGameState.playerAttributes?.silver ?? 0) || 0)),
+          storyText: guardedDirector.storyText || ''
+        });
+        currentGameState = transferRes.nextGameState;
+      }
+
+      if (isXianxiaAction) {
         if (guardedDirector.dossierChanges?.abodeChanges) {
           applyAbodeChangesFromDossier(currentGameState, guardedDirector.dossierChanges.abodeChanges);
         }
@@ -2634,6 +2743,7 @@ app.post('/api/game/action', async (req, res) => {
       });
       syncTurbulenceState(finalClockResult);
       settleMarketAfterTurn();
+      currentGameState = consumePendingNpcGiftEvents(currentGameState);
 
       if (guardedDirector.newNpc && typeof guardedDirector.newNpc === 'object' && guardedDirector.newNpc.id && guardedDirector.newNpc.name) {
         const { id, name, description, status, disposition, stanceIntent } = guardedDirector.newNpc;
@@ -2755,6 +2865,7 @@ app.post('/api/game/action', async (req, res) => {
     });
     syncTurbulenceState(finalClockResult);
     settleMarketAfterTurn();
+    currentGameState = consumePendingNpcGiftEvents(currentGameState);
 
     const isTest = process.env.NODE_ENV === 'test';
     const reasonSuffix = (fallbackReason && !isTest) ? ` [调试详情: ${fallbackReason}]` : '';

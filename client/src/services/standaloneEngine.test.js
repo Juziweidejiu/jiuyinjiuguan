@@ -27,7 +27,8 @@ import {
   sellOfflineDossierAsset,
   bidOfflineAuctionLot,
   passOfflineAuctionLot,
-  consignOfflineAuctionLot
+  consignOfflineAuctionLot,
+  giftOfflineAssetToNpc
 } from './standaloneEngine';
 import { createEmptyPlayerDossier } from '../utils/dossierEngine';
 import * as clientChaosEngine from '../utils/chaosEngine';
@@ -1722,5 +1723,259 @@ describe('FEAT-015 离线坊市与拍卖结算', () => {
       expect(res.error).toBeTruthy();
       expect(res.gameState.marketState).toBeUndefined();
     }
+  });
+});
+
+describe('FEAT-016 离线道友赠礼与叙事入袋', () => {
+  it('supports giftOfflineAssetToNpc for silver, item, and gear with affinity boost, auto-upgrade, and event recording', () => {
+    const xianxiaStory = getStoryDetail('fanren_xiuxian');
+    const { gameState } = initGameState(xianxiaStory);
+    gameState.playerAttributes.silver = 100;
+    gameState.npcs.npc_gift_ally = {
+      id: 'npc_gift_ally',
+      name: '林素衣',
+      sectId: 'baiyaotang',
+      tier: 'novice',
+      disposition: 'neutral',
+      status: { 好感度: 58 },
+      equipped: {
+        weapon: {
+          id: 'eq_old_dagger',
+          name: '锈铁灵匕',
+          slot: 'weapon',
+          tier: '下品法器',
+          stats: { atk: 4, def: 0, rollMod: 0 },
+          traits: []
+        },
+        armor: null
+      },
+      pouch: { silver: 10, items: [], gears: [], revealed: false, looted: false }
+    };
+    gameState.activeNpcs = ['npc_gift_ally'];
+    gameState.playerDossier.bag.items.push({
+      id: 'item_gift_pill',
+      name: '聚气丹',
+      qty: 2,
+      category: 'consumable',
+      summary: '炼气期常用丹药'
+    });
+    gameState.playerDossier.bag.gears.push({
+      id: 'eq_gift_sword',
+      name: '青霜灵剑',
+      slot: 'weapon',
+      tier: '上品法器',
+      stats: { atk: 18, def: 2, rollMod: 1 },
+      traits: ['锋锐']
+    });
+
+    const silverRes = giftOfflineAssetToNpc(gameState, {
+      npcId: 'npc_gift_ally',
+      assetType: 'silver',
+      silver: 30
+    });
+    expect(silverRes.ok).toBe(true);
+    expect(silverRes.error).toBe('');
+    expect(silverRes.relationDelta).toBeGreaterThan(0);
+    expect(silverRes.gameState.playerAttributes.silver).toBe(70);
+    expect(silverRes.gameState.npcs.npc_gift_ally.pouch.silver).toBe(40);
+    expect(silverRes.gameState.pendingNpcGiftEvents.length).toBe(1);
+
+    const itemRes = giftOfflineAssetToNpc(silverRes.gameState, {
+      npcId: 'npc_gift_ally',
+      assetType: 'item',
+      assetId: 'item_gift_pill',
+      qty: 1
+    });
+    expect(itemRes.ok).toBe(true);
+    expect(itemRes.gameState.playerDossier.bag.items.find((i) => i.id === 'item_gift_pill')?.qty).toBe(1);
+    expect(itemRes.gameState.npcs.npc_gift_ally.pouch.items.some((i) => i.name === '聚气丹')).toBe(true);
+    expect(itemRes.gameState.npcs.npc_gift_ally.disposition).toBe('friendly');
+
+    const gearRes = giftOfflineAssetToNpc(itemRes.gameState, {
+      npcId: 'npc_gift_ally',
+      assetType: 'gear',
+      assetId: 'eq_gift_sword'
+    });
+    expect(gearRes.ok).toBe(true);
+    expect(gearRes.equippedUpgrade).toBeTruthy();
+    expect(gearRes.gameState.playerDossier.bag.gears.some((g) => g.id === 'eq_gift_sword')).toBe(false);
+    expect(gearRes.gameState.npcs.npc_gift_ally.equipped.weapon.name).toBe('青霜灵剑');
+    expect(gearRes.gameState.npcs.npc_gift_ally.pouch.gears.some((g) => g.name === '锈铁灵匕')).toBe(true);
+    expect(gearRes.gameState.pendingNpcGiftEvents.length).toBe(3);
+  });
+
+  it('rejects hostile, off-scene, insufficient-asset, and non-xianxia gifts without mutating state', () => {
+    const xianxiaStory = getStoryDetail('fanren_xiuxian');
+    const { gameState } = initGameState(xianxiaStory);
+    gameState.playerAttributes.silver = 5;
+    gameState.npcs.npc_hostile = {
+      id: 'npc_hostile',
+      name: '血煞散修',
+      tier: 'novice',
+      disposition: 'hostile',
+      status: { 好感度: 0 }
+    };
+    gameState.npcs.npc_absent = {
+      id: 'npc_absent',
+      name: '远行道友',
+      tier: 'novice',
+      disposition: 'friendly',
+      status: { 好感度: 70 }
+    };
+    gameState.npcs.npc_present = {
+      id: 'npc_present',
+      name: '韩师兄',
+      tier: 'novice',
+      disposition: 'friendly',
+      status: { 好感度: 60 }
+    };
+    gameState.activeNpcs = ['npc_hostile', 'npc_present'];
+
+    const hostileRes = giftOfflineAssetToNpc(gameState, { npcId: 'npc_hostile', assetType: 'silver', silver: 2 });
+    expect(hostileRes.ok).toBe(false);
+    expect(hostileRes.error).toContain('敌对');
+
+    const absentRes = giftOfflineAssetToNpc(gameState, { npcId: 'npc_absent', assetType: 'silver', silver: 2 });
+    expect(absentRes.ok).toBe(false);
+    expect(absentRes.error).toContain('不在当前场景');
+
+    const poorRes = giftOfflineAssetToNpc(gameState, { npcId: 'npc_present', assetType: 'silver', silver: 50 });
+    expect(poorRes.ok).toBe(false);
+    expect(poorRes.error).toContain('灵石不足');
+    expect(gameState.playerAttributes.silver).toBe(5);
+
+    const wuxiaStory = getStoryDetail('wuxia');
+    const { gameState: wuxiaState } = initGameState(wuxiaStory);
+    const wuxiaRes = giftOfflineAssetToNpc(wuxiaState, { npcId: 'any', assetType: 'silver', silver: 1 });
+    expect(wuxiaRes.ok).toBe(false);
+    expect(wuxiaRes.error).toContain('不支持');
+  });
+
+  it('syncs narrative gift removals into NPC pouch and consumes pendingNpcGiftEvents on both normal and fallback turns', async () => {
+    const xianxiaStory = getStoryDetail('fanren_xiuxian');
+    const { gameState } = initGameState(xianxiaStory);
+    gameState.npcs.npc_lin = {
+      id: 'npc_lin',
+      name: '林素衣',
+      sectId: 'baiyaotang',
+      tier: 'novice',
+      disposition: 'friendly',
+      isDynamic: true,
+      status: { 好感度: 65 },
+      equipped: { weapon: null, armor: null },
+      pouch: { silver: 20, items: [], gears: [], revealed: false, looted: false }
+    };
+    gameState.activeNpcs = ['npc_lin'];
+    gameState.playerDossier.bag.items.push({
+      id: 'item_huichun_dan',
+      name: '回春丹',
+      qty: 2,
+      category: 'consumable',
+      summary: '疗伤回气'
+    });
+    gameState.pendingNpcGiftEvents = ['主角赠予林素衣 10 块下品灵石（好感+3）'];
+
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              storyText: '你取出回春丹递给林素衣，林素衣拱手致谢，小心收入储物袋中。',
+              dossierChanges: {
+                consumeItems: [{ id: 'item_huichun_dan', name: '回春丹', qty: 1 }]
+              },
+              nextSuggestedChoices: ['继续商议', '告辞离去']
+            })
+          }
+        }]
+      })
+    })));
+
+    const normalRes = await executeAction({
+      playerInput: '取出一枚回春丹赠予林素衣',
+      gameState,
+      story: xianxiaStory,
+      config: { apiKey: 'test-key', baseUrl: 'https://mock.local/v1', modelName: 'mock-model' }
+    });
+
+    expect(normalRes.isFallback).toBe(false);
+    expect(normalRes.gameState.playerDossier.bag.items.find((i) => i.id === 'item_huichun_dan')?.qty).toBe(1);
+    expect(normalRes.gameState.npcs.npc_lin.pouch.items.some((i) => i.name === '回春丹' && i.qty === 1)).toBe(true);
+    expect(normalRes.gameState.pendingNpcGiftEvents).toEqual([]);
+
+    // Fallback 分支同样消费 pendingNpcGiftEvents
+    normalRes.gameState.pendingNpcGiftEvents = ['主角赠予林素衣「回春丹」×1（好感+4）'];
+    const fallbackRes = await executeAction({
+      playerInput: '与林素衣寒暄片刻',
+      gameState: normalRes.gameState,
+      story: xianxiaStory,
+      config: { apiKey: '' }
+    });
+    expect(fallbackRes.isFallback).toBe(true);
+    expect(fallbackRes.gameState.pendingNpcGiftEvents).toEqual([]);
+  });
+
+  it('applies explicit npcTransfers using itemName alias in standalone, and drops forged transfers', async () => {
+    const xianxiaStory = getStoryDetail('fanren_xiuxian');
+    const { gameState } = initGameState(xianxiaStory);
+    gameState.playerAttributes.silver = 20;
+    gameState.npcs.npc_lin = {
+      id: 'npc_lin',
+      name: '林素衣',
+      tier: 'novice',
+      disposition: 'friendly',
+      isDynamic: true,
+      status: { 好感度: 65 },
+      equipped: { weapon: null, armor: null },
+      pouch: { silver: 20, items: [], gears: [], revealed: false, looted: false }
+    };
+    gameState.activeNpcs = ['npc_lin'];
+    gameState.playerDossier.bag.items.push({
+      id: 'item_huichun_dan',
+      name: '回春丹',
+      qty: 2,
+      category: 'consumable',
+      summary: '疗伤回气'
+    });
+
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              storyText: '林素衣微微颔首，神色温和。',
+              dossierChanges: {
+                consumeItems: [{ id: 'item_huichun_dan', name: '回春丹', qty: 1 }]
+              },
+              npcTransfers: [
+                { from: 'player', to: '林素衣', itemName: '回春丹', qty: 50 },
+                { from: 'player', to: '林素衣', itemName: '凭空丹', qty: 3 },
+                { from: 'player', to: '林素衣', silver: 999 }
+              ],
+              nextSuggestedChoices: ['继续商议', '告辞离去']
+            })
+          }
+        }]
+      })
+    })));
+
+    const res = await executeAction({
+      playerInput: '与林素衣闲谈',
+      gameState,
+      story: xianxiaStory,
+      config: { apiKey: 'test-key', baseUrl: 'https://mock.local/v1', modelName: 'mock-model' }
+    });
+
+    expect(res.isFallback).toBe(false);
+    const pouch = res.gameState.npcs.npc_lin.pouch;
+    expect(pouch.items.find((i) => i.name === '回春丹')?.qty).toBe(1);
+    expect(pouch.items.some((i) => i.name === '凭空丹')).toBe(false);
+    expect(pouch.silver).toBe(20);
   });
 });

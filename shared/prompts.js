@@ -15,7 +15,7 @@ import {
   formatPriceAnchorPrompt
 } from './fanrenCompendium.js';
 import { getStoryWorldMap, buildWorldMapPromptBlock } from './worldMap.js';
-import { formatActiveNpcPouchPromptBlock } from './npcPouch.js';
+import { formatActiveNpcPouchPromptBlock, formatPendingNpcGiftPromptBlock } from './npcPouch.js';
 import { formatMarketPromptBlock } from './marketEngine.js';
 
 const formatPriceTag = (item, lookup) => {
@@ -177,11 +177,13 @@ export const buildDirectorPromptPayload = ({
   const mapPromptBlock = worldMap ? buildWorldMapPromptBlock(gameState, worldMap) : '';
   const mapNotice = mapPromptBlock ? `\n${mapPromptBlock}\n` : '';
   const dossierBudgetNotice = dossierEnabled ? `\n${buildDossierRuleBudgetBlock(gameState, story)}\n` : '';
-  const npcPouchBlock = formatActiveNpcPouchPromptBlock(gameState, story);
-  const npcPouchNotice = npcPouchBlock ? `\n${npcPouchBlock}\n` : '';
   const marketStateInput = (gameState && !gameState.storyId && !gameState.genre && story)
     ? { ...gameState, storyId: story.id, genre: story.genre }
     : gameState;
+  const npcPouchBlock = formatActiveNpcPouchPromptBlock(gameState, story);
+  const npcPouchNotice = npcPouchBlock ? `\n${npcPouchBlock}\n` : '';
+  const pendingNpcGiftBlock = formatPendingNpcGiftPromptBlock(marketStateInput);
+  const pendingNpcGiftNotice = pendingNpcGiftBlock ? `\n${pendingNpcGiftBlock}\n` : '';
   const marketBlock = formatMarketPromptBlock(marketStateInput);
   const marketNotice = marketBlock ? `\n${marketBlock}\n` : '';
   const pendingEvents = Array.isArray(gameState?.pendingItemEvents)
@@ -205,11 +207,11 @@ export const buildDirectorPromptPayload = ({
     : '无在场特定NPC';
   const dossierRuleText = dossierEnabled
     ? (isXianxia
-      ? `\n8. 【修仙账本与斗法演义铁律】：\n   - 新增可选隐藏字段 "combatEval": { "playerMoveType": "real|feint|parry|rage|none", "enemyMoveType": "real|feint|parry|rage|none", "attrMatch": "counter|countered|even|none", "note": "20字内斗法推演手记" }（仅作后台逻辑推演，绝不展示给玩家）。\n   - 严正规定：放行古典修仙词（灵气/灵石/筑基/结丹/符宝/阵盘/寿元/心魔等），但严禁网游系统面板/签到/抽卡/网文油腻词与顾/陆/裴/墨/楚/季/洛/慕容/南宫/沈姓氏，亦严禁出现“实招、虚招、架招、怒招、(第X层)”等机械术语。\n   - 新增可选增量字段 "dossierChanges"（仅在实际习得功法术法、层数突破、获得/换装法器、获丹药符箓或百艺熟练度变动时返回，未变则省略或传 {}；普通回合循序渐进，功法名保持纯净勿加括号后缀）：支持 addMartialArts、addNeigong、upgradeLayers、setActiveNeigong、addGears、removeGears、equipSlot、addItems、consumeItems、addBlueprints、sectChange、craftDelta、abodeChanges。`
+      ? `\n8. 【修仙账本与斗法演义铁律】：\n   - 新增可选隐藏字段 "combatEval": { "playerMoveType": "real|feint|parry|rage|none", "enemyMoveType": "real|feint|parry|rage|none", "attrMatch": "counter|countered|even|none", "note": "20字内斗法推演手记" }（仅作后台逻辑推演，绝不展示给玩家）。\n   - 严正规定：放行古典修仙词（灵气/灵石/筑基/结丹/符宝/阵盘/寿元/心魔等），但严禁网游系统面板/签到/抽卡/网文油腻词与顾/陆/裴/墨/楚/季/洛/慕容/南宫/沈姓氏，亦严禁出现“实招、虚招、架招、怒招、(第X层)”等机械术语。\n   - 新增可选增量字段 "dossierChanges"（仅在实际习得功法术法、层数突破、获得/换装法器、获丹药符箓或百艺熟练度变动时返回，未变则省略或传 {}；普通回合循序渐进，功法名保持纯净勿加括号后缀）：支持 addMartialArts、addNeigong、upgradeLayers、setActiveNeigong、addGears、removeGears、equipSlot、addItems、consumeItems、addBlueprints、sectChange、craftDelta、abodeChanges。\n   - 新增可选数组 "npcTransfers"（仅当剧情中发生主角向在场道友赠予、交付或寄放物品/法器/灵石时显式输出，无流转则省略或传 []）：格式 [{ "from": "player", "to": "在场NPC姓名", "itemName": "物品或法器名", "qty": 1, "silver": 0 }]，以便同步写入对方储物袋。`
       : `\n8. 【武学账本与拆招演义铁律】：\n   - 新增可选隐藏字段 "combatEval": { "playerMoveType": "real|feint|parry|rage|none", "enemyMoveType": "real|feint|parry|rage|none", "attrMatch": "counter|countered|even|none", "note": "20字内拆招手记" }（仅作后台逻辑推演，绝不展示给玩家）。\n   - 严正规定：storyText 与 NPC 对白严禁出现“实招、虚招、架招、怒招、阳刚属性、阴柔属性、太极相性、(第X层)”等机械术语，必须写出具体武学名与招式名配肢体前摇白描。\n   - 新增可选增量字段 "dossierChanges"（仅在实际习得招式/内功、重数突破、获得/换装器具、获消耗品时返回，未变则省略或传 {}；普通回合循序渐进，切勿一次发满全套；功法名保持纯净，勿加括号后缀）：支持 addMartialArts、addNeigong、upgradeLayers、setActiveNeigong、addGears、removeGears、equipSlot、addItems、consumeItems。`)
     : '';
   const dossierJsonExample = dossierEnabled
-    ? `,\n  "combatEval": {\n    "playerMoveType": "none",\n    "enemyMoveType": "none",\n    "attrMatch": "none",\n    "note": "20字内拆招手记"\n  },\n  "dossierChanges": {}`
+    ? `,\n  "combatEval": {\n    "playerMoveType": "none",\n    "enemyMoveType": "none",\n    "attrMatch": "none",\n    "note": "20字内拆招手记"\n  },\n  "dossierChanges": {}${isXianxia ? ',\n  "npcTransfers": []' : ''}`
     : '';
 
   const systemPrompt = `你是一个文字RPG游戏的AI游戏主持人（Game Master，简称 GM）。
@@ -226,7 +228,7 @@ export const buildDirectorPromptPayload = ({
 【当前玩家属性数值】：${JSON.stringify(gameState?.playerAttributes || {})}
 【当前玩家属性上限】：${JSON.stringify(gameState?.playerAttributeMax || {})}
 【当前NPC列表及各角色状态/好感度】：${JSON.stringify(gameState?.npcs || {})}
-${triggersNotice}${chaosNotice}${mapNotice}${compendiumNotice}${dossierBudgetNotice}${npcPouchNotice}${marketNotice}${pendingItemNotice}
+${triggersNotice}${chaosNotice}${mapNotice}${compendiumNotice}${dossierBudgetNotice}${npcPouchNotice}${pendingNpcGiftNotice}${marketNotice}${pendingItemNotice}
 请扮演游戏 GM，根据当前故事背景、环境时空地点、玩家属性、NPC状态、历史记录以及玩家最新的自由输入行动或对话，生动而富有沉浸感地推动故事剧情发展。
 要求：
 1. 生成接下来的故事叙述 (storyText)。叙述需严格符合当前的时间、地点、在场角色以及主角的状态。

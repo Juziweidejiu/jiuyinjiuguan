@@ -105,7 +105,8 @@ export function WorldSituationPanel({
   gameState = null,
   playerAttributes = null,
   playerComprehension,
-  isXianxia: isXianxiaProp
+  isXianxia: isXianxiaProp,
+  onOpenGiftNpc
 }) {
   const [overrideExpandedMap, setOverrideExpandedMap] = useState({});
   const [npcFilterMode, setNpcFilterMode] = useState('all'); // 'all' | 'active'
@@ -304,6 +305,12 @@ export function WorldSituationPanel({
               const quirkText = typeof safeNpc.quirk === 'string' ? safeNpc.quirk.trim() : '';
               const canPromote = isDynamicNpc && typeof onPromoteCodex === 'function';
               const promoted = canPromote && isIdPromoted(npcId, promotedCodexIds);
+              const canGift = Boolean(
+                isXianxia
+                && isActive
+                && safeNpc.disposition !== 'hostile'
+                && typeof onOpenGiftNpc === 'function'
+              );
               const hasHeadMeta = Boolean(sectLabel || (isExpanded && isTemp) || (!isExpanded && safeNpc.location));
               const equippedGears = isXianxia
                 ? [safeNpc.equipped?.weapon, safeNpc.equipped?.armor].filter((g) => g && typeof g === 'object' && g.name)
@@ -330,51 +337,66 @@ export function WorldSituationPanel({
                   key={npcId}
                   className={`npc-card${isActive ? ' npc-card-active' : ''}${!isExpanded ? ' npc-card-collapsed' : ''}`}
                 >
-                  <button
-                    type="button"
-                    className="npc-collapse-toggle"
-                    aria-expanded={isExpanded}
-                    onClick={() => toggleNpcExpanded(npcId, isExpanded)}
-                  >
-                    <span className="npc-head-main">
-                      <span className="npc-head-left">
-                        <span className="npc-name">{safeNpc.name || npcId}</span>
-                        {tierLabel && (
-                          <span className="npc-badge npc-tier-tag" data-tier={safeNpc.tier}>
-                            {tierLabel}
-                          </span>
-                        )}
-                        {dispositionLabel && (
-                          <span className="npc-disposition-tag" data-disposition={safeNpc.disposition}>
-                            {dispositionLabel}
-                          </span>
-                        )}
-                        {isActive && (
-                          <span className="npc-badge npc-badge-active">
-                            🟢 在场
-                          </span>
-                        )}
+                  <div className="jy-gift-npc-head-wrap">
+                    <button
+                      type="button"
+                      className="npc-collapse-toggle"
+                      aria-expanded={isExpanded}
+                      onClick={() => toggleNpcExpanded(npcId, isExpanded)}
+                    >
+                      <span className="npc-head-main">
+                        <span className="npc-head-left">
+                          <span className="npc-name">{safeNpc.name || npcId}</span>
+                          {tierLabel && (
+                            <span className="npc-badge npc-tier-tag" data-tier={safeNpc.tier}>
+                              {tierLabel}
+                            </span>
+                          )}
+                          {dispositionLabel && (
+                            <span className="npc-disposition-tag" data-disposition={safeNpc.disposition}>
+                              {dispositionLabel}
+                            </span>
+                          )}
+                          {isActive && (
+                            <span className="npc-badge npc-badge-active">
+                              🟢 在场
+                            </span>
+                          )}
+                        </span>
+                        <span className="npc-chevron" aria-hidden="true">
+                          {isExpanded ? '▾' : '▸'}
+                        </span>
                       </span>
-                      <span className="npc-chevron" aria-hidden="true">
-                        {isExpanded ? '▾' : '▸'}
-                      </span>
-                    </span>
-                    {hasHeadMeta && (
-                      <span className="npc-head-meta">
-                        {sectLabel && (
-                          <span className="npc-badge npc-sect-tag">
-                            {sectLabel}
-                          </span>
-                        )}
-                        {isExpanded && isTemp && (
-                          <span className="npc-badge">萍水相逢</span>
-                        )}
-                        {!isExpanded && safeNpc.location && (
-                          <span className="npc-location-compact">{safeNpc.location}</span>
-                        )}
-                      </span>
+                      {hasHeadMeta && (
+                        <span className="npc-head-meta">
+                          {sectLabel && (
+                            <span className="npc-badge npc-sect-tag">
+                              {sectLabel}
+                            </span>
+                          )}
+                          {isExpanded && isTemp && (
+                            <span className="npc-badge">萍水相逢</span>
+                          )}
+                          {!isExpanded && safeNpc.location && (
+                            <span className="npc-location-compact">{safeNpc.location}</span>
+                          )}
+                        </span>
+                      )}
+                    </button>
+                    {canGift && (
+                      <button
+                        type="button"
+                        className="jy-gift-entry-btn"
+                        aria-label={`向${safeNpc.name || npcId}赠礼`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenGiftNpc?.({ ...safeNpc, id: npcId });
+                        }}
+                      >
+                        赠礼
+                      </button>
                     )}
-                  </button>
+                  </div>
 
                   {isExpanded && (
                     <>

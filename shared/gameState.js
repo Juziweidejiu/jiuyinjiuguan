@@ -9,6 +9,25 @@ const NPC_TIER_ORDER = ['mortal', 'novice', 'adept', 'master', 'grandmaster'];
 const NPC_TIER_ALIASES = { grassroots: 'mortal', elite: 'adept' };
 const STARTER_VILLAGE_RE = /(暮色之村|破庙|村口|青松坊市|青松小院)/;
 const TEACH_CAP_BY_TIER = { mortal: 1, novice: 1, adept: 2 };
+const CLAMPED_NPC_STATUS_KEYS = ['好感度', '警惕度', '敌意'];
+
+function sanitizeNpcStatus(rawStatus) {
+  if (!rawStatus || typeof rawStatus !== 'object' || Array.isArray(rawStatus)) {
+    return {};
+  }
+  const next = { ...rawStatus };
+  for (const key of CLAMPED_NPC_STATUS_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(next, key)) continue;
+    const rawVal = next[key];
+    if (typeof rawVal === 'number' || (typeof rawVal === 'string' && rawVal.trim() !== '' && Number.isFinite(Number(rawVal)))) {
+      const n = Number(rawVal);
+      next[key] = Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : 0;
+    } else if (rawVal !== undefined && rawVal !== null) {
+      next[key] = 0;
+    }
+  }
+  return next;
+}
 
 export const isDossierEnabledStory = (story, state) => Boolean(
   story?.enableDossier === true
@@ -47,6 +66,9 @@ function reconcileTurbulenceAndDispositions(state) {
   state.pendingItemEvents = Array.isArray(state.pendingItemEvents)
     ? state.pendingItemEvents.filter(e => (typeof e === 'string' && e.trim().length > 0) || (e && typeof e === 'object' && !Array.isArray(e))).slice(0, 3)
     : [];
+  state.pendingNpcGiftEvents = Array.isArray(state.pendingNpcGiftEvents)
+    ? state.pendingNpcGiftEvents.filter(e => typeof e === 'string' && e.trim().length > 0).map(e => e.trim()).slice(-6)
+    : [];
 
   if (!Array.isArray(state.worldClocks)) {
     state.worldClocks = [];
@@ -72,12 +94,27 @@ function reconcileTurbulenceAndDispositions(state) {
   }
 
   Object.entries(state.npcs).forEach(([id, npc]) => {
-    if (npc && typeof npc === 'object' && !VALID_DISPOSITIONS.has(npc.disposition)) {
-      state.npcs[id] = {
-        ...npc,
-        disposition: resolveFallbackDisposition(npc)
+    if (!npc || typeof npc !== 'object') return;
+    const cleanedStatus = (npc.status && typeof npc.status === 'object' && !Array.isArray(npc.status))
+      ? sanitizeNpcStatus(npc.status)
+      : npc.status;
+    let nextAttributes = npc.attributes;
+    if (npc.attributes && typeof npc.attributes === 'object' && !Array.isArray(npc.attributes)
+      && Object.prototype.hasOwnProperty.call(npc.attributes, 'relation')) {
+      const rel = Number(npc.attributes.relation);
+      nextAttributes = {
+        ...npc.attributes,
+        relation: Number.isFinite(rel) ? Math.max(0, Math.min(100, Math.round(rel))) : 0
       };
     }
+    const baseNpc = {
+      ...npc,
+      ...(cleanedStatus !== undefined ? { status: cleanedStatus } : {}),
+      ...(nextAttributes !== npc.attributes ? { attributes: nextAttributes } : {})
+    };
+    state.npcs[id] = VALID_DISPOSITIONS.has(baseNpc.disposition)
+      ? baseNpc
+      : { ...baseNpc, disposition: resolveFallbackDisposition(baseNpc) };
   });
 }
 
@@ -585,6 +622,9 @@ export function sanitizeTrackerState(rawTracked, currentGameState) {
 
     if (trackedNpc && typeof trackedNpc === 'object' && !Array.isArray(trackedNpc)) {
       const ext = sanitizeNpcExtensions(trackedNpc, prevNpc, { id, currentLocation, isNewNpc: !hasPrev, ...trackerCtx });
+      const trackedStatus = trackedNpc.status && typeof trackedNpc.status === 'object' && !Array.isArray(trackedNpc.status)
+        ? sanitizeNpcStatus(trackedNpc.status)
+        : null;
       sanitizedNpcs[id] = attachXianxiaLoadout({
         location: isValidTrackedString(trackedNpc.location)
           ? trackedNpc.location.trim()
@@ -604,6 +644,7 @@ export function sanitizeTrackerState(rawTracked, currentGameState) {
         stanceIntent: isValidTrackedString(trackedNpc.stanceIntent)
           ? trackedNpc.stanceIntent.trim().slice(0, 25)
           : (prevNpc.stanceIntent || ''),
+        ...(trackedStatus ? { status: trackedStatus } : {}),
         ...ext
       }, hasPrev ? prevNpc : null, id, loadoutCtx);
     } else {
@@ -639,14 +680,19 @@ export function sanitizeTrackerState(rawTracked, currentGameState) {
       const hasPrev = Object.prototype.hasOwnProperty.call(prevNpcs, newId);
       const prevNpc = prevNpcs[newId] || {};
       const ext = sanitizeNpcExtensions(rawNewNpc, prevNpc, { id: newId, currentLocation, isNewNpc: !hasPrev, ...trackerCtx });
+      const cleanNewStatus = sanitizeNpcStatus(
+        rawNewNpc.status && typeof rawNewNpc.status === 'object' && !Array.isArray(rawNewNpc.status)
+          ? rawNewNpc.status
+          : (prevNpc.status || {})
+      );
       const cleanNewNpc = attachXianxiaLoadout({
         id: newId,
         name: isValidTrackedString(rawNewNpc.name) ? rawNewNpc.name.trim() : (prevNpc.name || newId),
         description: typeof rawNewNpc.description === 'string' ? rawNewNpc.description.trim() : (prevNpc.description || ''),
-        status: rawNewNpc.status && typeof rawNewNpc.status === 'object' && !Array.isArray(rawNewNpc.status) ? rawNewNpc.status : (prevNpc.status || {}),
+        status: cleanNewStatus,
         disposition: VALID_DISPOSITIONS.has(rawNewNpc.disposition)
           ? rawNewNpc.disposition
-          : resolveFallbackDisposition({ status: rawNewNpc.status || prevNpc.status }),
+          : resolveFallbackDisposition({ status: cleanNewStatus }),
         stanceIntent: isValidTrackedString(rawNewNpc.stanceIntent)
           ? rawNewNpc.stanceIntent.trim().slice(0, 25)
           : (prevNpc.stanceIntent || ''),

@@ -12,7 +12,8 @@ import {
   sellOfflineDossierAsset,
   bidOfflineAuctionLot,
   passOfflineAuctionLot,
-  consignOfflineAuctionLot
+  consignOfflineAuctionLot,
+  giftOfflineAssetToNpc
 } from './standaloneEngine';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
@@ -484,4 +485,27 @@ export const consignAuctionLotClient = async ({
   saveContext,
   offlineRunner: (state) => consignOfflineAuctionLot(state, { assetType, assetId }),
   fallbackError: '寄拍登记失败'
+});
+
+export const giftAssetToNpcClient = async ({
+  storyId,
+  gameState,
+  npcId,
+  assetType,
+  assetId,
+  qty = 1,
+  silver = 0,
+  isOffline = false,
+  standaloneMode = false,
+  saveContext = null
+} = {}) => runMarketClientAction({
+  url: '/api/game/npc/gift',
+  payload: { npcId, assetType, assetId, qty, silver },
+  storyId,
+  gameState,
+  isOffline,
+  standaloneMode,
+  saveContext,
+  offlineRunner: (state) => giftOfflineAssetToNpc(state, { npcId, assetType, assetId, qty, silver }),
+  fallbackError: '赠礼失败'
 });

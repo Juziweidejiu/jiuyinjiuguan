@@ -9,6 +9,7 @@ import LoadGameModal from './components/LoadGameModal';
 import DeskTopBar from './components/DeskTopBar';
 import WorldMapModal from './components/WorldMapModal';
 import MarketModal from './components/MarketModal';
+import NpcGiftModal from './components/NpcGiftModal';
 import MiniMapCard from './components/MiniMapCard';
 import { getStoryWorldMap, resolveLocationNode } from './utils/worldMap';
 import { getStoredLLMConfig, saveLLMConfig, fetchAndSyncConfig, getStoredUiTheme, applyUiTheme } from './utils/storage';
@@ -47,7 +48,8 @@ import {
   sellMarketAssetClient,
   bidAuctionLotClient,
   passAuctionLotClient,
-  consignAuctionLotClient
+  consignAuctionLotClient,
+  giftAssetToNpcClient
 } from './services/gameClient';
 
 const extractCodexOverlayIds = (overlay) => {
@@ -216,6 +218,8 @@ function App() {
   const [isWorldMapOpen, setIsWorldMapOpen] = useState(false);
   const [isMarketOpen, setIsMarketOpen] = useState(false);
   const [marketBusy, setMarketBusy] = useState(false);
+  const [giftTargetNpcId, setGiftTargetNpcId] = useState(null);
+  const [giftBusy, setGiftBusy] = useState(false);
   const [isThreeColumnDesktop, setIsThreeColumnDesktop] = useState(() => (
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(min-width: 1280px)').matches
@@ -1029,6 +1033,18 @@ function App() {
   const showMarketEntry = Boolean(gameState && isXianxiaStory);
   const hasOpenAuction = Boolean(showMarketEntry && gameState?.marketState?.auction?.phase === 'open');
   const hasAbodeTab = Boolean(isXianxiaStory && dossierEnabled && gameState?.abode);
+  const giftTargetNpc = useMemo(() => {
+    if (!giftTargetNpcId || !gameState?.npcs || typeof gameState.npcs !== 'object') return null;
+    const raw = gameState.npcs[giftTargetNpcId];
+    if (!raw || typeof raw !== 'object') return null;
+    return { ...raw, id: giftTargetNpcId };
+  }, [giftTargetNpcId, gameState?.npcs]);
+
+  useEffect(() => {
+    if (!showMarketEntry && giftTargetNpcId) {
+      setGiftTargetNpcId(null);
+    }
+  }, [showMarketEntry, giftTargetNpcId]);
 
   useEffect(() => {
     if (!dossierEnabled && leftDeskTab !== 'stats') {
@@ -1349,6 +1365,58 @@ function App() {
     ),
     [executeMarketAction]
   );
+
+  const handleGiftAssetToNpc = useCallback(async ({ npcId, assetType, assetId, qty = 1, silver = 0 } = {}) => {
+    if (giftBusy || isSubmitting || !gameState) {
+      return { ok: false, eventSummary: '', relationDelta: 0, equippedUpgrade: null, error: '当前正在交互或尚未载入档案' };
+    }
+    const storyId = gameState.storyId || selectedStoryId || '';
+    if (!storyId) {
+      return { ok: false, eventSummary: '', relationDelta: 0, equippedUpgrade: null, error: '未定位到当前剧本档案' };
+    }
+    setGiftBusy(true);
+    try {
+      const saveContext = {
+        storyId,
+        storyTitle: activeStoryTitle || storyId,
+        storyDetail: activeStoryDetail,
+        gameState
+      };
+      const result = await giftAssetToNpcClient({
+        storyId,
+        gameState,
+        npcId,
+        assetType,
+        assetId,
+        qty,
+        silver,
+        standaloneMode,
+        saveContext
+      });
+      if (result.fallbackToStandalone) setStandaloneMode(true);
+      if (!result.ok || !result.gameState) {
+        return {
+          ok: false,
+          eventSummary: '',
+          relationDelta: 0,
+          equippedUpgrade: null,
+          error: result.error || '赠礼失败'
+        };
+      }
+      setGameState(result.gameState);
+      setLastAttrDeltas(computeAttrDeltas(gameState?.playerAttributes, result.gameState?.playerAttributes));
+      persistGameState(result.gameState.storyId || storyId, result.gameState);
+      return {
+        ok: true,
+        eventSummary: result.eventSummary || '',
+        relationDelta: result.relationDelta ?? 0,
+        equippedUpgrade: result.equippedUpgrade || null,
+        error: ''
+      };
+    } finally {
+      setGiftBusy(false);
+    }
+  }, [giftBusy, isSubmitting, gameState, selectedStoryId, activeStoryTitle, activeStoryDetail, standaloneMode, persistGameState]);
 
   const handlePromoteCodex = useCallback(async (bucket, entry) => {
     if (!gameState?.storyId || !bucket || !entry) return;
@@ -2286,6 +2354,8 @@ function App() {
               onPromoteCodex={handlePromoteCodex}
               promotedCodexIds={promotedCodexIds}
               playerComprehension={Number(gameState?.playerAttributes?.comprehension ?? 0)}
+              isXianxia={isXianxiaStory}
+              onOpenGiftNpc={showMarketEntry ? (npc) => setGiftTargetNpcId(npc?.id || null) : undefined}
             />
           </aside>
         )}
@@ -2510,6 +2580,18 @@ function App() {
             setTimeout(() => actionInputRef.current?.focus?.(), 60);
           }}
           busy={marketBusy}
+        />
+      )}
+
+      {/* Xianxia NPC Gift Modal */}
+      {showMarketEntry && Boolean(giftTargetNpc) && (
+        <NpcGiftModal
+          isOpen={Boolean(giftTargetNpc)}
+          npc={giftTargetNpc}
+          gameState={gameState}
+          onClose={() => setGiftTargetNpcId(null)}
+          onGiftAsset={handleGiftAssetToNpc}
+          busy={giftBusy}
         />
       )}
 
