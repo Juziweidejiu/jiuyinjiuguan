@@ -2874,14 +2874,29 @@ export function formatAbodeLockPrompt(abode, isAtAbode) {
   const formDesc = def.activeFormationNames.length > 0 ? def.activeFormationNames.join('、') : '基础坊市巡防禁制';
   const maturePlots = safe.plots.filter((p) => p.seedId && p.elapsedTurns >= p.growTurns);
   const growingPlots = safe.plots.filter((p) => p.seedId && p.elapsedTurns < p.growTurns);
+  const plotLedger = safe.plots
+    .map((p, i) => {
+      if (!p.seedId) return `灵田${i + 1}=空闲`;
+      return p.elapsedTurns >= p.growTurns
+        ? `灵田${i + 1}=${p.herbName}(已成熟待采)`
+        : `灵田${i + 1}=${p.herbName}(${p.elapsedTurns}/${p.growTurns})`;
+    })
+    .join('；');
   const herbParts = [];
   if (maturePlots.length > 0) herbParts.push(`已成熟待采：${maturePlots.map((p) => p.herbName).join('、')}`);
   if (growingPlots.length > 0) herbParts.push(`生长中：${growingPlots.map((p) => `${p.herbName}(${p.elapsedTurns}/${p.growTurns})`).join('、')}`);
-  const herbSummary = herbParts.length > 0 ? herbParts.join('；') : '灵田暂无灵草';
+  const hasAnyHerb = maturePlots.length > 0 || growingPlots.length > 0;
+  const herbRule = hasAnyHerb
+    ? `药圃实时台账（${plotLedger}；${herbParts.join('；')}）。药圃铁律：仅存在上述台账所列灵草，严禁凭历史记忆续写已收割或未入账的灵草生长！`
+    : `药圃实时台账（${plotLedger}）：全部 ${safe.plots.length} 亩灵田均为空闲，土中无任何在种灵草！药圃铁律：严禁凭历史记忆描写泥中仍有灵草幼苗生长、催生或待采！`;
 
   if (isAtAbode) {
-    return `[洞府禁制锁] 主角正身处【${safe.name}】（防护等级${def.effectiveTier}，激活阵法：${formDesc}，聚灵加成+${Math.round(def.totalAuraBonus * 100)}%）。禁制铁律：严禁同阶修士神识窥探、翻墙潜入、破门袭杀或强行打断闭关/抹印；除非结丹以上大敌以力破阵，否则外界威胁一律拦在阵外。药圃状态：${herbSummary}。`;
+    return `[洞府禁制锁] 主角正身处【${safe.name}】（防护等级${def.effectiveTier}，激活阵法：${formDesc}，聚灵加成+${Math.round(def.totalAuraBonus * 100)}%）。禁制铁律：严禁同阶修士神识窥探、翻墙潜入、破门袭杀或强行打断闭关/抹印；除非结丹以上大敌以力破阵，否则外界威胁一律拦在阵外。${herbRule}`;
   }
-  const matureTip = maturePlots.length > 0 ? `；药圃已有灵草成熟可归院采收（${maturePlots.map((p) => p.herbName).join('、')}）` : '';
+  const matureTip = maturePlots.length > 0
+    ? `；药圃已有灵草成熟可归院采收（${maturePlots.map((p) => p.herbName).join('、')}）`
+    : (growingPlots.length > 0
+      ? `；药圃生长中：${growingPlots.map((p) => `${p.herbName}(${p.elapsedTurns}/${p.growTurns})`).join('、')}`
+      : `；药圃全部 ${safe.plots.length} 亩灵田均为空闲无草（严禁虚构灵草生长）`);
   return `[洞府远程概览] 【${safe.name}】护院阵法（${formDesc}）运转正常${matureTip}。`;
 }

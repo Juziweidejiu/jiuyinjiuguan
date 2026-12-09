@@ -182,6 +182,11 @@ test('dossierEngine abode pure functions: default, formations, herb planting/gro
   assert.equal(harv1.yieldItem.qty, 3); // min 2 + wood bonus 1
   assert.equal(harv1.abode.plots[0].soilFertility, 60);
   assert.equal(harv1.abode.plots[0].restTurnsLeft, 0);
+  const emptyAbode = createDefaultXianxiaAbode();
+  const emptyPromptAt = formatAbodeLockPrompt(emptyAbode, true);
+  const emptyPromptAway = formatAbodeLockPrompt(emptyAbode, false);
+  assert.ok(emptyPromptAt.includes('均为空闲') && emptyPromptAt.includes('严禁凭历史记忆描写泥中仍有灵草幼苗生长'));
+  assert.ok(emptyPromptAway.includes('均为空闲无草'));
 
   // 连续采收导致地气 < 30 触发休耕 3 回合，且休耕每回合恢复 +35 地气
   const lowSoilMature = {
